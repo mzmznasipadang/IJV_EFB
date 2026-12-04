@@ -29,7 +29,7 @@ Live at [efb.ijvirtual.org](https://efb.ijvirtual.org).
 | Backend | PHP 8.4 on Apache (`index.php` login, `ops/index.php` API and app shell) |
 | Frontend | React 19, Vite, Tailwind 4, Radix UI (`ui/`, built into `ops/ui/`) |
 | OFP PDF | Private WeasyPrint renderer (`ops/ijv-efb-dispatch/`), falling back to Dompdf |
-| ACARS | Hoppie ACARS, through the PHP client `ops/hoppie.php` and the poller `docker/hoppie_poll.php` |
+| ACARS | PHP client for EFB uplinks and a Go poller in `backend/` for weather replies and downlinks |
 
 ## Running it
 
@@ -69,6 +69,10 @@ npm install
 npm run dev
 node --test src/dispatch.test.js src/loadsheet.test.js
 ```
+
+Run the Go ACARS fixture tests with `cd backend && go test ./...` from the repository root. The command in `backend/cmd/hoppie-poller` wires the ACARS workflow in `backend/internal/modules/acars` to the service clients and JSON log in `backend/internal/kit`.
+
+Run one `hoppie-poller` replica per Hoppie station because each poll consumes the station's queued messages.
 
 ## License
 

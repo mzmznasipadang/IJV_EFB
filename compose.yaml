@@ -26,11 +26,9 @@ services:
 
   # Single IJVOPS poller: replies to WX requests and logs OOOI/progress for the EFB
   hoppie-poller:
-    build: .
+    build: ./backend
     image: "ijv-efb-hoppie-poller:${EFB_IMAGE_TAG:-latest}"
     restart: unless-stopped
-    user: www-data
-    command: ["php", "/usr/local/lib/ijv/hoppie_poll.php"]
     environment:
       HOPPIE_LOGON: "${HOPPIE_LOGON:-}"
       HOPPIE_STATION: "${HOPPIE_STATION:-IJVOPS}"

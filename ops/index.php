@@ -124,8 +124,7 @@ if (isset($_GET['hoppie'])) {
         exit(json_encode(['error' => 'Hoppie ACARS is not configured on this EFB.']));
     }
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-        $file = acars_log_file(strtoupper((string)($_GET['callsign'] ?? '')));
-        exit($file && is_file($file) ? file_get_contents($file) : '[]');
+        exit(acars_read(strtoupper((string)($_GET['callsign'] ?? ''))));
     }
     $body = json_decode(file_get_contents('php://input', false, null, 0, 8192), true);
     $to = strtoupper(trim((string)($body['to'] ?? '')));

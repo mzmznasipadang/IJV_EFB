@@ -57,6 +57,6 @@ SSH entry point is `ssh root@naspad-server`. Tailscale may require an identity c
 - [ ] **Parking stand at TOD.** Send a `STAND xx` telex when the flight reaches top of descent.
   - Stand source: vAMSYS. Check that vAMSYS exposes a stand or gate assignment and which OAuth scope it needs. The EFB now asks only for `identity:basic pilot:read`.
   - TOD trigger: aircraft position reports over Hoppie (`position` downlinks the poller already logs), or the vAMSYS live-flight position. Compare with the SimBrief `TOD` navlog fix.
-  - It belongs in `docker/hoppie_poll.php`, so it works with the EFB tab closed.
+  - It belongs in the ACARS poller, so it works with the EFB tab closed.
 - [ ] Move the SIGWX check into the poller so alerts work with the tab closed.
 - [ ] Feed OOOI times into vAMSYS if its API accepts them.

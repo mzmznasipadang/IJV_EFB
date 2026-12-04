@@ -23,7 +23,6 @@ COPY login-bg/ /var/www/html/login-bg/
 COPY charts/ /var/www/html/charts/
 COPY checklists/ /var/www/html/checklists/
 COPY ops/index.php ops/generate_pdf.php ops/hoppie.php /var/www/html/ops/
-COPY docker/hoppie_poll.php /usr/local/lib/ijv/hoppie_poll.php
 RUN mkdir -p /var/lib/ijv-acars && chown www-data:www-data /var/lib/ijv-acars
 COPY ops/dompdf/autoload.inc.php /var/www/html/ops/dompdf/
 COPY ops/dompdf/vendor/ /var/www/html/ops/dompdf/vendor/

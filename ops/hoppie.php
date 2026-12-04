@@ -1,5 +1,5 @@
 <?php
-// Shared Hoppie ACARS client for the EFB endpoints and the IJVOPS poller (docker/hoppie_poll.php)
+// Hoppie ACARS client for the EFB endpoints. The Go poller shares its on-disk log format.
 const ACARS_LOG_DIR = '/var/lib/ijv-acars';
 
 function hoppie_station(): string {
@@ -22,14 +22,17 @@ function hoppie_ok(string|false $reply): bool {
     return $reply !== false && str_starts_with(strtolower(trim($reply)), 'ok');
 }
 
-// Messages in a poll reply look like: ok {IJV123 telex {WX WIII}} {IJV123 progress {WIII/WSSS OUT/0512}}
-function hoppie_parse(string $reply): array {
-    preg_match_all('/\{(\S+) (\S+) \{([^}]*)\}\}/', $reply, $matches, PREG_SET_ORDER);
-    return array_map(fn($m) => ['from' => strtoupper($m[1]), 'type' => strtolower($m[2]), 'text' => trim($m[3])], $matches);
-}
-
 function acars_log_file(string $callsign): ?string {
     return preg_match('/^[A-Z0-9]{3,8}$/D', $callsign) ? ACARS_LOG_DIR . "/$callsign.json" : null;
+}
+
+function acars_read(string $callsign): string {
+    $file = acars_log_file($callsign);
+    $handle = $file ? @fopen($file, 'r') : false;
+    if (!$handle) return '[]';
+    $json = flock($handle, LOCK_SH) ? stream_get_contents($handle) : false;
+    fclose($handle);
+    return $json ?: '[]';
 }
 
 // Keeps the newest 50 entries per callsign: {time, dir: up|down, type, text}
