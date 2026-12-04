@@ -28,7 +28,7 @@ services:
       timeout: 5s
       retries: 3
 
-  # Private upstream weather proxy; only the authenticated EFB routes call it.
+  # Private aviation data service; only the authenticated EFB routes call it.
   weather-service:
     build:
       context: ./backend
