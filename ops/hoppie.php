@@ -22,6 +22,12 @@ function hoppie_ok(string|false $reply): bool {
     return $reply !== false && str_starts_with(strtolower(trim($reply)), 'ok');
 }
 
+function acars_telex_text(mixed $text): ?string {
+    if (!is_string($text)) return null;
+    $text = strtoupper(trim(preg_replace('/\s+/', ' ', $text)));
+    return preg_match('/^[\x20-\x7E]{1,1500}$/D', $text) ? $text : null;
+}
+
 function acars_log_file(string $callsign): ?string {
     return preg_match('/^[A-Z0-9]{3,8}$/D', $callsign) ? ACARS_LOG_DIR . "/$callsign.json" : null;
 }

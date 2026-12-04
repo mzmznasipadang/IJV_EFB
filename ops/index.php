@@ -120,8 +120,9 @@ if (isset($_GET['acars_inbox'])) {
     session_write_close();
     header('Content-Type: application/json');
     header('Cache-Control: no-store');
-    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-        header('Allow: GET');
+    $method = $_SERVER['REQUEST_METHOD'];
+    if ($method !== 'GET' && $method !== 'POST') {
+        header('Allow: GET, POST');
         http_response_code(405);
         exit(json_encode(['error' => 'Method not allowed.']));
     }
@@ -136,6 +137,38 @@ if (isset($_GET['acars_inbox'])) {
     if ($inbox === false) {
         http_response_code(503);
         exit(json_encode(['error' => 'ACARS inbox is unavailable.']));
+    }
+    if ($method === 'POST') {
+        $contentType = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '', 2)[0]));
+        if ($contentType !== 'application/json') {
+            http_response_code(415);
+            exit(json_encode(['error' => 'Replies require a JSON request.']));
+        }
+        $body = json_decode(file_get_contents('php://input', false, null, 0, 8192), true);
+        $to = $body['to'] ?? null;
+        $text = acars_telex_text($body['text'] ?? null);
+        if (!is_string($to) || $to === '' || $text === null) {
+            http_response_code(400);
+            exit(json_encode(['error' => 'Invalid reply recipient or message.']));
+        }
+        $messages = json_decode($inbox, true);
+        if (!is_array($messages)) {
+            http_response_code(503);
+            exit(json_encode(['error' => 'ACARS inbox is unavailable.']));
+        }
+        if (!in_array($to, array_column($messages, 'from'), true)) {
+            http_response_code(409);
+            exit(json_encode(['error' => 'That sender is no longer in the Inbox. Cancel the reply and refresh.']));
+        }
+        // Staff replies go to Hoppie, not the pilot-facing callsign history.
+        $reply = hoppie_request('telex', $to, $text);
+        if (!hoppie_ok($reply)) {
+            http_response_code(502);
+            exit(json_encode(['error' => $reply === false
+                ? 'Hoppie did not respond. Check before resending.'
+                : 'Hoppie rejected the reply. Check the recipient before retrying.']));
+        }
+        exit(json_encode(['ok' => true]));
     }
     exit($inbox);
 }
@@ -154,8 +187,8 @@ if (isset($_GET['hoppie'])) {
     }
     $body = json_decode(file_get_contents('php://input', false, null, 0, 8192), true);
     $to = strtoupper(trim((string)($body['to'] ?? '')));
-    $text = strtoupper(trim(preg_replace('/\s+/', ' ', (string)($body['text'] ?? ''))));
-    if (!acars_log_file($to) || !preg_match('/^[\x20-\x7E]{1,1500}$/D', $text)) {
+    $text = acars_telex_text($body['text'] ?? null);
+    if (!acars_log_file($to) || $text === null) {
         http_response_code(400);
         exit(json_encode(['error' => 'Invalid callsign or message.']));
     }

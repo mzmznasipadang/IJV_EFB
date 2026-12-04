@@ -16,7 +16,7 @@ Live at [efb.ijvirtual.org](https://efb.ijvirtual.org).
   - **SIGWX watch:** checks the planned route and altitude against international SIGMETs and telexes new hits to the aircraft.
   - **One-tap uplinks:** weather, OFP summary, NOTAM digest and a "new dispatch issued" notice.
   - **Free TELEX:** open `/acars` from the ACARS launcher to send a custom message to a Hoppie callsign without importing a dispatch.
-  - **Inbox:** authorized staff see the newest 50 non-weather telexes addressed to the ops station. Valid `WX`, `METAR` and `TAF` requests get an automatic reply instead. Newly received private telexes are not written to pilot history.
+  - **Inbox:** authorized staff can read the newest 50 non-weather telexes and reply directly to their senders. Private telexes and staff replies are not written to pilot history. Valid `WX`, `METAR` and `TAF` requests get an automatic reply instead.
   - **Loadsheet:** after a new vAMSYS login with a SimBrief ID, the EFB reloads the flight plan. With Hoppie enabled, the open EFB tab waits 30 seconds after import, then sends the planned loadsheet once per dispatch and callsign in that browser. A page refresh does not trigger another automatic import or send.
   - **Manual loadsheet:** preview and send planned weights, or enter ZFW, TOW and ramp fuel in Dispatch Release to preview and send crew weights. TOB and %MAC are marked unavailable rather than inferred.
   - **Cockpit format:** Hoppie loadsheets use compact `LABEL:VALUE` text, including for LevelUp/Zibo 737s, which reflow multiline telex. The EFB keeps the aligned preview.
