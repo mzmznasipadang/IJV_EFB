@@ -16,6 +16,8 @@ RUN apt-get update \
 
 COPY docker/efb.conf /etc/apache2/sites-available/000-default.conf
 COPY docker/efb.ini /usr/local/etc/php/conf.d/efb.ini
+COPY ops/vamsys.php /var/www/html/ops/
+
 # Sessions live on a volume so redeploys do not sign every pilot out
 RUN mkdir -p /var/lib/php/sessions && chown www-data:www-data /var/lib/php/sessions && chmod 700 /var/lib/php/sessions
 COPY index.php image_0.png image_1.png og-image.jpg /var/www/html/

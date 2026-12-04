@@ -8,6 +8,10 @@ services:
     environment:
       VAMSYS_CLIENT_ID: "${VAMSYS_CLIENT_ID:-867}"
       VAMSYS_REDIRECT_URI: "${VAMSYS_REDIRECT_URI:-https://efb.ijvirtual.org/index.php}"
+      VAMSYS_OPS_CLIENT_ID: "${VAMSYS_OPS_CLIENT_ID:-}"
+      VAMSYS_OPS_CLIENT_SECRET: "${VAMSYS_OPS_CLIENT_SECRET:-}"
+      VAMSYS_ACARS_STAFF_RANK_ID: "${VAMSYS_ACARS_STAFF_RANK_ID:-}"
+      ACARS_STAFF_INBOX_ENABLED: "${ACARS_STAFF_INBOX_ENABLED:-0}"
       # Private WeasyPrint renderer from /opt/ijv-efb-dispatch; unset token = Dompdf only
       OFP_RENDER_URL: "${OFP_RENDER_URL:-http://ofp-renderer:8502/render}"
       OFP_RENDER_TOKEN: "${OFP_RENDER_TOKEN:-}"
@@ -24,7 +28,7 @@ services:
       timeout: 5s
       retries: 3
 
-  # Single IJVOPS poller: replies to WX requests and logs OOOI/progress for the EFB
+  # Single IJVOPS poller: answers WX, logs flight progress, and stores staff telex
   hoppie-poller:
     build: ./backend
     image: "ijv-efb-hoppie-poller:${EFB_IMAGE_TAG:-latest}"
@@ -32,6 +36,7 @@ services:
     environment:
       HOPPIE_LOGON: "${HOPPIE_LOGON:-}"
       HOPPIE_STATION: "${HOPPIE_STATION:-IJVOPS}"
+      ACARS_STAFF_INBOX_ENABLED: "${ACARS_STAFF_INBOX_ENABLED:-0}"
     volumes:
       - acars:/var/lib/ijv-acars
 

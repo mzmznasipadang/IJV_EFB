@@ -16,6 +16,7 @@ Live at [efb.ijvirtual.org](https://efb.ijvirtual.org).
   - **SIGWX watch:** checks the planned route and altitude against international SIGMETs and telexes new hits to the aircraft.
   - **One-tap uplinks:** weather, OFP summary, NOTAM digest and a "new dispatch issued" notice.
   - **Free TELEX:** open `/acars` from the ACARS launcher to send a custom message to a Hoppie callsign without importing a dispatch.
+  - **Inbox:** authorized staff see the newest 50 non-weather telexes addressed to the ops station. Valid `WX`, `METAR` and `TAF` requests get an automatic reply instead. Newly received private telexes are not written to pilot history.
   - **Loadsheet:** after a new vAMSYS login with a SimBrief ID, the EFB reloads the flight plan. With Hoppie enabled, the open EFB tab waits 30 seconds after import, then sends the planned loadsheet once per dispatch and callsign in that browser. A page refresh does not trigger another automatic import or send.
   - **Manual loadsheet:** preview and send planned weights, or enter ZFW, TOW and ramp fuel in Dispatch Release to preview and send crew weights. TOB and %MAC are marked unavailable rather than inferred.
   - **Cockpit format:** Hoppie loadsheets use compact `LABEL:VALUE` text, including for LevelUp/Zibo 737s, which reflow multiline telex. The EFB keeps the aligned preview.
@@ -45,6 +46,10 @@ The EFB listens on `127.0.0.1:8081`. Put a reverse proxy with TLS in front of it
 | `EFB_PORT` | `8081` | Local port |
 | `VAMSYS_CLIENT_ID` | `867` | vAMSYS OAuth client |
 | `VAMSYS_REDIRECT_URI` | `https://efb.ijvirtual.org/index.php` | OAuth callback |
+| `ACARS_STAFF_INBOX_ENABLED` | `0` | Set to `1` after configuring vAMSYS to start routing free telexes to the staff Inbox; `0` keeps existing routing |
+| `VAMSYS_OPS_CLIENT_ID` | empty | vAMSYS Operations client ID for staff Inbox checks |
+| `VAMSYS_OPS_CLIENT_SECRET` | empty | Secret for the Operations client; grant only `ops:read` |
+| `VAMSYS_ACARS_STAFF_RANK_ID` | empty | Dedicated honorary rank that Orwell automatically assigns to staff and removes on revocation |
 | `OFP_RENDER_URL` | `http://ofp-renderer:8502/render` | WeasyPrint renderer |
 | `OFP_RENDER_TOKEN` | empty | Renderer token; leave empty to use Dompdf only |
 | `HOPPIE_LOGON` | empty | Hoppie logon code; leave empty to hide the ACARS features |
@@ -52,6 +57,8 @@ The EFB listens on `127.0.0.1:8081`. Put a reverse proxy with TLS in front of it
 | `OPENAIP_API_KEY` | empty | Enables the OpenAIP aviation overlay in Navlog. Create a key under API Clients in your OpenAIP profile and set it in the server's `.env`. |
 
 Keep `.env` out of git. The Hoppie logon never reaches the browser.
+
+To enable the Inbox, configure the vAMSYS Operations client and reserve the honorary rank exclusively for Orwell staff; do not award it manually to other pilots. Then set `ACARS_STAFF_INBOX_ENABLED=1` and recreate both Compose services. The EFB verifies current rank membership against the Operations API when opening or refreshing the Inbox. Staff with a session from before the Inbox update must sign out and sign in again with Hoppie enabled.
 
 The optional Navlog overlay uses the [OpenAIP Tiles API](https://docs.openaip.net/?urls.primaryName=Tiles%20API) under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). The EFB serves the tiles through an authenticated endpoint and keeps the OpenAIP key server-side.
 

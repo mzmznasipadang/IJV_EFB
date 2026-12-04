@@ -21,6 +21,12 @@ type Entry struct {
 	Text string `json:"text"`
 }
 
+type InboxMessage struct {
+	Time int64  `json:"time"`
+	From string `json:"from"`
+	Text string `json:"text"`
+}
+
 type JSONLog struct {
 	Dir string
 }
@@ -29,7 +35,16 @@ func (log JSONLog) Append(callsign string, entry Entry) error {
 	if !callsignPattern.MatchString(callsign) {
 		return nil
 	}
-	file, err := os.OpenFile(filepath.Join(log.Dir, callsign+".json"), os.O_CREATE|os.O_RDWR, 0o644)
+	return appendLog(filepath.Join(log.Dir, callsign+".json"), entry)
+}
+
+func (log JSONLog) AppendInbox(message InboxMessage) error {
+	// Keep staff telex outside the namespace served by the callsign history endpoint.
+	return appendLog(filepath.Join(log.Dir, ".inbox.json"), message)
+}
+
+func appendLog[T any](path string, entry T) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return err
 	}
@@ -43,7 +58,7 @@ func (log JSONLog) Append(callsign string, entry Entry) error {
 	if err != nil {
 		return err
 	}
-	var entries []Entry
+	var entries []T
 	if json.Unmarshal(previous, &entries) != nil {
 		// An interrupted PHP write can leave an empty or truncated log.
 		entries = nil

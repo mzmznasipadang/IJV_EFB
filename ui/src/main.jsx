@@ -332,7 +332,7 @@ function App() {
       <div hidden={active !== "fuel"}>{flight && <FuelMonitoring flight={flight} entries={navlogEntries} openEntry={openNavlogEntry} />}</div>
       {active === "diversion" && flight && <div><Diversion flight={flight} airports={airports} entries={navlogEntries} openAipAvailable={config.openAipAvailable} /></div>}
       <div hidden={active !== "manifest"}><Manifest flight={flight} rows={manifest} /></div>
-      {config.acars && <div hidden={active !== "acars"}><Acars /></div>}
+      {config.acars && <div hidden={active !== "acars"}><Acars showInbox={active === "acars" && config.acarsInboxConfigured} /></div>}
     </main>
     {active !== "home" && <Dock active={active} flightView={flightView} hasFlight={Boolean(flight)} navigate={navigate} openFlightView={openFlightView} />}
   </>

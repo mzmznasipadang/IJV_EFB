@@ -15,6 +15,7 @@
 !ops/index.php
 !ops/generate_pdf.php
 !ops/hoppie.php
+!ops/vamsys.php
 !ops/dompdf/
 !ops/dompdf/autoload.inc.php
 !ops/dompdf/vendor/

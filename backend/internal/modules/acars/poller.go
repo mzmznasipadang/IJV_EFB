@@ -15,9 +15,10 @@ import (
 var weatherRequest = regexp.MustCompile(`^(WX|METAR|TAF)\s+([A-Z0-9]{4}(\s+[A-Z0-9]{4}){0,2})$`)
 
 type Poller struct {
-	Hoppie  hoppie.Client
-	Weather weather.Client
-	Log     acarslog.JSONLog
+	Hoppie       hoppie.Client
+	Weather      weather.Client
+	Log          acarslog.JSONLog
+	InboxEnabled bool
 }
 
 func (poller Poller) PollOnce(ctx context.Context) error {
@@ -26,11 +27,22 @@ func (poller Poller) PollOnce(ctx context.Context) error {
 		return err
 	}
 	for _, message := range messages {
-		poller.record(message.From, "down", message.Type, message.Text)
 		if message.Type != "telex" {
+			poller.record(message.From, "down", message.Type, message.Text)
 			continue
 		}
-		reply := poller.reply(ctx, message.Text)
+		match := weatherRequest.FindStringSubmatch(strings.ToUpper(message.Text))
+		if match == nil && poller.InboxEnabled {
+			if err := poller.Log.AppendInbox(acarslog.InboxMessage{Time: time.Now().Unix(), From: message.From, Text: message.Text}); err != nil {
+				log.Printf("write ACARS inbox message from %q: %v", message.From, err)
+			}
+			continue
+		}
+		poller.record(message.From, "down", message.Type, message.Text)
+		reply := `IJV OPS: MSG RCVD. SEND "WX WIII" FOR METAR/TAF (UP TO 3 STATIONS).`
+		if match != nil {
+			reply = poller.weatherReply(ctx, strings.Fields(match[2]))
+		}
 		reply = reply[:min(len(reply), 1500)]
 		if err := poller.Hoppie.Send(ctx, message.From, reply); err != nil {
 			log.Printf("reply to %q failed: %v", message.From, err)
@@ -41,12 +53,7 @@ func (poller Poller) PollOnce(ctx context.Context) error {
 	return nil
 }
 
-func (poller Poller) reply(ctx context.Context, text string) string {
-	match := weatherRequest.FindStringSubmatch(strings.ToUpper(text))
-	if match == nil {
-		return `IJV OPS: MSG RCVD. SEND "WX WIII" FOR METAR/TAF (UP TO 3 STATIONS).`
-	}
-	airports := strings.Fields(match[2])
+func (poller Poller) weatherReply(ctx context.Context, airports []string) string {
 	reports := make([]string, 0, len(airports))
 	for _, airport := range airports {
 		report := poller.Weather.Briefing(ctx, airport)

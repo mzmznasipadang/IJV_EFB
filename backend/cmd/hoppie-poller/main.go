@@ -41,9 +41,10 @@ func main() {
 		},
 	}
 	poller := acars.Poller{
-		Hoppie:  hoppie.Client{HTTP: client, URL: hoppie.Endpoint, Station: station, Logon: logon},
-		Weather: weather.Client{HTTP: client, BaseURL: weather.BaseURL},
-		Log:     acarslog.JSONLog{Dir: logDir},
+		Hoppie:       hoppie.Client{HTTP: client, URL: hoppie.Endpoint, Station: station, Logon: logon},
+		Weather:      weather.Client{HTTP: client, BaseURL: weather.BaseURL},
+		Log:          acarslog.JSONLog{Dir: logDir},
+		InboxEnabled: os.Getenv("ACARS_STAFF_INBOX_ENABLED") == "1",
 	}
 	for ctx.Err() == nil {
 		if err := poller.PollOnce(ctx); err != nil && ctx.Err() == nil {

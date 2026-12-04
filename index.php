@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/ops/vamsys.php';
+
 // The container healthcheck renders this page every 15 s; skip sessions so it leaves no 7-day session files behind
 if (isset($_SERVER['HTTP_X_EFB_HEALTHCHECK'])) $_SESSION = []; else session_start();
 header('Referrer-Policy: no-referrer');
@@ -6,26 +8,7 @@ header('Referrer-Policy: no-referrer');
 define('VAMSYS_CLIENT_ID', getenv('VAMSYS_CLIENT_ID') ?: '867');
 define('VAMSYS_REDIRECT_URI', getenv('VAMSYS_REDIRECT_URI') ?: 'https://efb.ijvirtual.org/index.php');
 define('VAMSYS_AUTH_URL', 'https://vamsys.io/oauth/authorize');
-define('VAMSYS_TOKEN_URL', 'https://vamsys.io/oauth/token');
 define('VAMSYS_USER_URL', 'https://vamsys.io/api/v3/pilot/user');
-
-function vamsysRequest(string $url, array $options): ?array
-{
-    $request = curl_init($url);
-    curl_setopt_array($request, $options + [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => 15,
-    ]);
-    $body = curl_exec($request);
-    $status = curl_getinfo($request, CURLINFO_HTTP_CODE);
-    $data = is_string($body) && $status === 200 ? json_decode($body, true) : null;
-    if (!is_array($data)) {
-        error_log('vAMSYS request failed for ' . $url . ' (HTTP ' . $status . ')');
-        return null;
-    }
-    return $data;
-}
 
 if (($_SESSION['authenticated'] ?? false) === true) {
     header('Location: /ops/index.php');
@@ -82,6 +65,9 @@ if (isset($_GET['code']) || isset($_GET['error'])) {
             $name = trim(($user['first_name'] ?? '') . ' ' . ($user['last_name'] ?? ''));
             $_SESSION['pilot_name'] = $name !== '' ? $name : $callsign;
             $_SESSION['pilot_callsign'] = $callsign;
+            $_SESSION['vamsys_user_id'] = $user['id'];
+            $_SESSION['vamsys_pilot_id'] = $pilot['id'];
+            $_SESSION['vamsys_airline_id'] = $pilot['airline_id'] ?? null;
             $_SESSION['authenticated'] = true;
             $_SESSION['fresh_login'] = true;
             header('Location: /ops/index.php', true, 303);

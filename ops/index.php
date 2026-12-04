@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/dompdf/autoload.inc.php';
 require_once __DIR__ . '/hoppie.php';
+require_once __DIR__ . '/vamsys.php';
 
 session_start();
 
@@ -112,6 +113,31 @@ if (isset($_GET['sigmets'])) {
     if ($cached === false) http_response_code(503);
     echo $cached ?: '[]';
     exit;
+}
+
+// The private inbox is not part of callsign history and requires a fresh staff check.
+if (isset($_GET['acars_inbox'])) {
+    session_write_close();
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store');
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        header('Allow: GET');
+        http_response_code(405);
+        exit(json_encode(['error' => 'Method not allowed.']));
+    }
+    $staff = ($_SESSION['acars_pref'] ?? '') === 'hoppie' && getenv('HOPPIE_LOGON')
+        ? vamsysInboxAccess($_SESSION)
+        : false;
+    if ($staff !== true) {
+        http_response_code($staff === false ? 403 : 503);
+        exit(json_encode(['error' => $staff === false ? 'Staff access required.' : 'Could not verify staff access with vAMSYS.']));
+    }
+    $inbox = acars_read_file(ACARS_LOG_DIR . '/.inbox.json');
+    if ($inbox === false) {
+        http_response_code(503);
+        exit(json_encode(['error' => 'ACARS inbox is unavailable.']));
+    }
+    exit($inbox);
 }
 
 // Hoppie ACARS: telex uplink from the VA ops station, and the per-callsign log the poller writes.
@@ -382,6 +408,7 @@ unset($_SESSION['fresh_login']);
         'simbriefId' => $_SESSION['simbrief_id'] ?? '',
         'freshLogin' => $freshLogin,
         'acars' => ($_SESSION['acars_pref'] ?? '') === 'hoppie' && getenv('HOPPIE_LOGON'),
+        'acarsInboxConfigured' => vamsysInboxConfig() !== null,
         'openAipAvailable' => $openAipKey !== '',
         'charts' => $chartsStructure,
         'checklists' => $structure,

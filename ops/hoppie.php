@@ -28,11 +28,15 @@ function acars_log_file(string $callsign): ?string {
 
 function acars_read(string $callsign): string {
     $file = acars_log_file($callsign);
-    $handle = $file ? @fopen($file, 'r') : false;
-    if (!$handle) return '[]';
+    return $file === null ? '[]' : (acars_read_file($file) ?: '[]');
+}
+
+function acars_read_file(string $file): string|false {
+    $handle = @fopen($file, 'r');
+    if (!$handle) return is_file($file) ? false : '[]';
     $json = flock($handle, LOCK_SH) ? stream_get_contents($handle) : false;
     fclose($handle);
-    return $json ?: '[]';
+    return $json === '' ? '[]' : $json;
 }
 
 // Keeps the newest 50 entries per callsign: {time, dir: up|down, type, text}

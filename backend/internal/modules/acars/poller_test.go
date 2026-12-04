@@ -66,7 +66,7 @@ func TestPollOnceRepliesToWeatherAndPreservesPHPLog(t *testing.T) {
 				if form.Get("to") != "SERVER" || form.Get("packet") != "" {
 					t.Fatalf("unexpected poll request %v", form)
 				}
-				body = "ok {ijv123 progress {WIII/WSSS OUT/0512}} {ijv123 TELEX {wx wiii wsss}} {IJV123 telex {HELLO}}"
+				body = "ok {ijv123 progress {WIII/WSSS OUT/0512}} {ijv123 TELEX {wx wiii wsss}} {IJV123 telex {HELLO}} {n123-ab telex {WX WII}}"
 			case "telex":
 				if form.Get("to") != "IJV123" {
 					t.Fatalf("telex recipient = %s", form.Get("to"))
@@ -92,16 +92,16 @@ func TestPollOnceRepliesToWeatherAndPreservesPHPLog(t *testing.T) {
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	poller := Poller{
-		Hoppie:  hoppie.Client{HTTP: httpClient, URL: "https://hoppie.test", Station: "IJVOPS", Logon: "fixture"},
-		Weather: weather.Client{HTTP: httpClient, BaseURL: "https://weather.test/api/data"},
-		Log:     acarslog.JSONLog{Dir: dir},
+		Hoppie:       hoppie.Client{HTTP: httpClient, URL: "https://hoppie.test", Station: "IJVOPS", Logon: "fixture"},
+		Weather:      weather.Client{HTTP: httpClient, BaseURL: "https://weather.test/api/data"},
+		Log:          acarslog.JSONLog{Dir: dir},
+		InboxEnabled: true,
 	}
 	if err := poller.PollOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	wantTelexes := []string{
 		"METAR WIII 051200Z TAF WIII 051100Z NO WX AVBL FOR WSSS",
-		`IJV OPS: MSG RCVD. SEND "WX WIII" FOR METAR/TAF (UP TO 3 STATIONS).`,
 	}
 	if !slices.Equal(telexes, wantTelexes) {
 		t.Fatalf("telexes = %q, want %q", telexes, wantTelexes)
@@ -126,13 +126,78 @@ func TestPollOnceRepliesToWeatherAndPreservesPHPLog(t *testing.T) {
 		"down progress WIII/WSSS OUT/0512",
 		"down telex wx wiii wsss",
 		"up telex " + wantTelexes[0],
-		"down telex HELLO",
-		"up telex " + wantTelexes[1],
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("log = %q, want %q", got, want)
 	}
 	if entries[0].Time != 1600000000 {
 		t.Fatalf("original PHP timestamp = %d", entries[0].Time)
+	}
+
+	inboxData, err := os.ReadFile(filepath.Join(dir, ".inbox.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inbox []acarslog.InboxMessage
+	if err := json.Unmarshal(inboxData, &inbox); err != nil {
+		t.Fatal(err)
+	}
+	wantInbox := []string{"IJV123: HELLO", "N123-AB: WX WII"}
+	got = got[:0]
+	for _, message := range inbox {
+		if message.Time <= 0 {
+			t.Errorf("missing Unix timestamp in %+v", message)
+		}
+		got = append(got, message.From+": "+message.Text)
+	}
+	if !slices.Equal(got, wantInbox) {
+		t.Fatalf("inbox = %q, want %q", got, wantInbox)
+	}
+}
+
+func TestPollOnceKeepsExistingTelexRoutingWhenInboxDisabled(t *testing.T) {
+	dir := t.TempDir()
+	var sent []string
+	client := &http.Client{Transport: fixtureTransport(func(request *http.Request) (*http.Response, error) {
+		defer request.Body.Close()
+		if err := request.ParseForm(); err != nil {
+			return nil, err
+		}
+		body := "ok"
+		switch request.PostForm.Get("type") {
+		case "poll":
+			body = "ok {IJV123 telex {HELLO}}"
+		case "telex":
+			sent = append(sent, request.PostForm.Get("packet"))
+		default:
+			t.Fatalf("unexpected request: %v", request.PostForm)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	poller := Poller{
+		Hoppie: hoppie.Client{HTTP: client, URL: "https://hoppie.test", Station: "IJVOPS", Logon: "fixture"},
+		Log:    acarslog.JSONLog{Dir: dir},
+	}
+	if err := poller.PollOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	wantReply := `IJV OPS: MSG RCVD. SEND "WX WIII" FOR METAR/TAF (UP TO 3 STATIONS).`
+	if !slices.Equal(sent, []string{wantReply}) {
+		t.Fatalf("telexes = %q, want %q", sent, wantReply)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "IJV123.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []acarslog.Entry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 || entries[0].Dir != "down" || entries[0].Text != "HELLO" ||
+		entries[1].Dir != "up" || entries[1].Text != wantReply {
+		t.Fatalf("unexpected callsign history: %+v", entries)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".inbox.json")); !os.IsNotExist(err) {
+		t.Fatalf("disabled inbox unexpectedly written: %v", err)
 	}
 }
