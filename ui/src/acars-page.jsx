@@ -1,0 +1,71 @@
+import { useState } from "react"
+import { Radio, Send } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { sendTelex, validCallsign } from "./acars"
+import { PageBanner } from "./page-banner"
+
+const messageLimit = 1500
+
+export function Acars() {
+  const [callsign, setCallsign] = useState("")
+  const [draft, setDraft] = useState("")
+  const [sending, setSending] = useState(false)
+  const [status, setStatus] = useState(null)
+  const to = callsign.trim().toUpperCase()
+  const text = draft.trim().replace(/\s+/g, " ")
+  const invalidText = /[^\x20-\x7E]/.test(text)
+  const ready = !sending && validCallsign(to) && text.length > 0 && !invalidText
+
+  async function submit(event) {
+    event.preventDefault()
+    if (!ready) return
+    setSending(true)
+    setStatus(null)
+    try {
+      await sendTelex(to, text.toUpperCase())
+      setDraft("")
+      setStatus({ text: `Hoppie accepted the telex for ${to}.` })
+    } catch (error) {
+      setStatus({ error: true, text: error.name === "TimeoutError"
+        ? "Request timed out. Check before resending; Hoppie may have accepted it."
+        : error.message })
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return <>
+    <PageBanner title="ACARS" icon={Radio} />
+    <section className="panel max-w-2xl overflow-hidden" aria-labelledby="free-telex-title">
+      <h2 className="section-title section-bar" id="free-telex-title">Free TELEX</h2>
+      <form className="space-y-4 p-4 sm:p-5" onSubmit={submit}>
+        <div className="max-w-xs space-y-2">
+          <Label htmlFor="telex-to">Recipient callsign</Label>
+          <Input id="telex-to" className="touch-control bg-muted font-mono" aria-describedby="telex-to-hint"
+            autoComplete="off" autoCapitalize="characters" spellCheck={false} value={callsign} disabled={sending}
+            onChange={event => { setCallsign(event.target.value); setStatus(null) }} required />
+          <p id="telex-to-hint" className="secondary-copy text-xs">3–8 letters or digits.</p>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="telex-message">Message</Label>
+          <Textarea id="telex-message" className="min-h-28 resize-y bg-muted" maxLength={messageLimit}
+            aria-describedby="telex-message-hint" aria-invalid={invalidText || undefined} value={draft} disabled={sending}
+            onChange={event => { setDraft(event.target.value); setStatus(null) }} required />
+          <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs">
+            <p id="telex-message-hint" className={invalidText ? "text-destructive" : "secondary-copy"}>
+              {invalidText ? "Use unaccented letters, numbers, or standard punctuation." : "Sent as one line in uppercase."}
+            </p>
+            <span className="secondary-copy tabular-nums">{draft.length} / {messageLimit}</span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button className="touch-control" type="submit" disabled={!ready}><Send aria-hidden="true" />{sending ? "Sending…" : "Send telex"}</Button>
+          <p role="status" className={`text-sm ${status?.error ? "text-destructive" : "secondary-copy"}`}>{status?.text}</p>
+        </div>
+      </form>
+    </section>
+  </>
+}

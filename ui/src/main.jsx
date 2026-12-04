@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { BookOpen, ChevronDown, ChevronLeft, CloudSun, FileText, Fuel, House, LifeBuoy, LogOut, Map, Monitor, Moon, Sun, TriangleAlert, UserCircle, Wifi, WifiOff } from "lucide-react"
+import { BookOpen, ChevronDown, ChevronLeft, CloudSun, FileText, Fuel, House, LifeBuoy, LogOut, Map, Monitor, Moon, Radio, Sun, TriangleAlert, UserCircle, Wifi, WifiOff } from "lucide-react"
 import { createRoot } from "react-dom/client"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Charts, Checklists } from "./documents"
 import { sendTelex, validCallsign } from "./acars"
+import { Acars } from "./acars-page"
 import { dispatchId, field, flightAircraft, flightAirports, flightNumber, importDispatch, loadDispatch, loadNavlogEntries, saveDispatch, saveNavlogEntries } from "./dispatch"
 import { FlightFolder, ofpViews } from "./flight"
 import { Home } from "./home"
@@ -35,6 +36,7 @@ const dock = [
   ["notams", null, "NOTAMs", TriangleAlert, true],
   ["diversion", null, "Diversion", LifeBuoy, true],
   ["charts", null, "Charts", BookOpen],
+  ...(config.acars ? [["acars", null, "ACARS", Radio]] : []),
 ]
 
 function Dock({ active, flightView, hasFlight, navigate, openFlightView }) {
@@ -146,7 +148,7 @@ function Toolbar({ active, flight, goBack, accountOpen, setAccountOpen }) {
 }
 
 function App() {
-  const [pages, setPages] = useState(["home"])
+  const [pages, setPages] = useState(() => config.acars && /^\/acars\/?$/.test(location.pathname) ? ["home", "acars"] : ["home"])
   const active = pages.at(-1)
   const [accountOpen, setAccountOpen] = useState(false)
   const [flight, setFlight] = useState(null)
@@ -159,6 +161,14 @@ function App() {
   const [startup, setStartup] = useState(null)
   const startupAbort = useRef(null)
   const airports = useMemo(() => flightAirports(flight), [flight])
+
+  useEffect(() => {
+    if (active === "acars") {
+      if (location.pathname !== "/acars") history.replaceState(null, "", "/acars")
+    } else if (config.acars && /^\/acars\/?$/.test(location.pathname)) {
+      history.replaceState(null, "", "/ops/index.php")
+    }
+  }, [active])
 
   function navigate(id) {
     setPages(previous => id === "home" ? ["home"] :
@@ -303,7 +313,7 @@ function App() {
     <Toolbar active={active} flight={flight} goBack={goBack} accountOpen={accountOpen} setAccountOpen={setAccountOpen} />
     <main className={active === "home" ? "workspace home-workspace" : "workspace"}>
       {startup && <p className={`panel mb-3 px-4 py-3 text-sm ${startup.error ? "text-destructive" : "secondary-copy"}`} role="status">{startup.text}</p>}
-      <div hidden={active !== "home"}><Home flight={flight} entries={navlogEntries} navigate={navigate} openFlightView={openFlightView}
+      <div hidden={active !== "home"}><Home flight={flight} entries={navlogEntries} acars={config.acars} navigate={navigate} openFlightView={openFlightView}
         openProfile={() => { window.scrollTo(0, 0); setAccountOpen(true) }} /></div>
       <div hidden={active !== "flight"}><FlightFolder flight={flight} setFlight={activateFlight} airports={airports} simbriefId={config.simbriefId} acars={config.acars}
         onManualImport={cancelStartup} autoLoadsheetPending={Boolean(startup?.sending)}
@@ -322,6 +332,7 @@ function App() {
       <div hidden={active !== "fuel"}>{flight && <FuelMonitoring flight={flight} entries={navlogEntries} openEntry={openNavlogEntry} />}</div>
       {active === "diversion" && flight && <div><Diversion flight={flight} airports={airports} entries={navlogEntries} openAipAvailable={config.openAipAvailable} /></div>}
       <div hidden={active !== "manifest"}><Manifest flight={flight} rows={manifest} /></div>
+      {config.acars && <div hidden={active !== "acars"}><Acars /></div>}
     </main>
     {active !== "home" && <Dock active={active} flightView={flightView} hasFlight={Boolean(flight)} navigate={navigate} openFlightView={openFlightView} />}
   </>

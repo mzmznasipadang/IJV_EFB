@@ -1,7 +1,7 @@
 import {
   BookOpen, Calculator, CalendarDays, ChartColumnIncreasing, ChartNoAxesCombined, ClipboardCheck,
   Clock, CloudSun, Compass, Database, Droplet, FileText, Fuel, Gauge, LifeBuoy, Map,
-  NotebookPen, Plane, Shield, TriangleAlert, UserCircle, Users, Wind,
+  NotebookPen, Plane, Radio, Shield, TriangleAlert, UserCircle, Users, Wind,
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
@@ -61,7 +61,7 @@ function LauncherGroup({ title, items }) {
   </section>
 }
 
-export function Home({ flight, entries = {}, navigate, openFlightView, openProfile }) {
+export function Home({ flight, entries = {}, acars, navigate, openFlightView, openProfile }) {
   const origin = field(flight?.origin, "icao_code")
   const destination = field(flight?.destination, "icao_code")
   const aircraft = flightAircraft(flight)
@@ -97,6 +97,7 @@ export function Home({ flight, entries = {}, navigate, openFlightView, openProfi
       { label: "Fuel Monitoring", Icon: Fuel, open: () => navigate("fuel"), disabledReason: requiresFlight },
       { label: "NOTAMs", Icon: TriangleAlert, open: () => navigate("notams"), disabledReason: requiresFlight },
       { label: "Weather", Icon: CloudSun, open: () => navigate("weather") },
+      ...(acars ? [{ label: "ACARS", Icon: Radio, open: () => navigate("acars") }] : []),
     ]} />
     <LauncherGroup title="Performance & Operations" items={[
       { label: "Fuel Req", Icon: Droplet },
