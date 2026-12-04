@@ -28,6 +28,7 @@ Live at [efb.ijvirtual.org](https://efb.ijvirtual.org).
 | Part | Tech |
 | --- | --- |
 | Backend | PHP 8.4 on Apache (`index.php` login, `ops/index.php` API and app shell) |
+| Weather feeds | Private Go service for METAR, TAF, and international SIGMETs, served through the authenticated PHP API |
 | Frontend | React 19, Vite, Tailwind 4, Radix UI (`ui/`, built into `ops/ui/`) |
 | OFP PDF | Private WeasyPrint renderer (`ops/ijv-efb-dispatch/`), falling back to Dompdf |
 | ACARS | PHP client for EFB uplinks and a Go poller in `backend/` for weather replies and downlinks |
@@ -40,6 +41,8 @@ docker compose up -d --build
 ```
 
 The EFB listens on `127.0.0.1:8081`. Put a reverse proxy with TLS in front of it.
+
+Compose starts `weather-service` on the internal network only. The EFB keeps the same weather URLs; international SIGMETs are cached for five minutes and the last successful feed is served if the upstream is unavailable.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -77,7 +80,7 @@ npm run dev
 node --test src/dispatch.test.js src/loadsheet.test.js
 ```
 
-Run the Go ACARS fixture tests with `cd backend && go test ./...` from the repository root. The command in `backend/cmd/hoppie-poller` wires the ACARS workflow in `backend/internal/modules/acars` to the service clients and JSON log in `backend/internal/kit`.
+Run the Go fixture tests with `cd backend && go test ./...` from the repository root. `backend/cmd/hoppie-poller` wires the ACARS workflow; `backend/cmd/weather-service` serves the weather feeds. Both use the aviation weather client in `backend/internal/kit/weather`.
 
 Run one `hoppie-poller` replica per Hoppie station because each poll consumes the station's queued messages.
 

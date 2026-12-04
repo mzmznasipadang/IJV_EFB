@@ -99,19 +99,18 @@ if (isset($_GET['openaip_tile'])) {
     exit;
 }
 
-// International SIGMETs (aviationweather.gov isigmet excludes US domestic), cached 5 min for all crews
+// PHP keeps the session boundary; Go fetches and caches the weather feeds.
+function go_weather_payload(string $path): string|false {
+    return @file_get_contents('http://weather-service:8080' . $path, false,
+        stream_context_create(['http' => ['timeout' => 17, 'follow_location' => 0]]));
+}
+
 if (isset($_GET['sigmets'])) {
     session_write_close();
     header('Content-Type: application/json');
-    $cacheFile = sys_get_temp_dir() . '/ijv_efb_isigmet.json';
-    if (!is_file($cacheFile) || filemtime($cacheFile) < time() - 300) {
-        $fresh = @file_get_contents('https://aviationweather.gov/api/data/isigmet?format=json', false,
-            stream_context_create(["http" => ["timeout" => 15, "user_agent" => "WebEFBFlightDeck/2.0"]]));
-        if ($fresh !== false && is_array(json_decode($fresh, true))) file_put_contents($cacheFile, $fresh, LOCK_EX);
-    }
-    $cached = @file_get_contents($cacheFile);
-    if ($cached === false) http_response_code(503);
-    echo $cached ?: '[]';
+    $payload = go_weather_payload('/sigmets');
+    if ($payload === false) http_response_code(503);
+    echo $payload === false ? '[]' : $payload;
     exit;
 }
 
@@ -296,7 +295,7 @@ if (isset($_GET['diversion_airports'])) {
     exit;
 }
 
-// CORSWeather Proxy Module
+// Weather reports use Go; airport coordinates still use the OurAirports catalog.
 if (isset($_GET['proxy_weather']) && isset($_GET['icao']) && isset($_GET['type'])) {
     session_write_close();
     header('Content-Type: application/json');
@@ -350,17 +349,8 @@ if (isset($_GET['proxy_weather']) && isset($_GET['icao']) && isset($_GET['type']
         exit;
     }
     $reqType = ($_GET['type'] === 'taf') ? 'taf' : 'metar';
-    $targetUrl = "https://aviationweather.gov/api/data/{$reqType}?ids={$icaoCode}&format=json";
-    
-    $streamOptions = [
-        "http" => [
-            "method" => "GET",
-            "header" => "User-Agent: WebEFBFlightDeck/2.0 (Simulated Operations Framework)\r\n"
-        ]
-    ];
-    $networkContext = stream_context_create($streamOptions);
-    $apiPayload = @file_get_contents($targetUrl, false, $networkContext);
-    echo ($apiPayload === false || trim($apiPayload) === '') ? json_encode([]) : $apiPayload;
+    $payload = go_weather_payload("/$reqType?icao=$icaoCode");
+    echo $payload === false ? '[]' : $payload;
     exit;
 }
 
