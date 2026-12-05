@@ -130,13 +130,18 @@ function AcarsPanel({ flight, airports, release, autoLoadsheetPending }) {
       if (!response.ok) throw new Error("SIGMET feed unavailable.")
       const found = routeSigmets(flight, await response.json())
       setHits(found)
-      const sent = new Set(JSON.parse(localStorage.getItem(storageKey) || "[]"))
-      const pending = found.filter(sigmet => resend || !sent.has(sigmetId(sigmet)))
-      for (const sigmet of pending) {
-        await sendTelex(callsign, sigmetTelex(sigmet))
-        sent.add(sigmetId(sigmet))
-        localStorage.setItem(storageKey, JSON.stringify([...sent]))
+      let pending = []
+      async function sendPending() {
+        const sent = new Set(JSON.parse(localStorage.getItem(storageKey) || "[]"))
+        pending = found.filter(sigmet => resend || !sent.has(sigmetId(sigmet)))
+        for (const sigmet of pending) {
+          await sendTelex(callsign, sigmetTelex(sigmet))
+          sent.add(sigmetId(sigmet))
+          localStorage.setItem(storageKey, JSON.stringify([...sent]))
+        }
       }
+      if (navigator.locks) await navigator.locks.request(storageKey, sendPending)
+      else await sendPending()
       setStatus(`${found.length} SIGMET${found.length === 1 ? "" : "s"} on route, ${pending.length} sent · checked ${new Date().toISOString().slice(11, 16)}Z`)
     } catch (error) {
       setStatus(error.name === "TimeoutError" ? "Request timed out." : error.message)
@@ -154,7 +159,12 @@ function AcarsPanel({ flight, airports, release, autoLoadsheetPending }) {
   useEffect(() => {
     const noticeKey = `ijv-efb-dispatch-notice:${flightKey}`
     if (!validCallsign(callsign) || localStorage.getItem(noticeKey)) return
-    sendTelex(callsign, newDispatchTelex(flight)).then(() => localStorage.setItem(noticeKey, "1")).catch(() => {})
+    async function sendNotice() {
+      if (localStorage.getItem(noticeKey)) return
+      await sendTelex(callsign, newDispatchTelex(flight))
+      localStorage.setItem(noticeKey, "1")
+    }
+    ;(navigator.locks ? navigator.locks.request(noticeKey, sendNotice) : sendNotice()).catch(() => {})
   }, [callsign, flight, flightKey])
 
   // ACARS log written by the IJVOPS poller (downlinks) and by uplinks

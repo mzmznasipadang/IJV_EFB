@@ -65,3 +65,25 @@ func TestAppendRecoversTruncatedLegacyLog(t *testing.T) {
 		t.Fatalf("log did not recover: %s (%v)", data, err)
 	}
 }
+
+func TestInboxKeepsMoreThanCallsignHistory(t *testing.T) {
+	log := JSONLog{Dir: t.TempDir()}
+	for index := range 60 {
+		if err := log.AppendInbox(InboxMessage{Time: int64(index), From: "IJV123", Text: "spam"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := log.Append("IJV123", Entry{Time: int64(index), Dir: "up", Type: "telex", Text: "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]int{".inbox.json": 60, "IJV123.json": 50} {
+		data, err := os.ReadFile(filepath.Join(log.Dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var entries []json.RawMessage
+		if err := json.Unmarshal(data, &entries); err != nil || len(entries) != want {
+			t.Fatalf("%s kept %d entries, want %d (%v)", name, len(entries), want, err)
+		}
+	}
+}

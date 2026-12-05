@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -41,7 +42,36 @@ func (client Client) Poll(ctx context.Context) ([]Message, error) {
 			Text: strings.TrimSpace(match[3]),
 		})
 	}
+	// a text containing "}" fails the pattern, and Hoppie has already dequeued it
+	if !strings.EqualFold(reply, "ok") && (len(messages) == 0 || len(messages) < topLevelGroups(reply)) {
+		redacted := client.redact(reply)
+		log.Printf("Hoppie poll reply not fully parsed (%d messages): %q", len(messages), redacted[:min(len(redacted), 500)])
+	}
 	return messages, nil
+}
+
+// topLevelGroups counts "{" opened at depth zero; a stray "}" is clamped so later groups still count.
+func topLevelGroups(reply string) int {
+	groups, depth := 0, 0
+	for _, char := range reply {
+		switch char {
+		case '{':
+			if depth == 0 {
+				groups++
+			}
+			depth++
+		case '}':
+			depth = max(depth-1, 0)
+		}
+	}
+	return groups
+}
+
+func (client Client) redact(text string) string {
+	if client.Logon == "" {
+		return text
+	}
+	return strings.ReplaceAll(text, client.Logon, "[redacted]")
 }
 
 func (client Client) Send(ctx context.Context, to, text string) error {
@@ -81,9 +111,7 @@ func (client Client) request(ctx context.Context, kind, to, packet string) (stri
 	}
 	reply := strings.TrimSpace(string(data))
 	if !strings.HasPrefix(strings.ToLower(reply), "ok") {
-		if client.Logon != "" {
-			reply = strings.ReplaceAll(reply, client.Logon, "[redacted]")
-		}
+		reply = client.redact(reply)
 		return "", fmt.Errorf("Hoppie rejected the %s request: %q", kind, reply[:min(len(reply), 200)])
 	}
 	return reply, nil

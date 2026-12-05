@@ -2,7 +2,8 @@
 
 const VAMSYS_TOKEN_URL = 'https://vamsys.io/oauth/token';
 
-function vamsysRequest(string $url, array $options): ?array
+// false: vAMSYS unavailable (network error, 5xx, 429); null: request rejected or bad response.
+function vamsysRequest(string $url, array $options): array|false|null
 {
     $request = curl_init($url);
     curl_setopt_array($request, $options + [
@@ -15,7 +16,7 @@ function vamsysRequest(string $url, array $options): ?array
     $data = is_string($body) && $status === 200 ? json_decode($body, true) : null;
     if (!is_array($data)) {
         error_log('vAMSYS request failed for ' . $url . ' (HTTP ' . $status . ')');
-        return null;
+        return !is_string($body) || $status >= 500 || $status === 429 ? false : null;
     }
     return $data;
 }

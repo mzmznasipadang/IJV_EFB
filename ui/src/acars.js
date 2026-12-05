@@ -16,7 +16,8 @@ async function postTelex(url, to, text, timeoutMs, signal) {
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ to, text }),
+    // Server rejects anything outside [\x20-\x7A\x7C\x7E]{1,1500} after uppercasing
+    body: JSON.stringify({ to, text: String(text).toUpperCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x21-\x7A\x7C\x7E]+/g, " ").trim().slice(0, 1500) }),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   })
   const result = await response.json().catch(() => null)

@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
+	"ijvefb/internal/kit/cache"
 	"ijvefb/internal/kit/ourairports"
 )
 
@@ -63,33 +63,20 @@ type airportIndex struct {
 	candidates []candidate
 }
 
-type cache[T any] struct {
-	mu        sync.Mutex
-	data      *T
-	nextFetch time.Time
-}
-
-func (cache *cache[T]) get(ctx context.Context, now func() time.Time, load func(context.Context) (T, error)) *T {
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	if !now().Before(cache.nextFetch) {
-		// The HTTP client's timeout bounds refreshes shared by multiple callers.
-		data, err := load(context.WithoutCancel(ctx))
-		if err != nil {
-			cache.nextFetch = now().Add(catalogRetry)
-		} else {
-			cache.data = &data
-			cache.nextFetch = now().Add(catalogTTL)
-		}
-	}
-	return cache.data
-}
-
 type catalog struct {
 	source   ourairports.Client
 	now      func() time.Time
-	airports cache[airportIndex]
-	runways  cache[map[int][]runway]
+	airports cache.Cache[airportIndex]
+	runways  cache.Cache[map[int][]runway]
+}
+
+func newCatalog(source ourairports.Client, now func() time.Time) *catalog {
+	return &catalog{
+		source:   source,
+		now:      now,
+		airports: cache.Cache[airportIndex]{TTL: catalogTTL, RetryTTL: catalogRetry},
+		runways:  cache.Cache[map[int][]runway]{TTL: catalogTTL, RetryTTL: catalogRetry},
+	}
 }
 
 func (catalog *catalog) loadAirports(ctx context.Context) (airportIndex, error) {

@@ -215,6 +215,20 @@ test("revised ETOs follow airborne time and the latest ATO, across midnight", as
   assert.deepEqual(revisedEtos(legs, {}, null), [null, null, null, null])
 })
 
+test("alternate ETOs start at the primary arrival, as SimBrief alternate time_total counts from the destination", async () => {
+  const { revisedEtos, diversionStart } = await import("./dispatch.js")
+  const day = 20000 * 86400
+  const takeoff = day + 3600 // 0100Z
+  const primary = [{ elapsed: 600 }, { elapsed: 3600 }]
+  const alternate = [{ elapsed: 300 }, { elapsed: 1500 }]
+  const start = diversionStart(primary, {}, takeoff)
+  assert.equal(start, takeoff + 3600)
+  assert.deepEqual(revisedEtos(alternate, { dep: { off: "0110" } }, start, "a0"), [start + 300, start + 1500])
+  // Destination ATO 0205 (5 min late) moves the diversion start
+  assert.equal(diversionStart(primary, { "p:1": { ato: "0205" } }, takeoff), day + 7500)
+  assert.equal(diversionStart([], {}, takeoff), null)
+})
+
 test("flightProgress uses the latest ATO, then time since airborne", async () => {
   const { flightProgress } = await import("./dispatch.js")
   const day = 20000 * 86400

@@ -140,7 +140,8 @@ function Toolbar({ active, flight, goBack, accountOpen, setAccountOpen }) {
             </DropdownMenuRadioItem>)}
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem asChild><a href="?logout=1" onClick={() => { localStorage.removeItem(dispatchKey); localStorage.removeItem(navlogKey) }}><LogOut />Sign out</a></DropdownMenuItem>
+          {/* Logout is POST-only; the menu unmounts before a native form inside it could submit */}
+          <DropdownMenuItem onSelect={() => { localStorage.removeItem(dispatchKey); localStorage.removeItem(navlogKey); fetch("/ops/index.php?logout=1", { method: "POST" }).finally(() => location.assign("/index.php")) }}><LogOut />Sign out</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

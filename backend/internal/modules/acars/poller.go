@@ -31,6 +31,8 @@ func (poller Poller) PollOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Hoppie already dequeued these; finish replying even if shutdown starts (HTTP timeout still bounds each call).
+	ctx = context.WithoutCancel(ctx)
 	for _, message := range messages {
 		// a telex from our own station would make us reply to ourselves every poll
 		if strings.EqualFold(message.From, poller.Hoppie.Station) {

@@ -48,6 +48,8 @@ services:
       target: hoppie-poller
     image: "ijv-efb-hoppie-poller:${EFB_IMAGE_TAG:-latest}"
     restart: unless-stopped
+    # lets an in-flight poll finish its replies after SIGTERM
+    stop_grace_period: 60s
     environment:
       HOPPIE_LOGON: "${HOPPIE_LOGON:-}"
       HOPPIE_STATION: "${HOPPIE_STATION:-IJVOPS}"

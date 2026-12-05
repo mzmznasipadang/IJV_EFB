@@ -44,7 +44,7 @@ if (isset($_GET['code']) || isset($_GET['error'])) {
             ]),
         ]);
         $accessToken = $token['access_token'] ?? null;
-        $user = null;
+        $user = $profile = null;
         if (is_string($accessToken) && $accessToken !== '') {
             $profile = vamsysRequest(VAMSYS_USER_URL, [
                 CURLOPT_HTTPHEADER => ['Accept: application/json', 'Authorization: Bearer ' . $accessToken],
@@ -54,7 +54,10 @@ if (isset($_GET['code']) || isset($_GET['error'])) {
 
         $pilot = $user['pilot'] ?? null;
         $callsign = $pilot['username'] ?? null;
-        if (!is_int($user['id'] ?? null) || !is_int($pilot['id'] ?? null) ||
+        if ($token === false || $profile === false) {
+            http_response_code(502);
+            $loginError = 'vAMSYS is unavailable right now. Try again in a few minutes.';
+        } elseif (!is_int($user['id'] ?? null) || !is_int($pilot['id'] ?? null) ||
             !is_string($callsign) || trim($callsign) === '') {
             http_response_code(403);
             $loginError = 'Sign-in failed. Check that your vAMSYS account is linked to this airline and try again.';

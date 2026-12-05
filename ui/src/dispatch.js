@@ -394,10 +394,10 @@ export function utcTimeNear(text, near) {
   return [time - 86400, time, time + 86400].reduce((best, value) => Math.abs(value - near) < Math.abs(best - near) ? value : best)
 }
 
-// Estimated time over each leg (epoch s): latest ATO before it, else actual airborne time, else planned takeoff,
-// plus the planned elapsed time between the two
+// Estimated time over each leg (epoch s): latest ATO before it, else actual airborne time (primary route only),
+// else `takeoff` (the route start), plus the planned elapsed time between the two
 export function revisedEtos(legs, entries, takeoff, route = "p") {
-  const airborne = utcTimeNear(entries?.dep?.off, takeoff) ?? takeoff
+  const airborne = (route === "p" ? utcTimeNear(entries?.dep?.off, takeoff) : null) ?? takeoff
   let base = airborne == null ? null : { time: airborne, elapsed: 0 }
   return legs.map((leg, index) => {
     const eto = base && leg.elapsed != null ? base.time + leg.elapsed - base.elapsed : null
@@ -405,6 +405,13 @@ export function revisedEtos(legs, entries, takeoff, route = "p") {
     if (ato != null && leg.elapsed != null) base = { time: ato, elapsed: leg.elapsed }
     return eto
   })
+}
+
+// SimBrief alternate_navlog time_total counts from the destination, so alternate ETOs start at the primary arrival:
+// the destination ATO, else its revised ETO
+export function diversionStart(primary, entries, takeoff) {
+  const eta = revisedEtos(primary, entries, takeoff).at(-1) ?? null
+  return utcTimeNear(entries?.[`p:${primary.length - 1}`]?.ato, eta ?? takeoff) ?? eta
 }
 
 // Index of the latest primary waypoint whose estimated time has passed with no fuel check since the last one, or -1

@@ -10,7 +10,11 @@ import (
 	"syscall"
 )
 
-const maxEntries = 50
+const (
+	maxEntries = 50
+	// Ops staff replies must survive a burst of unsolicited telex to the station.
+	maxInboxMessages = 500
+)
 
 var callsignPattern = regexp.MustCompile(`^[A-Z0-9]{3,8}$`)
 
@@ -35,15 +39,15 @@ func (log JSONLog) Append(callsign string, entry Entry) error {
 	if !callsignPattern.MatchString(callsign) {
 		return nil
 	}
-	return appendLog(filepath.Join(log.Dir, callsign+".json"), entry)
+	return appendLog(filepath.Join(log.Dir, callsign+".json"), entry, maxEntries)
 }
 
 func (log JSONLog) AppendInbox(message InboxMessage) error {
 	// Keep staff telex outside the namespace served by the callsign history endpoint.
-	return appendLog(filepath.Join(log.Dir, ".inbox.json"), message)
+	return appendLog(filepath.Join(log.Dir, ".inbox.json"), message, maxInboxMessages)
 }
 
-func appendLog[T any](path string, entry T) error {
+func appendLog[T any](path string, entry T, limit int) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return err
@@ -64,8 +68,8 @@ func appendLog[T any](path string, entry T) error {
 		entries = nil
 	}
 	entries = append(entries, entry)
-	if len(entries) > maxEntries {
-		entries = entries[len(entries)-maxEntries:]
+	if len(entries) > limit {
+		entries = entries[len(entries)-limit:]
 	}
 	data, err := json.Marshal(entries)
 	if err != nil {

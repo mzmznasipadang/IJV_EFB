@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
   actualTakeoffFuel, alternateNavlogLegs, dispatchFuelUnit, field, flightNumber, fuelCheckDue, fuelStatus, navlogLegs,
-  navlogMapRoutes, parseFuel, revisedEtos, takeoffTime, validUtcTime,
+  navlogMapRoutes, parseFuel, revisedEtos, takeoffTime, validUtcTime, diversionStart,
 } from "./dispatch"
 import { NavlogMap } from "./navlog-map"
 import { latLon } from "./ofp-text.js"
@@ -75,10 +75,10 @@ const timeError = "Use UTC HHMM, 0000–2359."
 const headings = [["ETO", "ATO"], ["TIM", "TIM"], ["AWY", "COORD"], ["WPT/FRQ", ""], ["TTK", "MTK"], ["DIS", "TTL"],
   ["TAS", "G/S"], ["FLV", "GMA"], ["TD/TP", "WIND"], ["FBO", "ABO"], ["PFRM", "AFRM"]]
 
-function LogTable({ title, route, legs, flight, entries, updateEntry, query, reminder, now, departure }) {
+function LogTable({ title, route, legs, flight, entries, updateEntry, query, reminder, now, departure, start }) {
   const takeoff = takeoffTime(flight)
   const units = dispatchFuelUnit(flight)
-  const etos = revisedEtos(legs, entries, takeoff, route)
+  const etos = revisedEtos(legs, entries, route === "p" ? takeoff : start, route)
   const dueIndex = route === "p" && reminder ? fuelCheckDue(legs, entries, etos, now) : -1
   const burnBase = actualTakeoffFuel(flight, entries) ?? num(flight.fuel, "plan_takeoff")
   const fuelError = `Enter fuel${units ? ` in ${units}` : ""} from 0 up to 1.5 × block fuel.`
@@ -201,6 +201,7 @@ export function Navlog({ flight, airports, entries = {}, updateEntry }) {
   const [reminder, setReminder] = useState(fuelRemindersOn)
   const now = useNow()
   const tableProps = { flight, entries, updateEntry, query, reminder, now }
+  const diversion = diversionStart(primary, entries, takeoffTime(flight))
 
   function toggleReminder(on) {
     setReminder(on)
@@ -244,7 +245,7 @@ export function Navlog({ flight, airports, entries = {}, updateEntry }) {
     {alternates.map((legs, index) => {
       const airport = airports.find(({ code, role }) => role === "Alternate" && code === legs.at(-1).ident)
       const label = alternates.length > 1 ? `Alternate route ${index + 1}` : "Alternate route"
-      return <Fragment key={index}><LogTable title={airport ? `${label} · ${destination} → ${airport.code}` : label} route={`a${index}`} legs={legs} {...tableProps} /></Fragment>
+      return <Fragment key={index}><LogTable title={airport ? `${label} · ${destination} → ${airport.code}` : label} route={`a${index}`} legs={legs} start={diversion} {...tableProps} /></Fragment>
     })}
   </div>
 }

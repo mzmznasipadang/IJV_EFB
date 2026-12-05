@@ -47,7 +47,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._fail(400, "invalid json")
         if not isinstance(data, dict) or not isinstance(data.get("general"), dict):
             return self._fail(422, "not a SimBrief dispatch")
-        if not SLOTS.acquire(timeout=20):
+        if not SLOTS.acquire(timeout=5):
             return self._fail(503, "busy")
         try:
             pdf = render_pdf(data)

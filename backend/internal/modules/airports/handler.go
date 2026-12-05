@@ -10,7 +10,7 @@ import (
 )
 
 func RegisterRoutes(mux *http.ServeMux, client ourairports.Client) {
-	catalog := &catalog{source: client, now: time.Now}
+	catalog := newCatalog(client, time.Now)
 	mux.HandleFunc("GET /airport", catalog.lookup)
 	mux.HandleFunc("GET /diversion", catalog.diversion)
 }
@@ -21,7 +21,7 @@ func (catalog *catalog) lookup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []coordinates{})
 		return
 	}
-	data := catalog.airports.get(r.Context(), catalog.now, catalog.loadAirports)
+	data := catalog.airports.Get(r.Context(), catalog.now, catalog.loadAirports)
 	if data == nil {
 		writeJSON(w, http.StatusServiceUnavailable, []coordinates{})
 		return
@@ -45,12 +45,12 @@ func (catalog *catalog) diversion(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "Invalid position or radius."})
 		return
 	}
-	airports := catalog.airports.get(r.Context(), catalog.now, catalog.loadAirports)
+	airports := catalog.airports.Get(r.Context(), catalog.now, catalog.loadAirports)
 	if airports == nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorResponse{Error: catalogUnavailable})
 		return
 	}
-	runways := catalog.runways.get(r.Context(), catalog.now, catalog.loadRunways)
+	runways := catalog.runways.Get(r.Context(), catalog.now, catalog.loadRunways)
 	if runways == nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorResponse{Error: catalogUnavailable})
 		return

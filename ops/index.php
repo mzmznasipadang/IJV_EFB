@@ -11,7 +11,8 @@ if (!isset($_SESSION['authenticated']) || $_SESSION['authenticated'] !== true) {
 }
 
 // Handle Logout Command
-if (isset($_GET['logout'])) {
+// POST only: a GET link (sent with Lax cookies on cross-site navigation) must not sign a pilot out
+if (isset($_GET['logout']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     session_destroy();
     header('Location: /index.php');
     exit;

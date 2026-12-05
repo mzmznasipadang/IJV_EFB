@@ -27,7 +27,10 @@ class SimBriefOnlyFetcher(URLFetcher):
 
 # ---------------------------------------------------------
 class DotDict(dict):
-    __getattr__ = dict.get
+    def __getattr__(self, k):
+        # dunder probes (markupsafe's __html__) must miss, else autoescape calls None
+        if k.startswith('__'): raise AttributeError(k)
+        return self.get(k)
     __setattr__ = dict.__setitem__
     __delattr__ = dict.__delitem__
 
@@ -49,6 +52,7 @@ def php_date(fmt, timestamp):
         if fmt == 'dMy': return dt.strftime('%d%b%y').upper()
         if fmt == 'Y-m-d': return dt.strftime('%Y-%m-%d')
         if fmt == 'd-m-y': return dt.strftime('%d-%m-%y')
+        if fmt == 'd/m/y': return dt.strftime('%d/%m/%y')
         return dt.strftime('%Y-%m-%d')
     except: return ""
 
@@ -235,7 +239,8 @@ def render_pdf(data_json):
                     base_url = data_obj.images.directory
                     maps_raw = data_obj.images.map
                     if isinstance(maps_raw, dict): maps_raw = [maps_raw]
-                    for m in maps_raw: map_images.append({'name': m.name, 'url': base_url + m.link})
+                    # cap map count: each fetch may take 10 s, a slot wait 5 s, and PHP gives up after 30 s
+                    for m in maps_raw[:2]: map_images.append({'name': m.name, 'url': base_url + m.link})
 
                 airport_info = []
                 weather_info = []
@@ -830,7 +835,7 @@ TO ETP BURN {{str_pad(data.fuel.plan_takeoff|int - etp.est_fob|int, 6, '0', 'lef
        {{da1.icao_code}}    {{da2.icao_code}}
 TIME   {{php_date('H.i', etp.div_time)}}   {{php_date('H.i', etp.div_time)}}
 RQFUEL {{str_pad(etp.div_burn, 6, '0', 'left')}}  {{str_pad(etp.div_burn, 6, '0', 'left')}}
-FL     {{(etp.div_altitude|int) / 100}}   {{(etp.div_altitude|int) / 100}}
+FL     {{(etp.div_altitude|int) // 100}}   {{(etp.div_altitude|int) // 100}}
 DIST   {{str_pad(da1.distance, 4, '0', 'left')}}    {{str_pad(da2.distance, 4, '0', 'left')}}
 WIND   {{helper.formatEtopsAvgWindComp(da1.avg_wind_comp)}}    {{helper.formatEtopsAvgWindComp(da2.avg_wind_comp)}}
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -916,7 +921,7 @@ REQUEST NO. {{data.params.request_id[-5:]}} / REV NBR {{data.general.release}}
 """
 
                 # Execution Jinja2
-                env = Environment(loader=BaseLoader())
+                env = Environment(loader=BaseLoader(), autoescape=True)
                 env.globals.update({
                     'helper': PythonHelper(), 'php_date': php_date, 'str_pad': php_str_pad,
                     'strtoupper': lambda x: str(x).upper() if x else "", 'date': php_date,

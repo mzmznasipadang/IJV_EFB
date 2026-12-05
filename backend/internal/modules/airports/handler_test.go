@@ -150,7 +150,7 @@ func TestCatalogKeepsLastSuccessfulDataAndRecovers(t *testing.T) {
 		}
 		return csvResponse(http.StatusOK, runwayCSV)
 	})
-	catalog := &catalog{source: client, now: func() time.Time { return now }}
+	catalog := newCatalog(client, func() time.Time { return now })
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /airport", catalog.lookup)
 	mux.HandleFunc("GET /diversion", catalog.diversion)
