@@ -15,7 +15,7 @@ import { briefingText, cfpText, releaseText } from "./ofp-text"
 import { PageBanner } from "./page-banner"
 import { FlightWeather, Release } from "./release"
 import { Notams } from "./tools"
-import { dispatchId, dispatchPdfUrl, dispatchTiming, enrouteDuration, field, flightAircraft, flightNumber, importDispatch, newDispatchTelex, notamTelex, ofpTelex, oooiTimes, routeSigmets, sigmetId, sigmetTelex } from "./dispatch"
+import { dispatchId, dispatchPdfUrl, dispatchTiming, enrouteDuration, field, flightAircraft, flightNumber, importDispatch, importVamsysDispatch, newDispatchTelex, notamTelex, ofpTelex, oooiTimes, routeSigmets, sigmetId, sigmetTelex } from "./dispatch"
 
 // Tabs of the OFP (as on the IJV EFB /ofp/ page) that show the pilot entries checklist
 export const ofpViews = ["brief-text", "release", "ofp", "notams", "weather"]
@@ -32,16 +32,22 @@ function ExternalButton({ href, children, variant = "outline" }) {
   return <Button className="touch-control" variant={variant} asChild><a href={href} target="_blank" rel="noopener noreferrer">{children}<ExternalLink /></a></Button>
 }
 
-function ImportForm({ username, setUsername, onImport, busy, error, hasFlight }) {
+function ImportForm({ username, setUsername, onImport, busy, error, hasFlight, canLoadBooking }) {
   return <form className="panel p-5 sm:p-6" onSubmit={onImport}>
-    <h2 className="section-title flex items-center gap-2"><UploadCloud className="size-5 text-primary" />Import SimBrief dispatch</h2>
+    <h2 className="section-title flex items-center gap-2"><UploadCloud className="size-5 text-primary" />Import dispatch</h2>
+    {canLoadBooking && <div className="mt-4">
+      <Button className="touch-control" type="button" disabled={busy} onClick={event => onImport(event, true)}>
+        <ArrowDownToLine />{busy ? "Importing…" : "Load vAMSYS booking"}
+      </Button>
+      <p className="secondary-copy mt-2">Or enter a SimBrief username or ID to import directly.</p>
+    </div>}
     <div className="mt-4 flex flex-wrap items-end gap-3">
       <div className="min-w-0 grow basis-44">
         <Label className="mb-2" htmlFor="dispatch-username">SimBrief username or ID</Label>
         <Input id="dispatch-username" autoComplete="username" className="touch-control bg-muted"
           value={username} onChange={event => setUsername(event.target.value)} required />
       </div>
-      <Button className="touch-control" disabled={busy || !username.trim()} type="submit">
+      <Button className="touch-control" variant={canLoadBooking ? "outline" : "default"} disabled={busy || !username.trim()} type="submit">
         <ArrowDownToLine />{busy ? "Importing…" : hasFlight ? "Update dispatch" : "Import flight"}
       </Button>
     </div>
@@ -227,7 +233,7 @@ function AcarsPanel({ flight, airports, release, autoLoadsheetPending }) {
   </section>
 }
 
-export function FlightFolder({ flight, setFlight, airports, openWeather, openCharts, view, setView, simbriefId, acars, openAipAvailable, navlogEntries, updateNavlogEntry, onManualImport, autoLoadsheetPending }) {
+export function FlightFolder({ flight, setFlight, airports, openWeather, openCharts, view, setView, simbriefId, acars, openAipAvailable, navlogEntries, updateNavlogEntry, onManualImport, autoLoadsheetPending, bookingLoading }) {
   const [username, setUsername] = useState(simbriefId || "")
   const [dispatchUsername, setDispatchUsername] = useState(simbriefId || "")
   const [importOpen, setImportOpen] = useState(false)
@@ -236,21 +242,22 @@ export function FlightFolder({ flight, setFlight, airports, openWeather, openCha
   const [pdfBusy, setPdfBusy] = useState(false)
   const [pdfError, setPdfError] = useState("")
 
-  async function onImport(event) {
+  async function onImport(event, fromVamsys = false) {
     event.preventDefault()
-    if (!username.trim() || busy) return
+    if ((!fromVamsys && !username.trim()) || busy || bookingLoading) return
     onManualImport()
     setBusy(true)
     setError("")
     try {
       const importedUsername = username.trim()
-      setFlight(await importDispatch(importedUsername, AbortSignal.timeout(25000)))
-      setDispatchUsername(importedUsername)
+      const deadline = AbortSignal.timeout(25000)
+      setFlight(fromVamsys ? await importVamsysDispatch(deadline) : await importDispatch(importedUsername, deadline))
+      setDispatchUsername(fromVamsys ? "" : importedUsername)
       setImportOpen(false)
       setPdfError("")
       setView("briefing")
     } catch (error) {
-      setError(error.name === "TimeoutError" ? "SimBrief took too long to respond. Try the import again." : error.message)
+      setError(error.name === "TimeoutError" ? "The dispatch request timed out. Try again." : error.message)
     } finally {
       setBusy(false)
     }
@@ -326,18 +333,19 @@ export function FlightFolder({ flight, setFlight, airports, openWeather, openCha
       <ExternalButton href="https://vamsys.io/phoenix/flight-center/booking">vAMSYS booking</ExternalButton>
       {flight && <Button className="touch-control" variant="secondary" onClick={() => setImportOpen(!importOpen)}><ArrowDownToLine />Import dispatch</Button>}
     </PageBanner>
-    {(!flight || importOpen) && <ImportForm {...{ username, setUsername, onImport, busy, error }} hasFlight={Boolean(flight)} />}
+    {(!flight || importOpen) && <ImportForm {...{ username, setUsername, onImport, error }} busy={busy || bookingLoading} hasFlight={Boolean(flight)} canLoadBooking={!simbriefId} />}
     {!flight ? <>
-      <section className="panel grid items-center gap-5 p-6 sm:grid-cols-[auto_1fr] sm:p-8" aria-busy={busy}>
+      <section className="panel grid items-center gap-5 p-6 sm:grid-cols-[auto_1fr] sm:p-8" aria-busy={busy || bookingLoading}>
         <div className="flex size-14 items-center justify-center rounded-lg bg-accent text-primary"><Plane className="size-6" /></div>
         <div>
           <h2 className="section-title">No active flight</h2>
-          <p className="secondary-copy mt-1">Import a SimBrief dispatch to load the route, airport weather, and charts for your flight.</p>
-          {busy ? <Skeleton className="mt-4 h-9 w-full max-w-56" /> :
+          <p className="secondary-copy mt-1">{simbriefId ? "Import a SimBrief dispatch" : "Load your active vAMSYS booking"} to view the route, airport weather, and charts.</p>
+          {busy || bookingLoading ? <Skeleton className="mt-4 h-9 w-full max-w-56" /> :
             <div className="mt-4"><ExternalButton href="https://dispatch.simbrief.com">Open SimBrief</ExternalButton></div>}
         </div>
       </section>
     </> : <Tabs value={view} onValueChange={setView}>
+      {flight.bookingOnly && <p className="panel secondary-copy p-4" role="status">Showing your vAMSYS booking. Link an OFP in vAMSYS to load the navlog, NOTAMs, and loadsheet.</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <TabsList className="module-tabs h-auto! max-w-full flex-wrap">
           <TabsTrigger className="px-4" value="briefing"><FolderOpen />Flight</TabsTrigger>
@@ -352,12 +360,12 @@ export function FlightFolder({ flight, setFlight, airports, openWeather, openCha
           {customPdfAvailable && <Button className="touch-control" variant="outline" onClick={downloadPDF} disabled={pdfBusy}>
             <ArrowDownToLine />{pdfBusy ? "Preparing PDF…" : "Download IJV PDF"}
           </Button>}
-          {pdfUrl ? <ExternalButton href={pdfUrl}>SimBrief PDF</ExternalButton> : !customPdfAvailable &&
+          {pdfUrl ? <ExternalButton href={pdfUrl}>SimBrief PDF</ExternalButton> : !customPdfAvailable && !flight.bookingOnly &&
             <ExternalButton href="https://dispatch.simbrief.com/">Get PDF in SimBrief</ExternalButton>}
         </div>
       </div>
       {pdfError && <Alert className="mt-3" variant="destructive"><CircleAlert /><AlertTitle>{pdfError}</AlertTitle>
-        <AlertDescription><a className="underline" target="_blank" rel="noopener noreferrer" href={`https://createijvefb.streamlit.app/?${new URLSearchParams({ username: dispatchUsername })}`}>Open the IJV PDF generator</a></AlertDescription>
+        {dispatchUsername && <AlertDescription><a className="underline" target="_blank" rel="noopener noreferrer" href={`https://createijvefb.streamlit.app/?${new URLSearchParams({ username: dispatchUsername })}`}>Open the IJV PDF generator</a></AlertDescription>}
       </Alert>}
       <TabsContent forceMount className="mt-3 data-[state=inactive]:hidden" value="briefing">
         <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,17.5rem)]">
@@ -403,9 +411,9 @@ export function FlightFolder({ flight, setFlight, airports, openWeather, openCha
               </li>)}
             </ul>
           </section>
-          {acars
+          {!flight.bookingOnly && (acars
             ? <AcarsPanel key={dispatchId(flight)} flight={flight} airports={airports} release={navlogEntries.release} autoLoadsheetPending={autoLoadsheetPending} />
-            : <DispatchLoadsheet key={dispatchId(flight)} flight={flight} release={navlogEntries.release} />}
+            : <DispatchLoadsheet key={dispatchId(flight)} flight={flight} release={navlogEntries.release} />)}
         </div>
       </TabsContent>
       {ofpViews.includes(view) && <div className="mt-3"><PilotEntries release={navlogEntries.release} openEntry={openReleaseEntry} /></div>}
@@ -415,7 +423,8 @@ export function FlightFolder({ flight, setFlight, airports, openWeather, openCha
         <Release key={dispatchId(flight)} flight={flight} entries={navlogEntries} updateEntry={updateNavlogEntry} />
       </TabsContent>
       <TabsContent className="mt-3" value="ofp"><OfpDocument title="Computerized flight plan">{cfpText(flight)}</OfpDocument></TabsContent>
-      <TabsContent className="mt-3" value="notams"><Notams flight={flight} embedded /></TabsContent>
+      <TabsContent className="mt-3" value="notams"><Notams flight={flight} embedded read={navlogEntries.notams}
+        markRead={(key, read) => updateNavlogEntry("notams", { [key]: read })} /></TabsContent>
       <TabsContent className="mt-3" value="weather"><FlightWeather flight={flight} /></TabsContent>
       {customPdfAvailable && <TabsContent className="mt-3" value="pdf">
         {pdf?.flight === flight ? <iframe className="viewer h-[min(80svh,60rem)]! bg-white" title="IJV briefing PDF" src={pdf.url} /> :

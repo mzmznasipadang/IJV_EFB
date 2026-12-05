@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Charts, Checklists } from "./documents"
 import { flightNetwork, sendTelex, validCallsign } from "./acars"
 import { Acars } from "./acars-page"
-import { dispatchId, field, flightAircraft, flightAirports, flightNumber, importDispatch, loadDispatch, loadNavlogEntries, saveDispatch, saveNavlogEntries } from "./dispatch"
+import { dispatchId, field, flightAircraft, flightAirports, flightNumber, importDispatch, importVamsysDispatch, loadDispatch, loadNavlogEntries, saveDispatch, saveNavlogEntries } from "./dispatch"
 import { FlightFolder, ofpViews } from "./flight"
 import { Home } from "./home"
 import { loadsheetTelex } from "./loadsheet"
@@ -205,7 +205,7 @@ function App() {
   useEffect(() => {
     const saved = loadDispatch(localStorage, dispatchKey)
     if (saved) activateFlight(saved.flight, saved.manifest)
-    if (!config.freshLogin || !config.simbriefId) return
+    if (!config.freshLogin && (config.simbriefId || saved)) return
 
     const controller = new AbortController()
     const { signal } = controller
@@ -224,16 +224,22 @@ function App() {
     }
 
     async function reload() {
-      setStartup({ text: "Reloading the latest SimBrief flight plan…" })
+      const source = config.simbriefId ? "SimBrief" : "vAMSYS"
+      setStartup({ text: config.simbriefId ? "Reloading the latest SimBrief flight plan…" : "Loading your active vAMSYS booking…", loading: !config.simbriefId })
       let latest
       try {
-        latest = await importDispatch(config.simbriefId, AbortSignal.any([signal, AbortSignal.timeout(25000)]))
+        const deadline = AbortSignal.any([signal, AbortSignal.timeout(25000)])
+        latest = config.simbriefId ? await importDispatch(config.simbriefId, deadline) : await importVamsysDispatch(deadline)
         signal.throwIfAborted()
       } catch (error) {
-        finish(`SimBrief reload failed: ${error.name === "TimeoutError" ? "request timed out" : error.message} Use Import dispatch to try again.`, true)
+        finish(`${source}: ${error.name === "TimeoutError" ? "Request timed out. Try again in Flight Folder." : error.message}`, true)
         return
       }
       activateFlight(latest, dispatchId(latest) === dispatchId(saved?.flight) ? saved?.manifest : undefined)
+      if (!config.simbriefId) {
+        finish(latest.bookingOnly ? "vAMSYS booking loaded. No OFP is linked to this booking." : "Flight plan loaded from your vAMSYS booking.")
+        return
+      }
       if (!config.acars) {
         finish("SimBrief flight plan reloaded.")
         return
@@ -285,8 +291,7 @@ function App() {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   function cancelStartup() {
-    if (!startupAbort.current) return
-    startupAbort.current()
+    startupAbort.current?.()
     setStartup(null)
   }
 
@@ -323,7 +328,7 @@ function App() {
       <div hidden={active !== "home"}><Home flight={flight} entries={navlogEntries} acars={config.acars} liveProgress={active === "home" && config.liveProgress} navigate={navigate} openFlightView={openFlightView} openWeather={openAirportWeather}
         openProfile={() => { window.scrollTo(0, 0); setAccountOpen(true) }} /></div>
       <div hidden={active !== "flight"}><FlightFolder flight={flight} setFlight={activateFlight} airports={airports} simbriefId={config.simbriefId} acars={config.acars}
-        onManualImport={cancelStartup} autoLoadsheetPending={Boolean(startup?.sending)}
+        onManualImport={cancelStartup} autoLoadsheetPending={Boolean(startup?.sending)} bookingLoading={Boolean(startup?.loading)}
         openWeather={openAirportWeather} openCharts={openAirportCharts} view={flightView} setView={setFlightView} openAipAvailable={config.openAipAvailable}
         navlogEntries={navlogEntries} updateNavlogEntry={updateNavlogEntry} /></div>
       <div hidden={active !== "navlog"}>{flight && <Navlog key={dispatchId(flight)} flight={flight} airports={airports} entries={navlogEntries} updateEntry={updateNavlogEntry} />}</div>
@@ -334,7 +339,7 @@ function App() {
       <div hidden={active !== "performance"}><Performance flight={flight} /></div>
       <div hidden={active !== "checklists"}><Checklists catalog={config.checklists} aircraft={flightAircraft(flight)} /></div>
       <div hidden={active !== "notes"}><Notes /></div>
-      <div hidden={active !== "notams"}><Notams flight={flight} /></div>
+      <div hidden={active !== "notams"}><Notams flight={flight} read={navlogEntries.notams} markRead={(key, read) => updateNavlogEntry("notams", { [key]: read })} /></div>
       <div hidden={active !== "winds"}><WindMatrix flight={flight} /></div>
       <div hidden={active !== "fuel"}>{flight && <FuelMonitoring flight={flight} entries={navlogEntries} openEntry={openNavlogEntry} />}</div>
       {active === "diversion" && flight && <div><Diversion flight={flight} airports={airports} entries={navlogEntries} openAipAvailable={config.openAipAvailable} /></div>}

@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"ijvefb/internal/kit/session"
@@ -43,18 +44,20 @@ var (
 
 // Session is what the EFB keeps per browser. The JSON names are the PHP session keys.
 type Session struct {
-	Authenticated   bool   `json:"authenticated,omitempty"`
-	PilotName       string `json:"pilot_name,omitempty"`
-	PilotCallsign   string `json:"pilot_callsign,omitempty"`
-	VamsysUserID    int64  `json:"vamsys_user_id,omitempty"`
-	VamsysPilotID   int64  `json:"vamsys_pilot_id,omitempty"`
-	VamsysAirlineID *int64 `json:"vamsys_airline_id,omitempty"`
-	FreshLogin      bool   `json:"fresh_login,omitempty"`
-	OAuthState      string `json:"oauth_state,omitempty"`
-	OAuthVerifier   string `json:"oauth_verifier,omitempty"`
-	SimbriefID      string `json:"simbrief_id,omitempty"`
-	AcarsPref       string `json:"acars_pref,omitempty"`
-	TelexAt         int64  `json:"telex_at,omitempty"`
+	Authenticated   bool               `json:"authenticated,omitempty"`
+	PilotName       string             `json:"pilot_name,omitempty"`
+	PilotCallsign   string             `json:"pilot_callsign,omitempty"`
+	VamsysUserID    int64              `json:"vamsys_user_id,omitempty"`
+	VamsysPilotID   int64              `json:"vamsys_pilot_id,omitempty"`
+	VamsysAirlineID *int64             `json:"vamsys_airline_id,omitempty"`
+	FlightToken     *vamsys.PilotToken `json:"flight_token,omitempty"`
+	FlightTokenAt   int64              `json:"flight_token_at,omitempty"`
+	FreshLogin      bool               `json:"fresh_login,omitempty"`
+	OAuthState      string             `json:"oauth_state,omitempty"`
+	OAuthVerifier   string             `json:"oauth_verifier,omitempty"`
+	SimbriefID      string             `json:"simbrief_id,omitempty"`
+	AcarsPref       string             `json:"acars_pref,omitempty"`
+	TelexAt         int64              `json:"telex_at,omitempty"`
 }
 
 type Store = session.Store[Session]
@@ -65,6 +68,9 @@ type Module struct {
 	ClientID    string
 	RedirectURI string
 	Root        string // web root holding login-bg/ and the built UI
+	OpsClientID string
+	OpsSecret   string
+	refreshMu   sync.Mutex
 }
 
 // Pilot is the signed-in session of the current request.
@@ -220,7 +226,7 @@ func (module *Module) login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if post {
-		http.Redirect(w, r, module.authorizeURL(state, verifier), http.StatusSeeOther)
+		http.Redirect(w, r, module.authorizeURL(state, verifier, simbriefID == ""), http.StatusSeeOther)
 		return
 	}
 	if entry, ok := vite.MainEntry(module.Root); ok {
@@ -236,7 +242,7 @@ func (module *Module) signIn(w http.ResponseWriter, r *http.Request, id, code, v
 	token, err := module.Vamsys.ExchangeCode(r.Context(), module.ClientID, module.RedirectURI, code, verifier)
 	var user map[string]json.RawMessage
 	if err == nil {
-		user, err = module.Vamsys.PilotUser(r.Context(), token)
+		user, err = module.Vamsys.PilotUser(r.Context(), token.Access)
 	}
 	if errors.Is(err, vamsys.ErrUnavailable) {
 		return http.StatusBadGateway, "vAMSYS is unavailable right now. Try again in a few minutes."
@@ -252,6 +258,9 @@ func (module *Module) signIn(w http.ResponseWriter, r *http.Request, id, code, v
 		s.VamsysUserID = profile.VamsysUserID
 		s.VamsysPilotID = profile.VamsysPilotID
 		s.VamsysAirlineID = profile.VamsysAirlineID
+		if s.SimbriefID == "" {
+			s.FlightToken, s.FlightTokenAt = &token, time.Now().Unix()
+		}
 		s.Authenticated = true
 		s.FreshLogin = true
 	})
@@ -292,13 +301,17 @@ func jsonInt(raw json.RawMessage) (int64, bool) {
 	return value, err == nil
 }
 
-func (module *Module) authorizeURL(state, verifier string) string {
+func (module *Module) authorizeURL(state, verifier string, readFlights bool) string {
 	challenge := sha256.Sum256([]byte(verifier))
+	scope := "identity:basic pilot:read"
+	if readFlights {
+		scope += " flights:read"
+	}
 	params := [][2]string{
 		{"client_id", module.ClientID},
 		{"redirect_uri", module.RedirectURI},
 		{"response_type", "code"},
-		{"scope", "identity:basic pilot:read"},
+		{"scope", scope},
 		{"state", state},
 		{"code_challenge", base64.RawURLEncoding.EncodeToString(challenge[:])},
 		{"code_challenge_method", "S256"},

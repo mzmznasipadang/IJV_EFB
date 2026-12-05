@@ -47,8 +47,34 @@ export async function importDispatch(username, signal) {
   const response = await fetch(`https://www.simbrief.com/api/xml.fetcher.php?${query}`, { signal })
   if (!response.ok) throw new Error("SimBrief could not load a dispatch. Check the username and generate a flight plan in SimBrief.")
   const data = await response.json()
+  return prepareDispatch(data, "SimBrief")
+}
+
+export async function importVamsysDispatch(signal) {
+  const response = await fetch("/ops/index.php?vamsys_dispatch=1", { signal })
+  if (response.redirected || response.status === 401 || response.status === 403) {
+    throw new Error("Sign out and sign in again to allow the EFB to read your vAMSYS bookings.")
+  }
+  if (response.status === 404) throw new Error("No active vAMSYS booking. Book a flight in vAMSYS, then try again.")
+  if (response.status === 422) throw new Error("This booking has no linked flight plan or available airport details.")
+  if (!response.ok) throw new Error("vAMSYS could not load your booking. Try again.")
+  const { booking, ofp, origin, destination } = await response.json()
+  const data = ofp ?? {
+    bookingOnly: true,
+    origin, destination,
+    params: { request_id: `vamsys-booking-${booking.id}` },
+    general: { route: booking.user_route, passengers: booking.passengers },
+    times: { est_out: booking.departure_time, est_in: booking.estimated_arrival_time || booking.arrival_time },
+  }
+  data.general ??= {}
+  data.general.flight_number ||= field(data.general, "flight_no") || booking.flight_number || booking.callsign
+  if (booking.callsign && !field(data.atc, "callsign")) data.atc = { ...data.atc, callsign: booking.callsign }
+  return prepareDispatch(data, "vAMSYS")
+}
+
+function prepareDispatch(data, source) {
   if (!field(data.origin, "icao_code") || !field(data.destination, "icao_code")) {
-    throw new Error("This dispatch has no route. Generate a flight plan in SimBrief and retry.")
+    throw new Error(source === "SimBrief" ? "This dispatch has no route. Generate a flight plan in SimBrief and retry." : "The vAMSYS dispatch has no route.")
   }
   return normalizeDispatchTimes(data)
 }
@@ -128,6 +154,7 @@ export function flightNotams(flight) {
 
 // NOTAM counts for the dashboard phases, matching the NOTAMs page groups; null when the phase has no airport
 export function phaseNotamCounts(flight) {
+  if (flight?.bookingOnly) return { departure: null, alternates: null, arrival: null }
   const groups = flightNotams(flight)
   const count = role => {
     const matches = groups.filter(group => group.role === role)
@@ -150,7 +177,7 @@ export function briefingSummary(flight) {
     flightTime: plannedTime(flight?.times, "est_time_enroute"),
     alternateTime: alternates[0]?.ete ?? null,
     // Same plan number the OFP prints as REF PLAN
-    plan: String(field(flight?.params, "request_id") ?? "").slice(-5) || null,
+    plan: flight?.bookingOnly ? null : String(field(flight?.params, "request_id") ?? "").slice(-5) || null,
     computed: plannedTime(flight?.params, "time_generated"),
     dispatcher: text(flight?.crew, "dx"),
     crew: [["cpt", "Captain"], ["fo", "First officer"]].map(([key, role]) => ({ role, name: text(flight?.crew, key) })),
@@ -465,7 +492,7 @@ export function flightProgress(flight, legs, entries, nowSec = Date.now() / 1000
   const etos = revisedEtos(legs, entries, takeoff)
   const totalNm = legs.findLast(leg => leg.totalDistance != null)?.totalDistance ?? null
   const etd = utcTimeNear(entries?.dep?.out, takeoff) ?? (Number(field(flight?.times, "est_out")) || null)
-  const eta = etos.findLast(time => time != null) ?? (Number(field(flight?.times, "est_on")) || null)
+  const eta = etos.findLast(time => time != null) ?? (flight?.bookingOnly ? dispatchTiming(flight).eta : Number(field(flight?.times, "est_on")) || null)
   const airborne = utcTimeNear(entries?.dep?.off, takeoff)
   const lastAto = legs.findLastIndex((leg, index) => entries?.[`p:${index}`]?.ato)
   let fraction = 0

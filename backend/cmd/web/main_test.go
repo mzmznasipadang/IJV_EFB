@@ -54,7 +54,7 @@ func request(handler http.Handler, method, target string, cookie *http.Cookie, b
 
 func TestRoutesRequireSession(t *testing.T) {
 	handler, _ := newApp(t)
-	for _, target := range []string{"/ops/index.php", "/ops/index.php?sigmets=1", "/ops/index.php?flight_progress=IJV404", "/ops/", "/acars/"} {
+	for _, target := range []string{"/ops/index.php", "/ops/index.php?sigmets=1", "/ops/index.php?flight_progress=IJV404", "/ops/index.php?vamsys_dispatch=1", "/ops/", "/acars/"} {
 		if w := request(handler, http.MethodGet, target, nil, ""); w.Code != http.StatusFound || w.Header().Get("Location") != "/index.php" {
 			t.Errorf("%s = %d %q, want 302 to /index.php", target, w.Code, w.Header().Get("Location"))
 		}
@@ -90,6 +90,9 @@ func TestHealthcheckAndCrossSitePost(t *testing.T) {
 
 func TestOpsQueryKeys(t *testing.T) {
 	handler, cookie := newApp(t)
+	if w := request(handler, http.MethodGet, "/ops/index.php?vamsys_dispatch=1", cookie, ""); w.Code != http.StatusForbidden {
+		t.Fatalf("booking lookup without pilot consent = %d %q", w.Code, w.Body)
+	}
 	if w := request(handler, http.MethodGet, "/ops/index.php?flight_progress=IJV404&number=404&from=WIII&to=WADD", cookie, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("flight progress without Operations credentials = %d %q", w.Code, w.Body)
 	}

@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Gauge, NotebookPen, TriangleAlert, Users, Wind } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -63,27 +64,35 @@ function notamTime(iso) {
   return iso && !Number.isNaN(date.getTime()) ? date.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + "Z" : ""
 }
 
-export function Notams({ flight, embedded = false }) {
+export function Notams({ flight, embedded = false, read = {}, markRead }) {
   const groups = flightNotams(flight)
   return <div className="space-y-5">
     {!embedded && <PageBanner icon={TriangleAlert} title="NOTAMs" detail={flightNumber(flight)} />}
-    {!groups.length ? <p className="panel secondary-copy p-5">Import a SimBrief dispatch to view airport NOTAMs.</p> :
+    {!groups.length ? <p className="panel secondary-copy p-5">Load a dispatch to view airport NOTAMs.</p> :
       <Tabs defaultValue="0">
         <TabsList className="module-tabs h-auto! max-w-full flex-wrap">{groups.map((group, tab) =>
           <TabsTrigger key={tab} value={String(tab)}>{group.code} · {group.role}</TabsTrigger>)}
         </TabsList>
         {groups.map((group, tab) => <TabsContent key={tab} value={String(tab)} className="mt-3 space-y-3">
-          {!group.notams.length && <p className="panel secondary-copy p-5">SimBrief returned no NOTAMs for {group.code}.</p>}
+          {!group.notams.length && <p className="panel secondary-copy p-5">{flight.bookingOnly
+            ? "This booking has no linked OFP with airport NOTAMs."
+            : `The dispatch lists no NOTAMs for ${group.code}.`}</p>}
           {group.notams.map((notam, index) => {
             const from = notamTime(notam.date_effective), to = notamTime(notam.date_expire)
-            return <article key={notam.notam_id || index} className="panel space-y-2 p-4">
+            const key = JSON.stringify([group.code, notam.notam_id, notam.date_effective, notam.date_expire, notam.text])
+            const isRead = read[key] === true
+            return <article key={notam.notam_id || index} className={`panel space-y-2 p-4${isRead ? " bg-[#dcf5e5] dark:bg-[#203b30]" : ""}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-sm font-semibold">{notam.notam_id}</span>
                 {notam.score > 0 && <Badge variant="destructive">Priority</Badge>}
                 {notam.notam_qcode_subject && <Badge variant="outline">{[notam.notam_qcode_subject, notam.notam_qcode_status].filter(Boolean).join(" · ")}</Badge>}
                 {(from || to) && <span className="secondary-copy ml-auto">{from} – {to}</span>}
+                {isRead && <Badge variant="outline">Read</Badge>}
+                <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => markRead(key, !isRead)}>
+                  {isRead ? "Mark unread" : "Mark as read"}
+                </Button>
               </div>
-              <pre className="report">{notam.text}</pre>
+              <pre className={`report${isRead ? " bg-transparent" : ""}`}>{notam.text}</pre>
             </article>
           })}
         </TabsContent>)}

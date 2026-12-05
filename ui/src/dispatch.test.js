@@ -289,3 +289,30 @@ test("release entry validation", async () => {
   assert.deepEqual(["", "142", "79", "201", "1.5e3", "-1"].map(v => parseReleaseNumber(v, { min: 80, max: 200 })), ["", 142, null, null, null, null])
   assert.equal(parseReleaseNumber("61000.5"), 61000.5)
 })
+
+test("vAMSYS booking without an OFP supplies the route and times, not NOTAMs", async t => {
+  const { importVamsysDispatch, dispatchId, flightProgress, phaseNotamCounts } = await import("./dispatch.js")
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    booking: { id: 19, callsign: "GIA404", flight_number: "404", departure_time: "2026-12-05T10:00:00Z",
+      arrival_time: "2026-12-05T11:00:00Z", estimated_arrival_time: "2026-12-05T11:30:00Z" },
+    origin: { icao_code: "WIII" }, destination: { icao_code: "WADD" },
+  }))
+  const flight = await importVamsysDispatch()
+  assert.equal(dispatchId(flight), "vamsys-booking-19")
+  assert.equal(flight.atc.callsign, "GIA404")
+  assert.equal(flightProgress(flight, [], {}).eta, Date.parse("2026-12-05T11:30:00Z") / 1000)
+  assert.deepEqual(phaseNotamCounts(flight), { departure: null, alternates: null, arrival: null })
+})
+
+test("linked vAMSYS OFP preserves the flight plan and uses its flight number", async t => {
+  const { importVamsysDispatch, flightNumber } = await import("./dispatch.js")
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    booking: { id: 19, flight_number: "403" },
+    ofp: { origin: { icao_code: "WIII", notam: { notam_id: "A1", notam_text: "RWY CLSD" } },
+      destination: { icao_code: "WADD" }, general: { icao_airline: "IJV", flight_no: "404" } },
+  }))
+  const flight = await importVamsysDispatch()
+  assert.equal(flightNumber(flight), "IJV404")
+  assert.equal(flightNotams(flight)[0].notams[0].text, "RWY CLSD")
+  assert.ok(!flight.bookingOnly)
+})

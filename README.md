@@ -11,6 +11,8 @@ Live at [efb.ijvirtual.org](https://efb.ijvirtual.org).
 - **Briefing dashboard:** with a dispatch loaded, Home opens on a Mission+-style overview: the route with ETD/ETA, progress, block and flight time and time to alternate, then NOTAM counts and live METAR flight category for departure, alternate and arrival, plus the flight plan, crew and aircraft cards.
   When Pegasus is tracking a matching vAMSYS booking, the dashboard shows its live phase, progress and ETA. Otherwise it uses the local Navlog estimate.
 - **Flight Folder:** imports the latest SimBrief dispatch and shows UTC ETD/ETA, airborne ETE, fuel, weights, the route and NOTAMs. It accepts both numeric seconds and SimBrief v2's ISO timestamps and clock durations. It previews a CDU-style loadsheet and exports the IJV-styled OFP as a PDF.
+  Leave the SimBrief ID blank at sign-in to load your active vAMSYS booking instead. If no OFP is linked, the EFB loads the booked route and schedule without inventing NOTAMs, fuel, or a navlog. Use **Load vAMSYS booking** in Flight Folder to refresh it.
+- **NOTAMs:** mark individual notices as read. Read notices turn pastel green and stay marked for the current dispatch on this browser.
 - **Weather:** METAR and TAF for the departure, destination and alternates, decoded, from aviationweather.gov.
 - **Charts and checklists:** PDF libraries served from `charts/` and `checklists/`.
 - **Performance tools:** quick calculators for the flight deck.
@@ -52,7 +54,7 @@ The web service runs as UID 33 and keeps sessions for seven days on the `session
 | `VAMSYS_CLIENT_ID` | `867` | vAMSYS OAuth client |
 | `VAMSYS_REDIRECT_URI` | `https://efb.ijvirtual.org/index.php` | OAuth callback |
 | `ACARS_STAFF_INBOX_ENABLED` | `0` | Set to `1` after configuring vAMSYS to start routing free telexes to the staff Inbox; `0` keeps existing routing |
-| `VAMSYS_OPS_CLIENT_ID` | empty | vAMSYS Operations client ID for live flight progress and staff Inbox checks |
+| `VAMSYS_OPS_CLIENT_ID` | empty | vAMSYS Operations client ID for booking airport details, live progress, and staff Inbox checks |
 | `VAMSYS_OPS_CLIENT_SECRET` | empty | Secret for the Operations client; grant only `ops:read` |
 | `VAMSYS_ACARS_STAFF_RANK_ID` | empty | Dedicated honorary rank that Orwell automatically assigns to staff and removes on revocation |
 | `OFP_RENDER_URL` | `http://ofp-renderer:8502/render` | WeasyPrint renderer |

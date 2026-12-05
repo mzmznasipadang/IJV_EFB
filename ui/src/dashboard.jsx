@@ -76,7 +76,7 @@ function RouteEnd({ airport, role, className = "" }) {
 function NotamTile({ phase, airports, count, open }) {
   const missing = count == null
   return <button type="button" className="briefing-tile" onClick={open} disabled={missing}
-    aria-label={`${phase} NOTAMs, ${airports || "no airport planned"}: ${missing ? "none" : count}`}>
+    aria-label={`${phase} NOTAMs, ${airports || "no airport planned"}: ${missing ? "unavailable" : count}`}>
     <span className="briefing-tile-head"><TriangleAlert aria-hidden="true" />{phase}</span>
     <span className="font-mono text-xs text-muted-foreground">{airports || "No airport planned"}</span>
     <span className="briefing-count">{missing ? "—" : count}<small>{count === 1 ? "NOTAM" : "NOTAMs"}</small></span>

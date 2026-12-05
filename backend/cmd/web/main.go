@@ -114,6 +114,8 @@ func app(getenv func(string) string) (http.Handler, *auth.Store, error) {
 		Vamsys:      vamsysClient,
 		ClientID:    env("VAMSYS_CLIENT_ID", "867"),
 		RedirectURI: env("VAMSYS_REDIRECT_URI", "https://efb.ijvirtual.org/index.php"),
+		OpsClientID: progress.ClientID,
+		OpsSecret:   progress.Secret,
 		Root:        root,
 	}
 	mux := http.NewServeMux()
@@ -140,6 +142,7 @@ func app(getenv func(string) string) (http.Handler, *auth.Store, error) {
 			{Keys: []string{"logout"}, Method: http.MethodPost, Handler: auth.Logout},
 			{Keys: []string{"openaip_tile"}, Handler: tiles.Tile},
 			{Keys: []string{"sigmets"}, Handler: internal(aviation, func(url.Values) *url.URL { return &url.URL{Path: "/sigmets"} })},
+			{Keys: []string{"vamsys_dispatch"}, Method: http.MethodGet, Handler: authModule.BookedDispatch},
 			{Keys: []string{"flight_progress"}, Method: http.MethodGet, Handler: progress.Get},
 			{Keys: []string{"acars_inbox"}, Handler: acarsWeb.Inbox},
 			{Keys: []string{"hoppie"}, Handler: acarsWeb.Telex},
