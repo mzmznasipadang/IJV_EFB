@@ -77,7 +77,9 @@ The script reads the local Gitea repository, builds the revision, and waits for 
 cd ui
 npm install
 npm run dev
-node --test src/dispatch.test.js src/loadsheet.test.js
+npm test
+cd ..
+php ops/tests/acars_test.php  # or: docker run --rm -v "$PWD":/w -w /w php:8.4-cli php ops/tests/acars_test.php
 ```
 
 Run the Go fixture tests with `cd backend && go test ./...` from the repository root. `backend/cmd/hoppie-poller` wires the ACARS workflow; `backend/cmd/weather-service` serves the aviation data.

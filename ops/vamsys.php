@@ -60,6 +60,11 @@ function vamsysInboxAccess(array $session): ?bool
     $pilot = $profile['data'] ?? null;
     if (!is_array($pilot)) return null;
 
+    return vamsysInboxAllowed($pilot, $pilotId, $userId, $airlineId, $rankId);
+}
+
+function vamsysInboxAllowed(array $pilot, int $pilotId, int $userId, int $airlineId, int $rankId): bool
+{
     return ($pilot['id'] ?? null) === $pilotId
         && ($pilot['user_id'] ?? null) === $userId
         && ($pilot['airline_id'] ?? null) === $airlineId

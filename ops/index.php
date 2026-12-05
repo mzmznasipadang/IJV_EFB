@@ -17,42 +17,6 @@ if (isset($_GET['logout'])) {
     exit;
 }
 
-// Dedicated Backend Handler: Dynamic SimBrief Execution & PDF Streaming Bridge
-if (isset($_GET['generate_pdf']) && isset($_GET['username'])) {
-    // Sanitize input to prevent command injection vulnerabilities
-    $username = preg_replace('/[^A-Za-z0-9_\-]/', '', $_GET['username']);
-    if (empty($username)) {
-        die("Invalid SimBrief username criteria provided.");
-    }
-    
-    $output = [];
-    $retval = null;
-    
-    // Invoke the headless Python process layer
-    exec("python3 IJV.py " . escapeshellarg($username), $output, $retval);
-    
-    $targetFile = "operational_flight_plan.pdf";
-    if ($retval === 0 && file_exists($targetFile)) {
-        // Clear previous output buffers to avoid corrupting binary document
-        if (ob_get_level()) ob_end_clean();
-        
-        header('Content-Type: application/pdf');
-        header('Content-Disposition: inline; filename="IJV_OFP_' . $username . '.pdf"');
-        header('Content-Length: ' . filesize($targetFile));
-        header('Cache-Control: no-cache, no-store, must-revalidate');
-        header('Pragma: no-cache');
-        
-        readfile($targetFile);
-        @unlink($targetFile); // Safe housekeeping delete cycle
-    } else {
-        header('Content-Type: text/plain');
-        echo "Operational Critical Failure: PDF Generation layer broken.\n";
-        echo "Exit Exception Code: $retval\n";
-        echo "Terminal Trace Logs:\n" . implode("\n", $output);
-    }
-    exit;
-}
-
 // Retrieve Profile values populated by landing page SSO response
 $pilotName = "Capt. " . ($_SESSION['pilot_name'] ?? 'Pilot');
 $pilotCallsign = $_SESSION['pilot_callsign'] ?? 'IJV';
@@ -104,6 +68,14 @@ function go_aviation_payload(string $path, int $timeout = 17): string|false {
         stream_context_create(['http' => ['timeout' => $timeout, 'follow_location' => 0]]));
 }
 
+function require_json_request(string $error): void {
+    $contentType = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '', 2)[0]));
+    if ($contentType !== 'application/json') {
+        http_response_code(415);
+        exit(json_encode(['error' => $error]));
+    }
+}
+
 if (isset($_GET['sigmets'])) {
     session_write_close();
     header('Content-Type: application/json');
@@ -137,11 +109,7 @@ if (isset($_GET['acars_inbox'])) {
         exit(json_encode(['error' => 'ACARS inbox is unavailable.']));
     }
     if ($method === 'POST') {
-        $contentType = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '', 2)[0]));
-        if ($contentType !== 'application/json') {
-            http_response_code(415);
-            exit(json_encode(['error' => 'Replies require a JSON request.']));
-        }
+        require_json_request('Replies require a JSON request.');
         $body = json_decode(file_get_contents('php://input', false, null, 0, 8192), true);
         $to = $body['to'] ?? null;
         $text = acars_telex_text($body['text'] ?? null);
@@ -174,15 +142,18 @@ if (isset($_GET['acars_inbox'])) {
 // Hoppie ACARS: telex uplink from the VA ops station, and the per-callsign log the poller writes.
 // The logon code never leaves the server.
 if (isset($_GET['hoppie'])) {
-    session_write_close();
+    $isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
+    // POST keeps the session open to rate-limit telexes via telex_at.
+    if (!$isPost) session_write_close();
     header('Content-Type: application/json');
     if (!getenv('HOPPIE_LOGON')) {
         http_response_code(503);
         exit(json_encode(['error' => 'Hoppie ACARS is not configured on this EFB.']));
     }
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    if (!$isPost) {
         exit(acars_read(strtoupper((string)($_GET['callsign'] ?? ''))));
     }
+    require_json_request('Telex requires a JSON request.');
     $body = json_decode(file_get_contents('php://input', false, null, 0, 8192), true);
     $to = strtoupper(trim((string)($body['to'] ?? '')));
     $text = acars_telex_text($body['text'] ?? null);
@@ -190,6 +161,13 @@ if (isset($_GET['hoppie'])) {
         http_response_code(400);
         exit(json_encode(['error' => 'Invalid callsign or message.']));
     }
+    if (time() - ($_SESSION['telex_at'] ?? 0) < 10) {
+        http_response_code(429);
+        exit(json_encode(['error' => 'Wait a few seconds before sending another telex.']));
+    }
+    // Hoppie failures still count, so a broken uplink is not hammered.
+    $_SESSION['telex_at'] = time();
+    session_write_close();
     $result = hoppie_send($to, $text);
     if ($result !== true) {
         http_response_code(502);

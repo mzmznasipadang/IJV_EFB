@@ -58,8 +58,9 @@ export function Manifest({ flight, rows }) {
 }
 
 function notamTime(iso) {
+  if (iso === "PERM") return "PERM"
   const date = new Date(iso)
-  return iso && !Number.isNaN(date) ? date.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + "Z" : ""
+  return iso && !Number.isNaN(date.getTime()) ? date.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + "Z" : ""
 }
 
 export function Notams({ flight, embedded = false }) {

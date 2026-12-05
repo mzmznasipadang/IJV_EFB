@@ -3,6 +3,7 @@ WORKDIR /build
 COPY ui/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY ui/ ./
+RUN npm test
 RUN npm run build
 
 FROM php:8.4-apache
@@ -18,7 +19,7 @@ COPY login-bg/ /var/www/html/login-bg/
 COPY charts/ /var/www/html/charts/
 COPY checklists/ /var/www/html/checklists/
 COPY ops/index.php ops/generate_pdf.php ops/hoppie.php /var/www/html/ops/
+COPY ops/tests/acars_test.php /tmp/acars_test.php
+RUN php /tmp/acars_test.php /var/www/html/ops && rm /tmp/acars_test.php
 RUN mkdir -p /var/lib/ijv-acars && chown www-data:www-data /var/lib/ijv-acars
-COPY ops/dompdf/autoload.inc.php /var/www/html/ops/dompdf/
-COPY ops/dompdf/vendor/ /var/www/html/ops/dompdf/vendor/
 COPY --from=frontend /build/dist/ /var/www/html/ops/ui/

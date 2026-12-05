@@ -16,6 +16,8 @@
 !ops/generate_pdf.php
 !ops/hoppie.php
 !ops/vamsys.php
+!ops/tests/
+!ops/tests/acars_test.php
 !ui/
 !ui/package.json
 !ui/package-lock.json

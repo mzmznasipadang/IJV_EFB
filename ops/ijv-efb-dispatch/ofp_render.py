@@ -754,7 +754,7 @@ ROUTE DIST {{data.general.route_distance}}NM
 
 MAX FL / AVG.TAS  {{helper.getMaxAlt(data.navlog)}} / {{(data.general.cruise_tas|int)}}
 
-AVG COMP {{helper.formatAvgWindComp(data.general.avg_comp_wind)}}
+AVG COMP {{helper.formatAvgWindComp(data.general.avg_wind_comp)}}
 
          GMA  DIST  TTK  W/C   FL   TIME   FUEL BOF
 {% for alt in alternates %}
