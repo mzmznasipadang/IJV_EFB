@@ -51,7 +51,10 @@ function ImportForm({ username, setUsername, onImport, busy, error, hasFlight })
 async function weatherTelex(airports) {
   const lines = await Promise.all(airports.map(async ({ code }) => {
     const get = type => fetch(`/ops/index.php?${new URLSearchParams({ proxy_weather: "1", type, icao: code })}`, { signal: AbortSignal.timeout(20000) })
-      .then(response => response.json()).then(rows => rows?.[0]).catch(() => null)
+      .then(response => {
+        if (!response.ok) throw new Error(`Weather for ${code} is temporarily unavailable.`)
+        return response.json()
+      }).then(rows => rows?.[0])
     const [metar, taf] = await Promise.all([get("metar"), get("taf")])
     return [metar?.rawOb || `${code} METAR NIL`, taf?.rawTAF || `${code} TAF NIL`].join(" ")
   }))

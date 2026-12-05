@@ -7,13 +7,6 @@ RUN npm run build
 
 FROM php:8.4-apache
 
-# GD lets the Dompdf fallback embed SimBrief's GIF/PNG/JPEG route maps
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libpng-dev libjpeg62-turbo-dev \
-    && docker-php-ext-configure gd --with-jpeg \
-    && docker-php-ext-install -j"$(nproc)" gd \
-    && rm -rf /var/lib/apt/lists/*
-
 COPY docker/efb.conf /etc/apache2/sites-available/000-default.conf
 COPY docker/efb.ini /usr/local/etc/php/conf.d/efb.ini
 COPY ops/vamsys.php /var/www/html/ops/

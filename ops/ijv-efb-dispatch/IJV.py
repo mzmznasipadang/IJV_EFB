@@ -5,6 +5,7 @@ import math
 import re
 import io
 import os
+import hmac
 import base64
 from datetime import datetime, timedelta, timezone
 from jinja2 import Environment, BaseLoader
@@ -128,7 +129,8 @@ def login_page():
             submit = st.form_submit_button("Log in")
             
             if submit:
-                if password == "IJV1" and username != "":
+                portal_pw = os.environ.get("IJV_PORTAL_PASSWORD", "")
+                if portal_pw and hmac.compare_digest(password.encode(), portal_pw.encode()) and username != "":
                     st.session_state['logged_in'] = True
                     st.session_state['username'] = username
                     st.rerun()

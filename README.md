@@ -30,7 +30,7 @@ Live at [efb.ijvirtual.org](https://efb.ijvirtual.org).
 | Backend | PHP 8.4 on Apache (`index.php` login, `ops/index.php` API and app shell) |
 | Aviation data | Private Go service for METAR, TAF, international SIGMETs, airport coordinates, and diversion candidates |
 | Frontend | React 19, Vite, Tailwind 4, Radix UI (`ui/`, built into `ops/ui/`) |
-| OFP PDF | Private WeasyPrint renderer (`ops/ijv-efb-dispatch/`), falling back to Dompdf |
+| OFP PDF | Private WeasyPrint renderer (`ops/ijv-efb-dispatch/`) |
 | ACARS | PHP client for EFB uplinks and a Go poller in `backend/` for weather replies and downlinks |
 
 ## Running it
@@ -54,7 +54,7 @@ Compose starts `weather-service` on the internal network only. The authenticated
 | `VAMSYS_OPS_CLIENT_SECRET` | empty | Secret for the Operations client; grant only `ops:read` |
 | `VAMSYS_ACARS_STAFF_RANK_ID` | empty | Dedicated honorary rank that Orwell automatically assigns to staff and removes on revocation |
 | `OFP_RENDER_URL` | `http://ofp-renderer:8502/render` | WeasyPrint renderer |
-| `OFP_RENDER_TOKEN` | empty | Renderer token; leave empty to use Dompdf only |
+| `OFP_RENDER_TOKEN` | empty | Renderer token; PDF export is unavailable when empty |
 | `HOPPIE_LOGON` | empty | Hoppie logon code; leave empty to hide the ACARS features |
 | `HOPPIE_STATION` | `IJVOPS` | Callsign that telexes are sent from |
 | `OPENAIP_API_KEY` | empty | Enables the OpenAIP aviation overlay in Navlog. Create a key under API Clients in your OpenAIP profile and set it in the server's `.env`. |
@@ -86,4 +86,4 @@ Run one `hoppie-poller` replica per Hoppie station because each poll consumes th
 
 ## License
 
-[GNU General Public License v3.0](LICENSE). Bundled Dompdf is under the LGPL; see `ops/dompdf/`.
+[GNU General Public License v3.0](LICENSE).

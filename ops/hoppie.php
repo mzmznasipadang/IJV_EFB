@@ -25,7 +25,7 @@ function hoppie_ok(string|false $reply): bool {
 function acars_telex_text(mixed $text): ?string {
     if (!is_string($text)) return null;
     $text = strtoupper(trim(preg_replace('/\s+/', ' ', $text)));
-    return preg_match('/^[\x20-\x7E]{1,1500}$/D', $text) ? $text : null;
+    return preg_match('/^[\x20-\x7A\x7C\x7E]{1,1500}$/D', $text) ? $text : null;
 }
 
 function acars_log_file(string $callsign): ?string {

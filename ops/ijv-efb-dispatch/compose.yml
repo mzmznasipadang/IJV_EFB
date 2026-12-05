@@ -5,6 +5,8 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8501:8501"
+    environment:
+      IJV_PORTAL_PASSWORD: "${IJV_PORTAL_PASSWORD:-}"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3).close()"]
       interval: 15s

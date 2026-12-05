@@ -201,3 +201,28 @@ func TestPollOnceKeepsExistingTelexRoutingWhenInboxDisabled(t *testing.T) {
 		t.Fatalf("disabled inbox unexpectedly written: %v", err)
 	}
 }
+
+func TestPollOnceIgnoresOwnStation(t *testing.T) {
+	dir := t.TempDir()
+	client := &http.Client{Transport: fixtureTransport(func(request *http.Request) (*http.Response, error) {
+		defer request.Body.Close()
+		if err := request.ParseForm(); err != nil {
+			return nil, err
+		}
+		if request.PostForm.Get("type") != "poll" {
+			t.Fatalf("unexpected request: %v", request.PostForm)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("ok {ijvops telex {HELLO}}"))}, nil
+	})}
+	poller := Poller{
+		Hoppie:       hoppie.Client{HTTP: client, URL: "https://hoppie.test", Station: "IJVOPS", Logon: "fixture"},
+		Log:          acarslog.JSONLog{Dir: dir},
+		InboxEnabled: true,
+	}
+	if err := poller.PollOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatalf("log dir = %v, %v; want empty", files, err)
+	}
+}

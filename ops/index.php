@@ -1,5 +1,4 @@
 <?php
-require_once __DIR__ . '/dompdf/autoload.inc.php';
 require_once __DIR__ . '/hoppie.php';
 require_once __DIR__ . '/vamsys.php';
 
@@ -187,7 +186,7 @@ if (isset($_GET['hoppie'])) {
     $body = json_decode(file_get_contents('php://input', false, null, 0, 8192), true);
     $to = strtoupper(trim((string)($body['to'] ?? '')));
     $text = acars_telex_text($body['text'] ?? null);
-    if (!acars_log_file($to) || $text === null) {
+    if (!acars_log_file($to) || $to === strtoupper(hoppie_station()) || $text === null) {
         http_response_code(400);
         exit(json_encode(['error' => 'Invalid callsign or message.']));
     }
@@ -232,7 +231,7 @@ if (isset($_GET['proxy_weather']) && isset($_GET['icao']) && isset($_GET['type']
         default => 'metar',
     };
     $payload = go_aviation_payload("/$reqType?icao=$icaoCode");
-    if ($payload === false && $reqType === 'airport') http_response_code(503);
+    if ($payload === false) http_response_code(503);
     echo $payload === false ? '[]' : $payload;
     exit;
 }

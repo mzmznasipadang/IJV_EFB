@@ -12,7 +12,7 @@ services:
       VAMSYS_OPS_CLIENT_SECRET: "${VAMSYS_OPS_CLIENT_SECRET:-}"
       VAMSYS_ACARS_STAFF_RANK_ID: "${VAMSYS_ACARS_STAFF_RANK_ID:-}"
       ACARS_STAFF_INBOX_ENABLED: "${ACARS_STAFF_INBOX_ENABLED:-0}"
-      # Private WeasyPrint renderer from /opt/ijv-efb-dispatch; unset token = Dompdf only
+      # Private WeasyPrint renderer from /opt/ijv-efb-dispatch; unset token = PDF export unavailable
       OFP_RENDER_URL: "${OFP_RENDER_URL:-http://ofp-renderer:8502/render}"
       OFP_RENDER_TOKEN: "${OFP_RENDER_TOKEN:-}"
       # Hoppie ACARS logon for the ops station; unset = ACARS features hidden

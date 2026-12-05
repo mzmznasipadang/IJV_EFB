@@ -27,6 +27,10 @@ func (poller Poller) PollOnce(ctx context.Context) error {
 		return err
 	}
 	for _, message := range messages {
+		// a telex from our own station would make us reply to ourselves every poll
+		if strings.EqualFold(message.From, poller.Hoppie.Station) {
+			continue
+		}
 		if message.Type != "telex" {
 			poller.record(message.From, "down", message.Type, message.Text)
 			continue

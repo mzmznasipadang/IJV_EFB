@@ -590,7 +590,7 @@ REF PLAN {{data.params.request_id[-5:]}} / REV NBR {{data.general.release}}
 6.  FLIGHT PLAN DATA
     TRP   {{str_pad(data.fuel.enroute_burn, 6, '0', 'left')}}   {{u}} {{php_date('H:i',data.times.est_time_enroute)}}         EZF    {{str_pad(data.weights.est_zfw, 6, '0', 'left')}}   MAX {{str_pad(data.weights.max_zfw, 6, '0', 'left')}}
     RES   {{str_pad(data.fuel.reserve, 6, '0', 'left')}}   {{u}} {{php_date('H:i',data.times.reserve_time)}}         ELW    {{str_pad(data.weights.est_ldw, 6, '0', 'left')}}   MAX {{str_pad(data.weights.max_ldw, 6, '0', 'left')}}
-    {% if alternates|length > 0 %}ALT   {{str_pad(data.fuel.alternate_burn, 6, '0', 'left')}}   {{u}} {{php_date('H:i',alternates[0].burn)}}         ETW    {{str_pad(data.weights.est_tow, 6, '0', 'left')}}   MAX {{str_pad(data.weights.max_tow, 6, '0', 'left')}}{% endif %}
+    {% if alternates|length > 0 %}ALT   {{str_pad(data.fuel.alternate_burn, 6, '0', 'left')}}   {{u}} {{php_date('H:i',alternates[0].ete)}}         ETW    {{str_pad(data.weights.est_tow, 6, '0', 'left')}}   MAX {{str_pad(data.weights.max_tow, 6, '0', 'left')}}{% endif %}
     BLK   {{str_pad(data.fuel.plan_ramp, 6, '0', 'left')}}   {{u}} {{php_date('H:i',data.times.endurance)}}
 
 7.  ETOPS FLIGHT: {% if not data.etops or data.etops == '0' %} NO {% else %} YES     ETOPS DIVERSION TIME: {{data.etops.rule}} MIN {% endif %}
@@ -644,7 +644,7 @@ FUEL         CORR      ENDUR
 {{str_pad(data.fuel.enroute_burn, 6, '0', 'left')}}       .. ..     {{php_date('H:i',data.times.est_time_enroute)}}    TRIPF INCL {{helper.formatPerfPerfFactor(data.aircraft.fuelfact)}}PCT HIGH CONS
 {{str_pad(data.fuel.contingency, 6, '0', 'left')}}       .. ..     {{php_date('H:i',data.times.contfuel_time)}}    CONTINGENCY/RR
 {{str_pad(data.fuel.reserve, 6, '0', 'left')}}       .. ..     {{php_date('H:i',data.times.reserve_time)}}    FINAL RESERVE FUEL
-{% if alternates|length > 0 %}{{str_pad(data.fuel.alternate_burn, 6, '0', 'left')}}       .. ..     {{php_date('H:i',alternates[0].burn)}}    ALTN {{alternates[0].icao_code}}{% endif %}
+{% if alternates|length > 0 %}{{str_pad(data.fuel.alternate_burn, 6, '0', 'left')}}       .. ..     {{php_date('H:i',alternates[0].ete)}}    ALTN {{alternates[0].icao_code}}{% endif %}
 {{str_pad(helper.getFuelBucketFuelValue(data.fuel_extra, 'ATC'), 6, '0', 'left')}}       .. ..     {{php_date('H:i',helper.getFuelBucketFuelTime(data.fuel_extra, 'ATC'))}}    EXTRA HOLDING FUEL
 {{str_pad(helper.getFuelBucketFuelValue(data.fuel_extra, 'WXX') + (data.fuel.etops|int), 6, '0', 'left')}}       .. ..     {{php_date('H:i',helper.getFuelBucketFuelTime(data.fuel_extra, 'WXX') + (data.times.etopsfuel_time|int))}}    ADDITIONAL FUEL
 {{str_pad((data.fuel.plan_takeoff|int) - (helper.getFuelBucketFuelValue(data.fuel_extra, 'TANKERING')|int) - (helper.getFuelBucketFuelValue(data.fuel_extra, 'EXTRA')|int), 6, '0', 'left')}}       .. ..     {{php_date('H:i',(data.times.endurance|int) - (helper.getFuelBucketFuelTime(data.fuel_extra, 'TANKERING')|int) - (helper.getFuelBucketFuelTime(data.fuel_extra, 'EXTRA')|int))}}    REQ
