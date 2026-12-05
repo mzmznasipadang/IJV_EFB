@@ -345,7 +345,7 @@ export function FlightFolder({ flight, setFlight, airports, openWeather, openCha
       {pdfError && <Alert className="mt-3" variant="destructive"><CircleAlert /><AlertTitle>{pdfError}</AlertTitle>
         <AlertDescription><a className="underline" target="_blank" rel="noopener noreferrer" href={`https://createijvefb.streamlit.app/?${new URLSearchParams({ username: dispatchUsername })}`}>Open the IJV PDF generator</a></AlertDescription>
       </Alert>}
-      <TabsContent className="mt-3" value="briefing">
+      <TabsContent forceMount className="mt-3 data-[state=inactive]:hidden" value="briefing">
         <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,17.5rem)]">
           <section className="order-1 min-w-0 overflow-hidden rounded-lg border border-[#5475b1] bg-route text-route-foreground lg:col-start-1 lg:row-start-1" aria-label="Flight summary">
             <div className="flex items-center gap-2 border-b border-[#5475b1] px-4 py-3 sm:px-5">

@@ -25,7 +25,9 @@ compose() {
     --env-file "$app/.env" --project-directory "$release" -f "$release/compose.yaml" "$@"
 }
 
-if [[ $(repository rev-parse refs/heads/main) != "$revision" ]]; then
+# Own line so set -e aborts if the repository can't be read (inside [[ ]] a failure is ignored).
+head=$(repository rev-parse --verify refs/heads/main)
+if [[ $head != "$revision" ]]; then
   echo "Skipping $revision because main has advanced."
   exit 0
 fi
@@ -43,7 +45,8 @@ mkdir -p "$release"
 repository archive "$revision" | tar -xf - -C "$release"
 compose "$release" "$revision" build
 
-if [[ $(repository rev-parse refs/heads/main) != "$revision" ]]; then
+head=$(repository rev-parse --verify refs/heads/main)
+if [[ $head != "$revision" ]]; then
   echo "Skipping activation of $revision because main has advanced."
   exit 0
 fi

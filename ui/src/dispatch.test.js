@@ -124,6 +124,16 @@ test("routeSigmets keeps valid SIGMETs that contain a fix at a level inside base
   assert.match(sigmetTelex(sigmet), /^IJV OPS SIGWX ALERT ON ROUTE: WAAF SIGMET 03 TS SFC\/FL450 VALID 0001-0016Z$/)
 })
 
+test("routeSigmets matches AREAS SIGMETs on any ring", async () => {
+  const { routeSigmets } = await import("./dispatch.js")
+  const box = [{ lat: -9, lon: 112 }, { lat: -9, lon: 114 }, { lat: -7, lon: 114 }, { lat: -7, lon: 112 }, { lat: -9, lon: 112 }]
+  const far = box.map(p => ({ ...p, lon: p.lon + 20 }))
+  const flight = { navlog: { fix: [{ pos_lat: "-8", pos_long: "113", altitude_feet: "35000" }] } }
+  const sigmet = { geom: "AREAS", coords: [far, box], base: 0, top: 45000, validTimeTo: 1000 }
+  assert.equal(routeSigmets(flight, [sigmet], 500).length, 1)
+  assert.equal(routeSigmets(flight, [{ ...sigmet, coords: [far, far] }], 500).length, 0, "no ring on route")
+})
+
 test("oooiTimes reads OOOI from downlinks only, latest wins", async () => {
   const { oooiTimes } = await import("./dispatch.js")
   assert.deepEqual(oooiTimes([

@@ -222,7 +222,7 @@ def render_pdf(data_json):
                 # 3. DATA PREPARATION
                 data_obj = dict_to_obj(data_json)
                 # SimBrief sends [] instead of {} for empty sections (e.g. atc with no enroute FIRs, no fuel_extra)
-                for key in ('params', 'general', 'times', 'weights', 'fuel', 'fuel_extra', 'atc', 'navlog', 'origin', 'destination', 'aircraft', 'images', 'etops', 'notams'):
+                for key in ('params', 'general', 'times', 'weights', 'fuel', 'fuel_extra', 'atc', 'navlog', 'origin', 'destination', 'aircraft', 'images', 'etops', 'notams', 'impacts'):
                     if not isinstance(data_obj.get(key), dict): data_obj[key] = DotDict()
                 
                 raw_alternates = data_obj.get('alternate', [])
@@ -814,7 +814,7 @@ CAPTAINS SIGNATURE FOR COMPLETION OF JOURNAL AFTER FLIGHT
 
                                       .. .. .. .. ..
 
-{% for line in data.atc.flightplan_text.split('\n') -%}
+{% for line in (data.atc.flightplan_text or '').split('\n') -%}
 {% if line -%}
 {{line}}
 {% endif -%}
@@ -822,7 +822,9 @@ CAPTAINS SIGNATURE FOR COMPLETION OF JOURNAL AFTER FLIGHT
 
 {% if data.etops %}
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-{% for etp in data.etops.equal_time_point | default([]) %}
+{%- set etps = data.etops.equal_time_point or [] -%}
+{%- if etps is mapping %}{% set etps = [etps] %}{% endif %}
+{% for etp in etps %}
 2D
 ETP {{str_replace('.','',helper.formatLatLonEtops(etp.pos_lat, etp.pos_long))}}
 TO ETP BURN {{str_pad(data.fuel.plan_takeoff|int - etp.est_fob|int, 6, '0', 'left')}}

@@ -258,11 +258,13 @@ export function routeSigmets(flight, sigmets, nowSec = Date.now() / 1000) {
     .map(fix => ({ lat: Number(fix?.pos_lat), lon: Number(fix?.pos_long), alt: Number(fix?.altitude_feet) || 0 }))
     .filter(fix => Number.isFinite(fix.lat) && Number.isFinite(fix.lon))
   return [sigmets ?? []].flat().filter(sigmet => {
-    const coords = sigmet?.coords
-    if (!Array.isArray(coords) || coords.length < 3 || !(Number(sigmet.validTimeTo) > nowSec)) return false
+    // AREAS carries an array of rings; AREA (or untagged) carries one ring
+    const rings = (sigmet?.geom === "AREAS" ? sigmet.coords ?? [] : [sigmet?.coords])
+      .filter(ring => Array.isArray(ring) && ring.length >= 3)
+    if (!rings.length || !(Number(sigmet.validTimeTo) > nowSec)) return false
     const base = Number(sigmet.base) || 0
     const top = Number(sigmet.top) || Infinity
-    return fixes.some(fix => fix.alt >= base && fix.alt <= top && insidePolygon(fix.lat, fix.lon, coords))
+    return fixes.some(fix => fix.alt >= base && fix.alt <= top && rings.some(ring => insidePolygon(fix.lat, fix.lon, ring)))
   })
 }
 
