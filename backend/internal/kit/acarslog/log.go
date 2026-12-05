@@ -29,20 +29,27 @@ type Entry struct {
 }
 
 type InboxMessage struct {
-	Time int64  `json:"time"`
-	From string `json:"from"`
-	Text string `json:"text"`
+	Time    int64  `json:"time"`
+	From    string `json:"from"`
+	Text    string `json:"text"`
+	Network string `json:"network,omitempty"`
 }
 
 type JSONLog struct {
-	Dir string
+	Dir     string
+	Network string
 }
 
 func (log JSONLog) Append(callsign string, entry Entry) error {
 	if !core.ValidCallsign(callsign) {
 		return nil
 	}
-	return appendLog(filepath.Join(log.Dir, callsign+".json"), entry, maxEntries)
+	if log.Network == "vatsim" {
+		if err := os.MkdirAll(filepath.Join(log.Dir, "vatsim"), 0o755); err != nil {
+			return err
+		}
+	}
+	return appendLog(log.path(callsign), entry, maxEntries)
 }
 
 func (log JSONLog) AppendInbox(message InboxMessage) error {
@@ -54,12 +61,19 @@ func (log JSONLog) History(callsign string) ([]byte, error) {
 	if !core.ValidCallsign(callsign) {
 		return []byte("[]"), nil
 	}
-	return readLog(filepath.Join(log.Dir, callsign+".json"))
+	return readLog(log.path(callsign))
 }
 
 // Inbox returns the staff inbox as raw JSON.
 func (log JSONLog) Inbox() ([]byte, error) {
 	return readLog(log.inboxPath())
+}
+
+func (log JSONLog) path(callsign string) string {
+	if log.Network == "vatsim" {
+		return filepath.Join(log.Dir, "vatsim", callsign+".json")
+	}
+	return filepath.Join(log.Dir, callsign+".json")
 }
 
 // Keep staff telex outside the namespace served by the callsign history endpoint.

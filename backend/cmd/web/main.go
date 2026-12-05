@@ -89,12 +89,13 @@ func app(getenv func(string) string) (http.Handler, *auth.Store, error) {
 	upstream := client(15*time.Second, 15*time.Second)
 	vamsysClient := vamsys.Client{HTTP: client(5*time.Second, 15*time.Second), BaseURL: vamsys.BaseURL}
 	hoppieClient := hoppie.Client{HTTP: upstream, URL: hoppie.Endpoint, Station: env("HOPPIE_STATION", "IJVOPS"), Logon: getenv("HOPPIE_LOGON")}
+	vatsimClient := hoppie.Client{HTTP: upstream, URL: hoppie.Endpoint, Station: env("HOPPIE_STATION", "IJVOPS"), Logon: getenv("HOPPIE_LOGON_VATSIM")}
 	var staff acars.Staff
 	if getenv("ACARS_STAFF_INBOX_ENABLED") == "1" {
 		rankID, _ := strconv.ParseInt(strings.TrimSpace(getenv("VAMSYS_ACARS_STAFF_RANK_ID")), 10, 64)
 		staff = acars.Staff{Vamsys: vamsysClient, ClientID: getenv("VAMSYS_OPS_CLIENT_ID"), Secret: getenv("VAMSYS_OPS_CLIENT_SECRET"), RankID: rankID}
 	}
-	acarsWeb := acars.Web{Hoppie: hoppieClient, Log: acarslog.JSONLog{Dir: acarslog.DefaultDir}, Staff: staff}
+	acarsWeb := acars.Web{Hoppie: hoppieClient, Vatsim: vatsimClient, Log: acarslog.JSONLog{Dir: acarslog.DefaultDir}, Staff: staff}
 	tiles := openaip.Handler{Client: openaipkit.Client{
 		HTTP:    client(6*time.Second, 6*time.Second),
 		BaseURL: openaipkit.BaseURL,
@@ -128,7 +129,7 @@ func app(getenv func(string) string) (http.Handler, *auth.Store, error) {
 	(&shell.Module{
 		Auth:            authModule,
 		Root:            root,
-		Hoppie:          hoppieClient.Logon != "",
+		Hoppie:          hoppieClient.Logon != "" || vatsimClient.Logon != "",
 		InboxConfigured: staff.Configured(),
 		OpenAIP:         tiles.Client.Key != "",
 		// The order the PHP endpoint checked its query keys in.

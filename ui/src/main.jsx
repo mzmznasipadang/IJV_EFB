@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Charts, Checklists } from "./documents"
-import { sendTelex, validCallsign } from "./acars"
+import { flightNetwork, sendTelex, validCallsign } from "./acars"
 import { Acars } from "./acars-page"
 import { dispatchId, field, flightAircraft, flightAirports, flightNumber, importDispatch, loadDispatch, loadNavlogEntries, saveDispatch, saveNavlogEntries } from "./dispatch"
 import { FlightFolder, ofpViews } from "./flight"
@@ -244,7 +244,12 @@ function App() {
         finish("Flight plan reloaded. Automatic loadsheet skipped: no dispatch ID or valid aircraft callsign.", true)
         return
       }
-      const sentKey = `ijv-efb-loadsheet:${JSON.stringify([config.pilotCallsign, id, to])}`
+      const network = flightNetwork(id)
+      if (!network) {
+        finish("Flight plan reloaded. Automatic loadsheet skipped: choose the pilot's IVAO or VATSIM network in Flight Folder, then send it manually.")
+        return
+      }
+      const sentKey = `ijv-efb-loadsheet:${JSON.stringify([config.pilotCallsign, id, to, network])}`
       function alreadySent() {
         try { return localStorage.getItem(sentKey) === "1" } catch { return false }
       }
@@ -258,8 +263,9 @@ function App() {
         async function send() {
           signal.throwIfAborted()
           if (alreadySent()) return finish(`Planned loadsheet already sent to ${to}.`)
+          if (flightNetwork(id) !== network) return finish("Network changed before the planned loadsheet was sent. Check ACARS and send it manually on the selected network.")
           setStartup({ text: `Sending planned loadsheet to ${to}…`, sending: true })
-          await sendTelex(to, loadsheetTelex(latest), { signal })
+          await sendTelex(to, loadsheetTelex(latest), { signal, network })
           try { localStorage.setItem(sentKey, "1") } catch {}
           finish(`Hoppie accepted the planned loadsheet for ${to}.`)
         }

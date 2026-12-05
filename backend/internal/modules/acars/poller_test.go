@@ -148,6 +148,9 @@ func TestPollOnceRepliesToWeatherAndPreservesPHPLog(t *testing.T) {
 		if message.Time <= 0 {
 			t.Errorf("missing Unix timestamp in %+v", message)
 		}
+		if message.Network != "ivao" {
+			t.Errorf("inbox network = %q, want ivao", message.Network)
+		}
 		got = append(got, message.From+": "+message.Text)
 	}
 	if !slices.Equal(got, wantInbox) {

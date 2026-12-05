@@ -56,11 +56,14 @@ The web service runs as UID 33 and keeps sessions for seven days on the `session
 | `VAMSYS_ACARS_STAFF_RANK_ID` | empty | Dedicated honorary rank that Orwell automatically assigns to staff and removes on revocation |
 | `OFP_RENDER_URL` | `http://ofp-renderer:8502/render` | WeasyPrint renderer |
 | `OFP_RENDER_TOKEN` | empty | Renderer token; PDF export is unavailable when empty |
-| `HOPPIE_LOGON` | empty | Hoppie logon code; leave empty to hide the ACARS features |
+| `HOPPIE_LOGON` | empty | IVAO Hoppie logon code; leave empty to disable IVAO |
+| `HOPPIE_LOGON_VATSIM` | empty | Separate VATSIM Hoppie logon code; leave empty to disable VATSIM |
 | `HOPPIE_STATION` | `IJVOPS` | Callsign that telexes are sent from |
 | `OPENAIP_API_KEY` | empty | Enables the OpenAIP aviation overlay in Navlog. Create a key under API Clients in your OpenAIP profile and set it in the server's `.env`. |
 
 Keep `.env` out of git. The Hoppie logon never reaches the browser.
+
+Select the aircraft's IVAO or VATSIM network in Flight Folder before sending telexes. The choice is saved per dispatch. Until a network is selected, automatic ACARS messages (including the planned loadsheet after sign-in) are skipped; send the loadsheet manually after selecting. Each network uses its own poller and ACARS history.
 
 To enable the Inbox, configure the vAMSYS Operations client and reserve the honorary rank exclusively for Orwell staff; do not award it manually to other pilots. Then set `ACARS_STAFF_INBOX_ENABLED=1` and recreate both Compose services. The EFB verifies current rank membership against the Operations API when opening or refreshing the Inbox. Staff with a session from before the Inbox update must sign out and sign in again with Hoppie enabled.
 

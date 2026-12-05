@@ -30,6 +30,7 @@ var errTooSoon = errors.New("telex rate limit")
 // The Hoppie logon never leaves the server.
 type Web struct {
 	Hoppie hoppie.Client
+	Vatsim hoppie.Client
 	Log    acarslog.JSONLog
 	Staff  Staff
 }
@@ -68,8 +69,9 @@ func (staff Staff) allowed(ctx context.Context, pilot auth.Session) (bool, error
 
 // telex is a telex or reply body; fields that are not JSON strings stay empty.
 type telex struct {
-	To   string `json:"to"`
-	Text string `json:"text"`
+	To      string `json:"to"`
+	Text    string `json:"text"`
+	Network string `json:"network"`
 }
 
 func readTelex(w http.ResponseWriter, r *http.Request, mediaError string) (telex, bool) {
@@ -83,15 +85,37 @@ func readTelex(w http.ResponseWriter, r *http.Request, mediaError string) (telex
 	_ = json.Unmarshal(data, &body) // a malformed or cut-off body leaves both fields empty
 	return body, true
 }
+func (web Web) client(network string) (hoppie.Client, bool) {
+	switch network {
+	case "", "ivao":
+		return web.Hoppie, web.Hoppie.Logon != ""
+	case "vatsim":
+		return web.Vatsim, web.Vatsim.Logon != ""
+	default:
+		return hoppie.Client{}, false
+	}
+}
+
+func (web Web) networkLog(network string) acarslog.JSONLog {
+	log := web.Log
+	log.Network = network
+	return log
+}
+
 
 // Telex is ?hoppie: GET reads a callsign's history, POST uplinks a telex from the ops station.
 func (web Web) Telex(w http.ResponseWriter, r *http.Request) {
-	if web.Hoppie.Logon == "" {
+	if web.Hoppie.Logon == "" && web.Vatsim.Logon == "" {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Hoppie ACARS is not configured on this EFB."})
 		return
 	}
 	if r.Method != http.MethodPost {
-		history, err := web.Log.History(strings.ToUpper(r.URL.Query().Get("callsign")))
+		network := r.URL.Query().Get("network")
+		if _, ok := web.client(network); !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid or unavailable ACARS network."})
+			return
+		}
+		history, err := web.networkLog(network).History(strings.ToUpper(r.URL.Query().Get("callsign")))
 		if err != nil {
 			history = []byte("[]")
 		}
@@ -102,9 +126,14 @@ func (web Web) Telex(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	client, available := web.client(body.Network)
+	if !available {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid or unavailable ACARS network."})
+		return
+	}
 	to := strings.ToUpper(strings.Trim(body.To, " \t\n\r\x00\v"))
 	text, textOK := core.TelexText(body.Text)
-	if !core.ValidCallsign(to) || core.IsStation(to, web.Hoppie.Station) || !textOK {
+	if !core.ValidCallsign(to) || core.IsStation(to, client.Station) || !textOK {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid callsign or message."})
 		return
 	}
@@ -126,7 +155,7 @@ func (web Web) Telex(w http.ResponseWriter, r *http.Request) {
 	}
 	// Once sent, finish logging even if the pilot leaves; the HTTP client timeout bounds the call.
 	ctx := context.WithoutCancel(r.Context())
-	if err := web.Hoppie.Send(ctx, to, text); err != nil {
+	if err := client.Send(ctx, to, text); err != nil {
 		message := "Hoppie ACARS did not respond."
 		if rejected, ok := errors.AsType[*hoppie.RejectedError](err); ok {
 			message = rejected.Reply
@@ -134,7 +163,7 @@ func (web Web) Telex(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": message})
 		return
 	}
-	if err := web.Log.Append(to, acarslog.Entry{Time: now, Dir: "up", Type: "telex", Text: text}); err != nil {
+	if err := web.networkLog(body.Network).Append(to, acarslog.Entry{Time: now, Dir: "up", Type: "telex", Text: text}); err != nil {
 		log.Printf("write ACARS log for %q: %v", to, err)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -150,7 +179,7 @@ func (web Web) Inbox(w http.ResponseWriter, r *http.Request) {
 	}
 	pilot := auth.FromContext(r.Context())
 	allowed, err := false, error(nil)
-	if pilot.AcarsPref == "hoppie" && web.Hoppie.Logon != "" {
+	if pilot.AcarsPref == "hoppie" && (web.Hoppie.Logon != "" || web.Vatsim.Logon != "") {
 		allowed, err = web.Staff.allowed(r.Context(), pilot.Session)
 	}
 	if err != nil {
@@ -175,6 +204,11 @@ func (web Web) Inbox(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	client, available := web.client(body.Network)
+	if !available {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid or unavailable ACARS network."})
+		return
+	}
 	to := body.To
 	text, textOK := core.TelexText(body.Text)
 	if to == "" || !textOK {
@@ -186,12 +220,14 @@ func (web Web) Inbox(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "ACARS inbox is unavailable."})
 		return
 	}
-	if !slices.ContainsFunc(messages, func(message acarslog.InboxMessage) bool { return message.From == to }) {
+	if !slices.ContainsFunc(messages, func(message acarslog.InboxMessage) bool {
+		return message.From == to && (message.Network == body.Network || (message.Network == "" || message.Network == "ivao") && body.Network == "")
+	}) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "That sender is no longer in the Inbox. Cancel the reply and refresh."})
 		return
 	}
 	// Staff replies go to Hoppie, not the pilot-facing callsign history.
-	if err := web.Hoppie.Send(context.WithoutCancel(r.Context()), to, text); err != nil {
+	if err := client.Send(context.WithoutCancel(r.Context()), to, text); err != nil {
 		message := "Hoppie did not respond. Check before resending."
 		if _, ok := errors.AsType[*hoppie.RejectedError](err); ok {
 			message = "Hoppie rejected the reply. Check the recipient before retrying."

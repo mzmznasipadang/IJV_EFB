@@ -41,7 +41,7 @@ func main() {
 	poller := acars.Poller{
 		Hoppie:       hoppie.Client{HTTP: client, URL: hoppie.Endpoint, Station: station, Logon: logon},
 		Weather:      weather.Client{HTTP: client, BaseURL: weather.BaseURL},
-		Log:          acarslog.JSONLog{Dir: acarslog.DefaultDir},
+		Log:          acarslog.JSONLog{Dir: acarslog.DefaultDir, Network: os.Getenv("HOPPIE_NETWORK")},
 		InboxEnabled: os.Getenv("ACARS_STAFF_INBOX_ENABLED") == "1",
 	}
 	for ctx.Err() == nil {

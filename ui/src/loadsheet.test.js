@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { sendTelex } from "./acars.js"
+import { flightNetwork, saveFlightNetwork, sendTelex } from "./acars.js"
 import { dispatchTiming, enrouteDuration, importDispatch, loadDispatch } from "./dispatch.js"
 import { loadsheetText, loadsheetTelex } from "./loadsheet.js"
 
@@ -15,6 +15,18 @@ const flight = {
   weights: { pax_count: "0", est_zfw: "56146", est_tow: "62000", est_ldw: "58200", payload: "" },
   fuel: { plan_ramp: "6000" },
 }
+test("ACARS network must be chosen per dispatch", t => {
+  const data = new Map()
+  const previous = globalThis.localStorage
+  globalThis.localStorage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }
+  t.after(() => { if (previous === undefined) delete globalThis.localStorage; else globalThis.localStorage = previous })
+  assert.equal(flightNetwork("dispatch-1"), null)
+  saveFlightNetwork("dispatch-1", "vatsim")
+  assert.equal(flightNetwork("dispatch-1"), "vatsim")
+  assert.equal(flightNetwork("dispatch-2"), null)
+  data.set("ijv-efb-network:dispatch-2", "other")
+  assert.equal(flightNetwork("dispatch-2"), null)
+})
 
 test("flight timing prefers estimates, falls back to schedules, and uses airborne time separately", () => {
   assert.deepEqual(dispatchTiming(flight), { etd: out, eta: arrival, ete: 4200 })
@@ -56,6 +68,7 @@ test("737 sends compact telex while retaining the aligned EFB preview", async t 
   await sendTelex("GIA324", loadsheetTelex(plan))
   assert.deepEqual(JSON.parse(fetch.mock.calls[0].arguments[1].body), {
     to: "GIA324",
+    network: "ivao",
     text: "IJV PLANNED LOADSHEET GIA324 CGK-WARR LBS ZFW:56146 TOW:62000 LDW:58200 RAMP:6000 PAX:0 ETD:2355Z ETA:0125Z ETE:01:10",
   })
   assert.match(loadsheetText(plan), /^TOB +N\/A\nZFW +56146\nMACZFW +N\/A\nMACTOW +N\/A$/m)

@@ -17,6 +17,7 @@ services:
       OFP_RENDER_TOKEN: "${OFP_RENDER_TOKEN:-}"
       # Hoppie ACARS logon for the ops station; unset = ACARS features hidden
       HOPPIE_LOGON: "${HOPPIE_LOGON:-}"
+      HOPPIE_LOGON_VATSIM: "${HOPPIE_LOGON_VATSIM:-}"
       HOPPIE_STATION: "${HOPPIE_STATION:-IJVOPS}"
       OPENAIP_API_KEY: "${OPENAIP_API_KEY:-}"
     volumes:
@@ -28,7 +29,7 @@ services:
       timeout: 5s
       retries: 3
 
-  # Single IJVOPS poller: answers WX, logs flight progress, and stores staff telex
+  # Separate network pollers: each Hoppie logon has its own callsign namespace.
   hoppie-poller:
     build:
       context: ./backend
@@ -40,6 +41,21 @@ services:
     environment:
       HOPPIE_LOGON: "${HOPPIE_LOGON:-}"
       HOPPIE_STATION: "${HOPPIE_STATION:-IJVOPS}"
+      ACARS_STAFF_INBOX_ENABLED: "${ACARS_STAFF_INBOX_ENABLED:-0}"
+    volumes:
+      - acars:/var/lib/ijv-acars
+
+  hoppie-poller-vatsim:
+    build:
+      context: ./backend
+      target: hoppie-poller
+    image: "ijv-efb-hoppie-poller:${EFB_IMAGE_TAG:-latest}"
+    restart: unless-stopped
+    stop_grace_period: 60s
+    environment:
+      HOPPIE_LOGON: "${HOPPIE_LOGON_VATSIM:-}"
+      HOPPIE_STATION: "${HOPPIE_STATION:-IJVOPS}"
+      HOPPIE_NETWORK: vatsim
       ACARS_STAFF_INBOX_ENABLED: "${ACARS_STAFF_INBOX_ENABLED:-0}"
     volumes:
       - acars:/var/lib/ijv-acars

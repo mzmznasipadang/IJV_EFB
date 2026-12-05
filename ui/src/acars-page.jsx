@@ -4,13 +4,25 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { inboxUrl, replyTelex, sendTelex, validCallsign } from "./acars"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { inboxUrl, networks, replyTelex, sendTelex, validCallsign } from "./acars"
 import { PageBanner } from "./page-banner"
 
 const messageLimit = 1500
 const panelHeader = "section-bar min-h-18 py-2"
 
-function TelexComposer({ replyTo, onCancel, onSent }) {
+export function NetworkSelect({ id, value, onChange, disabled }) {
+  return <div className="space-y-2">
+    <Label htmlFor={id}>Network</Label>
+    <Select value={value} onValueChange={onChange} disabled={disabled}>
+      <SelectTrigger id={id} className="touch-control min-w-32"><SelectValue placeholder="Choose network" /></SelectTrigger>
+      <SelectContent>{networks.map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent>
+    </Select>
+  </div>
+}
+
+function TelexComposer({ replyTo, replyNetwork, onCancel, onSent }) {
+  const [network, setNetwork] = useState(null)
   const [callsign, setCallsign] = useState("")
   const [draft, setDraft] = useState("")
   const [sending, setSending] = useState(false)
@@ -19,7 +31,7 @@ function TelexComposer({ replyTo, onCancel, onSent }) {
   const to = replyTo ?? callsign.trim().toUpperCase()
   const text = draft.trim().replace(/\s+/g, " ")
   const invalidText = /[^\x20-\x7E]/.test(text)
-  const ready = !sending && (replying || validCallsign(to)) && text.length > 0 && !invalidText
+  const ready = !sending && (replying || network && validCallsign(to)) && text.length > 0 && !invalidText
   const messageId = replying ? "reply-message" : "telex-message"
   const hintId = `${messageId}-hint`
 
@@ -29,12 +41,12 @@ function TelexComposer({ replyTo, onCancel, onSent }) {
     setSending(true)
     setStatus(null)
     try {
-      await (replying ? replyTelex : sendTelex)(to, text.toUpperCase())
+      await (replying ? replyTelex(to, text.toUpperCase(), replyNetwork) : sendTelex(to, text.toUpperCase(), { network }))
       if (replying) {
         onSent()
       } else {
         setDraft("")
-        setStatus({ text: `Hoppie accepted the telex for ${to}.` })
+        setStatus({ text: `Hoppie accepted the telex for ${to} on ${networks.find(([key]) => key === network)[1]}.` })
       }
     } catch (error) {
       setStatus({ error: true, text: error.name === "TimeoutError"
@@ -46,6 +58,7 @@ function TelexComposer({ replyTo, onCancel, onSent }) {
   }
 
   return <form className={replying ? "space-y-3 border-t pt-3" : "space-y-4 p-4 sm:p-5"} onSubmit={submit}>
+    {!replying && <NetworkSelect id="telex-network" value={network} onChange={value => { setNetwork(value); setStatus(null) }} disabled={sending} />}
     {!replying && <div className="max-w-xs space-y-2">
       <Label htmlFor="telex-to">Recipient callsign</Label>
       <Input id="telex-to" className="touch-control bg-muted font-mono" aria-describedby="telex-to-hint"
@@ -77,7 +90,7 @@ function TelexComposer({ replyTo, onCancel, onSent }) {
 }
 
 function InboxMessage({ message, replying, replyOpen, onOpen, onClose }) {
-  const { from, time, text } = message
+  const { from, time, text, network = "ivao" } = message
   const [replied, setReplied] = useState(false)
   const replyButton = useRef(null)
   const received = new Date(time * 1000).toISOString()
@@ -89,7 +102,7 @@ function InboxMessage({ message, replying, replyOpen, onOpen, onClose }) {
 
   return <li className="space-y-3 px-4 py-3">
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-      <span className="wrap-anywhere font-mono text-sm font-semibold">{from}</span>
+      <span className="wrap-anywhere font-mono text-sm font-semibold">{from} <span className="secondary-copy text-xs font-normal uppercase">{network}</span></span>
       <time className="secondary-copy font-mono text-xs" dateTime={received}>{received.slice(0, 16).replace("T", " ")}Z</time>
     </div>
     <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed">{text}</p>
@@ -100,7 +113,7 @@ function InboxMessage({ message, replying, replyOpen, onOpen, onClose }) {
       </Button>
       <p className="secondary-copy text-xs" role="status">{replied ? "Reply accepted by Hoppie." : ""}</p>
     </div>
-    {replying && <TelexComposer replyTo={from} onCancel={closeReply} onSent={() => { setReplied(true); closeReply() }} />}
+    {replying && <TelexComposer replyTo={from} replyNetwork={network} onCancel={closeReply} onSent={() => { setReplied(true); closeReply() }} />}
   </li>
 }
 

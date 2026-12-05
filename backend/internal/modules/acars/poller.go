@@ -26,6 +26,12 @@ type Poller struct {
 	Log          acarslog.JSONLog
 	InboxEnabled bool
 }
+func (poller Poller) network() string {
+	if poller.Log.Network == "vatsim" {
+		return "vatsim"
+	}
+	return "ivao"
+}
 
 func (poller Poller) PollOnce(ctx context.Context) error {
 	messages, err := poller.Hoppie.Poll(ctx)
@@ -45,7 +51,7 @@ func (poller Poller) PollOnce(ctx context.Context) error {
 		}
 		match := weatherRequest.FindStringSubmatch(strings.ToUpper(message.Text))
 		if match == nil && poller.InboxEnabled {
-			if err := poller.Log.AppendInbox(acarslog.InboxMessage{Time: time.Now().Unix(), From: message.From, Text: message.Text}); err != nil {
+			if err := poller.Log.AppendInbox(acarslog.InboxMessage{Time: time.Now().Unix(), From: message.From, Text: message.Text, Network: poller.network()}); err != nil {
 				log.Printf("write ACARS inbox message from %q: %v", message.From, err)
 			}
 			continue

@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { sendTelex, validCallsign } from "./acars"
+import { flightNetwork, saveFlightNetwork, sendTelex, validCallsign } from "./acars"
+import { NetworkSelect } from "./acars-page"
 import { hasLoadsheetActuals, loadsheetText, loadsheetTelex } from "./loadsheet"
 import { OfpDocument, PilotEntries } from "./ofp"
 import { briefingText, cfpText, releaseText } from "./ofp-text"
@@ -99,7 +100,8 @@ const sigwxInterval = 10 * 60 * 1000
 
 function AcarsPanel({ flight, airports, release, autoLoadsheetPending }) {
   const flightKey = dispatchId(flight)
-  const storageKey = `ijv-efb-sigwx:${flightKey}`
+  const [network, setNetwork] = useState(() => flightNetwork(flightKey))
+  const storageKey = `ijv-efb-sigwx:${flightKey}:${network}`
   const [typedCallsign, setTypedCallsign] = useState(() => (field(flight.atc, "callsign") || flightNumber(flight) || "").toUpperCase())
   const [callsign, setCallsign] = useState(typedCallsign) // the callsign telexes go to, settled 1.5 s after typing stops
   useEffect(() => {
@@ -115,7 +117,7 @@ function AcarsPanel({ flight, airports, release, autoLoadsheetPending }) {
   async function send(label, build) {
     setBusy(label)
     try {
-      await sendTelex(callsign, await build())
+      await sendTelex(callsign, await build(), { network })
       setStatus(`Hoppie accepted ${label.toLowerCase()} for ${callsign} · ${new Date().toISOString().slice(11, 16)}Z`)
     } catch (error) {
       setStatus(error.name === "TimeoutError" ? "Request timed out." : error.message)
@@ -125,6 +127,7 @@ function AcarsPanel({ flight, airports, release, autoLoadsheetPending }) {
   }
 
   async function check(resend = false) {
+    if (!network) return
     try {
       const response = await fetch("/ops/index.php?sigmets=1", { signal: AbortSignal.timeout(20000) })
       if (!response.ok) throw new Error("SIGMET feed unavailable.")
@@ -135,7 +138,7 @@ function AcarsPanel({ flight, airports, release, autoLoadsheetPending }) {
         const sent = new Set(JSON.parse(localStorage.getItem(storageKey) || "[]"))
         pending = found.filter(sigmet => resend || !sent.has(sigmetId(sigmet)))
         for (const sigmet of pending) {
-          await sendTelex(callsign, sigmetTelex(sigmet))
+          await sendTelex(callsign, sigmetTelex(sigmet), { network })
           sent.add(sigmetId(sigmet))
           localStorage.setItem(storageKey, JSON.stringify([...sent]))
         }
@@ -149,38 +152,38 @@ function AcarsPanel({ flight, airports, release, autoLoadsheetPending }) {
   }
 
   useEffect(() => {
-    if (!watching || !validCallsign(callsign)) return
+    if (!network || !watching || !validCallsign(callsign)) return
     check()
     const timer = setInterval(check, sigwxInterval)
     return () => clearInterval(timer)
-  }, [watching, callsign, flight]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [watching, callsign, flight, network]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Tell the crew once per dispatch that a new OFP was issued
   useEffect(() => {
     const noticeKey = `ijv-efb-dispatch-notice:${flightKey}`
-    if (!validCallsign(callsign) || localStorage.getItem(noticeKey)) return
+    if (!network || !validCallsign(callsign) || localStorage.getItem(noticeKey)) return
     async function sendNotice() {
       if (localStorage.getItem(noticeKey)) return
-      await sendTelex(callsign, newDispatchTelex(flight))
+      await sendTelex(callsign, newDispatchTelex(flight), { network })
       localStorage.setItem(noticeKey, "1")
     }
     ;(navigator.locks ? navigator.locks.request(noticeKey, sendNotice) : sendNotice()).catch(() => {})
-  }, [callsign, flight, flightKey])
+  }, [callsign, flight, flightKey, network])
 
   // ACARS log written by the IJVOPS poller (downlinks) and by uplinks
   useEffect(() => {
-    if (!validCallsign(callsign)) return
-    const load = () => fetch(`/ops/index.php?${new URLSearchParams({ hoppie: "1", callsign })}`, { signal: AbortSignal.timeout(20000) })
+    if (!network || !validCallsign(callsign)) { setLog([]); return }
+    const load = () => fetch(`/ops/index.php?${new URLSearchParams({ hoppie: "1", callsign, network })}`, { signal: AbortSignal.timeout(20000) })
       .then(response => response.ok ? response.json() : []).then(entries => setLog(Array.isArray(entries) ? entries : [])).catch(() => {})
     load()
     const timer = setInterval(load, 60000)
     return () => clearInterval(timer)
-  }, [callsign])
+  }, [callsign, network])
 
   const since = Number(field(flight.params, "time_generated")) || 0
   const flightLog = log.filter(entry => entry.time >= since)
   const oooi = oooiTimes(flightLog)
-  const ready = validCallsign(callsign) && callsign === typedCallsign && !busy
+  const ready = Boolean(network) && validCallsign(callsign) && callsign === typedCallsign && !busy
   const uplinks = [
     ["Weather", () => weatherTelex(airports)],
     ["OFP summary", () => ofpTelex(flight)],
@@ -195,6 +198,7 @@ function AcarsPanel({ flight, airports, release, autoLoadsheetPending }) {
         <Input id="acars-callsign" className="touch-control bg-muted font-mono" maxLength={8} value={typedCallsign}
           onChange={event => setTypedCallsign(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} />
       </div>
+      <NetworkSelect id="acars-network" value={network} onChange={value => { setNetwork(value); saveFlightNetwork(flightKey, value); setStatus("") }} />
       <Button className="touch-control" variant={watching ? "secondary" : "outline"} onClick={() => setWatching(!watching)} aria-pressed={watching}>
         <CloudLightning />{watching ? "SIGWX watch on" : "SIGWX watch paused"}
       </Button>
@@ -203,7 +207,7 @@ function AcarsPanel({ flight, airports, release, autoLoadsheetPending }) {
         <Send />{busy === label ? "Sending…" : label}
       </Button>)}
     </div>
-    <p className="secondary-copy px-4 pb-2 text-xs" role="status">{status || "Use the callsign you logged on to Hoppie in the aircraft. SIGWX is checked every 10 minutes while this tab is open. Send \"WX WIII\" to IJVOPS from the aircraft for METAR/TAF."}</p>
+    <p className="secondary-copy px-4 pb-2 text-xs" role="status">{status || (network ? "Use the callsign you logged on to Hoppie in the aircraft. SIGWX is checked every 10 minutes while this tab is open. Send \"WX WIII\" to IJVOPS from the aircraft for METAR/TAF." : "Choose the network used by this pilot's aircraft before sending ACARS messages or starting SIGWX watch.")}</p>
     <Loadsheet flight={flight} release={release} send={send} ready={ready} busy={busy} autoPending={autoLoadsheetPending} />
     <dl className="grid grid-cols-4 gap-px border-t bg-border">
       {["OUT", "OFF", "ON", "IN"].map(event => <div key={event} className="bg-card px-4 py-2">

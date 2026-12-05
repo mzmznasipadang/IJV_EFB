@@ -169,6 +169,8 @@ func TestInboxStaffGateAndReplies(t *testing.T) {
 	}
 	expect(t, rig.do(inbox, staff, http.MethodPost, "application/json", `{"to":"IJV999","text":"HI"}`), http.StatusConflict,
 		`{"error":"That sender is no longer in the Inbox. Cancel the reply and refresh."}`)
+	expect(t, rig.do(inbox, staff, http.MethodPost, "application/json", `{"to":"IJV123","text":"HI","network":"vatsim"}`), http.StatusBadRequest,
+		`{"error":"Invalid or unavailable ACARS network."}`)
 	expect(t, rig.do(inbox, staff, http.MethodPost, "application/json", `{"to":"IJV123","text":"roger"}`), http.StatusOK, `{"ok":true}`)
 	if rig.hoppie.count() != 1 || rig.hoppie.sent[0] != "IJV123:ROGER" {
 		t.Fatalf("Hoppie received %v", rig.hoppie.sent)
@@ -179,4 +181,31 @@ func TestInboxStaffGateAndReplies(t *testing.T) {
 
 	vamsysDown = true
 	expect(t, rig.do(inbox, staff, http.MethodGet, "", ""), http.StatusServiceUnavailable, `{"error":"Could not verify staff access with vAMSYS."}`)
+}
+func TestTelexRoutesNetworksWithoutMixingHistory(t *testing.T) {
+	rig := newRig(t, nil)
+	other := &fakeHoppie{reply: "ok"}
+	server := httptest.NewServer(other)
+	defer server.Close()
+	rig.web.Vatsim = hoppie.Client{HTTP: server.Client(), URL: server.URL, Station: "IJVOPS", Logon: "SECRET"}
+	cookie := rig.pilot(t, "hoppie")
+	post := func(body string) *httptest.ResponseRecorder {
+		return rig.do(rig.web.Telex, cookie, http.MethodPost, "application/json", body)
+	}
+	expect(t, post(`{"to":"IJV123","text":"HI","network":"unknown"}`), http.StatusBadRequest, `{"error":"Invalid or unavailable ACARS network."}`)
+	expect(t, post(`{"to":"IJV123","text":"HI","network":"vatsim"}`), http.StatusOK, `{"ok":true}`)
+	if rig.hoppie.count() != 0 || other.count() != 1 {
+		t.Fatalf("wrong network: IVAO %v, VATSIM %v", rig.hoppie.sent, other.sent)
+	}
+	ivao := rig.do(rig.web.Telex, cookie, http.MethodGet, "", "")
+	if ivao.Body.String() != "[]" {
+		t.Fatalf("IVAO history = %s", ivao.Body.String())
+	}
+	r := httptest.NewRequest(http.MethodGet, "/ops/index.php?hoppie=1&callsign=IJV123&network=vatsim", nil)
+	r.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	rig.module.Require(http.HandlerFunc(rig.web.Telex), auth.ToLogin).ServeHTTP(w, r)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"text":"HI"`) {
+		t.Fatalf("VATSIM history = %d %s", w.Code, w.Body.String())
+	}
 }
