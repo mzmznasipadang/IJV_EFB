@@ -16,8 +16,6 @@ import (
 	"ijvefb/internal/modules/acars"
 )
 
-const logDir = "/var/lib/ijv-acars"
-
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -31,7 +29,7 @@ func main() {
 	if station == "" {
 		station = "IJVOPS"
 	}
-	if err := os.MkdirAll(logDir, 0o755); err != nil {
+	if err := os.MkdirAll(acarslog.DefaultDir, 0o755); err != nil {
 		log.Fatalf("prepare ACARS log directory: %v", err)
 	}
 	client := &http.Client{
@@ -43,7 +41,7 @@ func main() {
 	poller := acars.Poller{
 		Hoppie:       hoppie.Client{HTTP: client, URL: hoppie.Endpoint, Station: station, Logon: logon},
 		Weather:      weather.Client{HTTP: client, BaseURL: weather.BaseURL},
-		Log:          acarslog.JSONLog{Dir: logDir},
+		Log:          acarslog.JSONLog{Dir: acarslog.DefaultDir},
 		InboxEnabled: os.Getenv("ACARS_STAFF_INBOX_ENABLED") == "1",
 	}
 	for ctx.Err() == nil {

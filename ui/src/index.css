@@ -252,7 +252,7 @@ body:has(.home-workspace) { background: var(--home-background); }
   .workspace > :not([hidden]) {
     animation: workspace-enter 180ms ease-out;
   }
-  .launcher-tile, .dock-button {
+  .launcher-tile, .dock-button, .briefing-tile, .briefing-card-action, .route-action {
     transition: background-color 120ms, border-color 120ms, color 120ms, box-shadow 120ms, scale 120ms ease-out;
   }
   .launcher-tile:active:not(:disabled), .dock-button:active {
@@ -287,6 +287,71 @@ body:has(.home-workspace) { background: var(--home-background); }
 .weather-label { @apply text-[0.6875rem] font-semibold tracking-wide uppercase; }
 .weather-metric { @apply min-w-0 space-y-1; }
 .weather-metric dd { @apply break-words text-sm leading-snug font-semibold sm:text-base; }
+/* Briefing dashboard. Layered so the METAR category utility colours win over the tile surface. */
+@layer components {
+  .briefing { @apply grid gap-3; }
+  .briefing-main, .briefing-side { @apply grid min-w-0 content-start gap-3; }
+  .route-banner {
+    @apply overflow-hidden rounded-[4px] border border-[#5475b1] bg-route text-route-foreground;
+    box-shadow: var(--home-shadow);
+  }
+  .route-header { @apply flex items-center justify-between gap-2 py-1 pr-2 pl-4 sm:pl-5; }
+  .route-header h2 { @apply font-mono text-base font-semibold; }
+  .route-action { @apply inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs font-semibold tracking-wide uppercase; }
+  .route-action svg { @apply size-4; }
+  .route-action:hover { @apply bg-white/10; }
+  .route-action:focus-visible { outline: 2px solid var(--route-foreground); outline-offset: -2px; }
+  .route-body { @apply flex flex-col gap-3 px-4 pb-3 sm:px-5; }
+  .route-code { @apply font-mono text-xl leading-tight font-semibold tracking-tight sm:text-2xl lg:text-3xl; }
+  .route-alternate { @apply flex min-w-0 items-baseline justify-between gap-3 border-t border-[#5475b1] pt-3; }
+  .route-alternate .route-code { @apply text-xl; }
+  .route-progress { @apply mt-3 grid gap-2; }
+  .route-track { @apply relative my-1.5 h-1 rounded-full bg-route-muted/30; }
+  .route-fill { @apply h-full rounded-full bg-route-foreground; }
+  .route-plane { @apply absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rotate-45 fill-route-foreground text-route-foreground; }
+  .route-footer { @apply flex flex-wrap items-center justify-between gap-x-4 border-t border-[#5475b1] bg-black/10 py-1 pr-2 pl-4 sm:pl-5; }
+  .route-footer dl { @apply flex flex-wrap gap-x-5 gap-y-1 py-2; }
+  .route-footer dl > div { @apply flex items-baseline gap-1.5; }
+  .route-footer dt { @apply text-xs text-route-muted; }
+  .route-footer dd { @apply font-mono text-sm font-semibold tabular-nums; }
+  .briefing-tiles { @apply grid gap-3; }
+  .briefing-tile {
+    @apply flex min-h-28 w-full min-w-0 flex-col items-start gap-1 rounded-[4px] border p-3 text-left break-words;
+    background: var(--home-tile);
+    color: var(--home-tile-ink);
+    border-color: var(--home-outline);
+  }
+  .briefing-tile:not(:disabled):hover, .briefing-card-action:hover { background: var(--home-tile-hover); }
+  .briefing-tile:disabled { background: var(--home-tile-disabled); color: var(--home-tile-disabled-ink); border-color: transparent; }
+  .briefing-tile:focus-visible, .briefing-card-action:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  .briefing-tile-head, .briefing-card-title { @apply flex w-full items-center gap-1.5 text-sm font-semibold; color: var(--home-ink); }
+  .briefing-tile-head svg, .briefing-card-title svg { @apply size-4 shrink-0; }
+  .briefing-count { @apply mt-auto flex items-baseline gap-1.5 font-mono text-2xl font-semibold tabular-nums; color: var(--home-ink); }
+  .briefing-count small { @apply font-sans text-xs text-muted-foreground; }
+  .briefing-tile:disabled :is(.briefing-tile-head, .briefing-count, small) { color: inherit; }
+  .weather-tile-status { @apply mt-auto text-lg leading-tight font-semibold; }
+  .weather-tile[data-category] { border-color: transparent; }
+  .weather-tile[data-category] .briefing-tile-head { color: inherit; }
+  .weather-tile[data-category]:hover { filter: brightness(1.1); }
+  .briefing-card {
+    @apply grid w-full gap-1 rounded-[4px] border bg-card p-3 text-left;
+    border-color: var(--home-outline);
+    box-shadow: var(--home-shadow);
+  }
+  .briefing-card-title { @apply mb-1; }
+  .briefing-value { @apply font-mono text-lg font-semibold break-words; color: var(--home-ink); }
+  .briefing-meta { @apply text-xs text-muted-foreground; }
+  /* Phones (≤640px) keep one column */
+  @media (min-width: 641px) {
+    .briefing { grid-template-columns: minmax(0, 1fr) 14rem; }
+    .briefing-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .route-body { @apply flex-row gap-5; }
+    .route-alternate { @apply block w-40 shrink-0 border-t-0 border-l pt-0 pl-5; }
+  }
+  @media (min-width: 1024px) {
+    .briefing { grid-template-columns: minmax(0, 1fr) 16rem; }
+  }
+}
 @media (max-width: 820px) {
   .workspace, .home-workspace { width: calc(100% - 1.5rem); }
 }

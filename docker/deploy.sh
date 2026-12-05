@@ -51,9 +51,10 @@ if [[ $head != "$revision" ]]; then
   exit 0
 fi
 
-if ! compose "$release" "$revision" up -d --no-build --wait --wait-timeout 120; then
+# --remove-orphans stops services a release dropped (weather-service moved into web).
+if ! compose "$release" "$revision" up -d --no-build --remove-orphans --wait --wait-timeout 120; then
   echo "Deployment failed health checks. Restoring $previous_tag." >&2
-  compose "$previous" "$previous_tag" up -d --no-build --wait --wait-timeout 120
+  compose "$previous" "$previous_tag" up -d --no-build --remove-orphans --wait --wait-timeout 120
   exit 1
 fi
 

@@ -4,19 +4,22 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"syscall"
+
+	"ijvefb/internal/core"
 )
+
+// DefaultDir is the ACARS volume shared by the web service and the poller.
+const DefaultDir = "/var/lib/ijv-acars"
 
 const (
 	maxEntries = 50
 	// Ops staff replies must survive a burst of unsolicited telex to the station.
 	maxInboxMessages = 500
 )
-
-var callsignPattern = regexp.MustCompile(`^[A-Z0-9]{3,8}$`)
 
 type Entry struct {
 	Time int64  `json:"time"`
@@ -36,15 +39,55 @@ type JSONLog struct {
 }
 
 func (log JSONLog) Append(callsign string, entry Entry) error {
-	if !callsignPattern.MatchString(callsign) {
+	if !core.ValidCallsign(callsign) {
 		return nil
 	}
 	return appendLog(filepath.Join(log.Dir, callsign+".json"), entry, maxEntries)
 }
 
 func (log JSONLog) AppendInbox(message InboxMessage) error {
-	// Keep staff telex outside the namespace served by the callsign history endpoint.
-	return appendLog(filepath.Join(log.Dir, ".inbox.json"), message, maxInboxMessages)
+	return appendLog(log.inboxPath(), message, maxInboxMessages)
+}
+
+// History returns a callsign's raw JSON log; an invalid callsign reads as an empty log.
+func (log JSONLog) History(callsign string) ([]byte, error) {
+	if !core.ValidCallsign(callsign) {
+		return []byte("[]"), nil
+	}
+	return readLog(filepath.Join(log.Dir, callsign+".json"))
+}
+
+// Inbox returns the staff inbox as raw JSON.
+func (log JSONLog) Inbox() ([]byte, error) {
+	return readLog(log.inboxPath())
+}
+
+// Keep staff telex outside the namespace served by the callsign history endpoint.
+func (log JSONLog) inboxPath() string {
+	return filepath.Join(log.Dir, ".inbox.json")
+}
+
+// readLog takes a shared lock so it never sees a writer's half-written log. A missing or empty log reads as [].
+func readLog(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []byte("[]"), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_SH); err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return []byte("[]"), nil
+	}
+	return data, nil
 }
 
 func appendLog[T any](path string, entry T, limit int) error {
@@ -54,7 +97,7 @@ func appendLog[T any](path string, entry T, limit int) error {
 	}
 	defer file.Close()
 
-	// PHP writers lock the same open file. Replacing it by rename would split the lock.
+	// Readers lock the same open file. Replacing it by rename would split the lock.
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
 		return err
 	}
@@ -64,7 +107,7 @@ func appendLog[T any](path string, entry T, limit int) error {
 	}
 	var entries []T
 	if json.Unmarshal(previous, &entries) != nil {
-		// An interrupted PHP write can leave an empty or truncated log.
+		// An interrupted write can leave an empty or truncated log.
 		entries = nil
 	}
 	entries = append(entries, entry)

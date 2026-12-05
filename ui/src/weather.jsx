@@ -48,7 +48,7 @@ async function getForecast(airport, model, signal) {
   return formatOpenMeteoForecast(airport, hourly)
 }
 
-function useWeatherReport(airport, refresh, type, model) {
+export function useWeatherReport(airport, refresh, type, model) {
   const key = JSON.stringify([airport, refresh, type, model])
   const [result, setResult] = useState({})
   useEffect(() => {
@@ -85,7 +85,7 @@ function reportTime(input) {
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)}Z`
 }
 
-const categoryStyles = {
+export const categoryStyles = {
   VFR: "bg-[#16753c] text-white",
   MVFR: "bg-[#265ba8] text-white",
   IFR: "bg-[#a32837] text-white",

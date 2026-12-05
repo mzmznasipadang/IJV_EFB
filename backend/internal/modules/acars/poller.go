@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"ijvefb/internal/core"
 	"ijvefb/internal/kit/acarslog"
 	"ijvefb/internal/kit/hoppie"
 	"ijvefb/internal/kit/weather"
@@ -35,7 +36,7 @@ func (poller Poller) PollOnce(ctx context.Context) error {
 	ctx = context.WithoutCancel(ctx)
 	for _, message := range messages {
 		// a telex from our own station would make us reply to ourselves every poll
-		if strings.EqualFold(message.From, poller.Hoppie.Station) {
+		if core.IsStation(message.From, poller.Hoppie.Station) {
 			continue
 		}
 		if message.Type != "telex" {

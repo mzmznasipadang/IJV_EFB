@@ -22,6 +22,46 @@ test("flightNotams groups by airport role", () => {
   assert.deepEqual(groups.map(g => [g.code, g.role, g.notams.length]), [["WIII", "Departure", 1], ["WIKK", "Destination", 1], ["WIPP", "Alternate", 0]])
 })
 
+test("phaseNotamCounts sums every alternate and leaves missing phases null", async () => {
+  const { phaseNotamCounts } = await import("./dispatch.js")
+  assert.deepEqual(phaseNotamCounts({
+    origin: { icao_code: "WIII", notam: [{ notam_id: "A", notam_text: "RWY CLSD" }, { notam_id: "A", notam_text: "dup" }] },
+    destination: { icao_code: "WADD" },
+    alternate: [{ icao_code: "WARR", notam: { notam_id: "B" } }, { icao_code: "WAHI", notam: [{ notam_id: "C" }, { notam_id: "D" }] }],
+  }), { departure: 1, alternates: 3, arrival: 0 })
+  assert.deepEqual(phaseNotamCounts({ origin: { icao_code: "WIII" } }), { departure: 0, alternates: null, arrival: null })
+  assert.deepEqual(phaseNotamCounts(null), { departure: null, alternates: null, arrival: null })
+})
+
+test("briefingSummary reads SimBrief fields and keeps missing values null", async () => {
+  const { briefingSummary } = await import("./dispatch.js")
+  const summary = briefingSummary({
+    origin: { icao_code: "WIII", iata_code: "CGK", name: "Soekarno-Hatta Intl" },
+    destination: { icao_code: "WADD" },
+    alternate: [{ icao_code: "WARR", iata_code: "SUB", ete: "1800" }, { icao_code: "WAHI", ete: "00:40:00" }, { iata_code: "XXX" }],
+    times: { est_block: "6300", est_time_enroute: 5400 },
+    params: { request_id: "1a2b3c4d5e6f7", time_generated: "1790000000" },
+    crew: { cpt: "Jane Doe", dx: "Lee" },
+    aircraft: { icaocode: "A20N", reg: "PK-IJV", name: "A320-271N", engines: "PW1127G" },
+  })
+  assert.deepEqual(summary.origin, { icao: "WIII", iata: "CGK", name: "Soekarno-Hatta Intl" })
+  assert.deepEqual(summary.destination, { icao: "WADD", iata: null, name: null })
+  assert.deepEqual(summary.alternates.map(({ icao, ete }) => [icao, ete]), [["WARR", 1800], ["WAHI", 2400]])
+  assert.equal(summary.alternateTime, 1800)
+  assert.equal(summary.blockTime, 6300)
+  assert.equal(summary.flightTime, 5400)
+  assert.equal(summary.plan, "5e6f7")
+  assert.equal(summary.computed, 1790000000)
+  assert.equal(summary.dispatcher, "Lee")
+  assert.deepEqual(summary.crew, [{ role: "Captain", name: "Jane Doe" }, { role: "First officer", name: null }])
+  assert.deepEqual(summary.aircraft, { reg: "PK-IJV", type: "A20N", name: "A320-271N", engines: "PW1127G" })
+
+  const empty = briefingSummary({ alternate: { icao_code: "WARR" }, times: { est_block: "" }, crew: {} })
+  assert.deepEqual([empty.blockTime, empty.flightTime, empty.alternateTime, empty.plan, empty.computed, empty.dispatcher],
+    [null, null, null, null, null, null])
+  assert.deepEqual(empty.aircraft, { reg: null, type: null, name: null, engines: null })
+})
+
 test("navlog legs keep fix order and distinguish zero from missing data", async () => {
   const { navlogLegs } = await import("./dispatch.js")
   const log = { fix: [

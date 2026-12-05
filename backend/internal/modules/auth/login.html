@@ -1,114 +1,3 @@
-<?php
-require_once __DIR__ . '/ops/vamsys.php';
-
-// The container healthcheck renders this page every 15 s; skip sessions so it leaves no 7-day session files behind
-if (isset($_SERVER['HTTP_X_EFB_HEALTHCHECK'])) $_SESSION = []; else session_start();
-header('Referrer-Policy: no-referrer');
-
-define('VAMSYS_CLIENT_ID', getenv('VAMSYS_CLIENT_ID') ?: '867');
-define('VAMSYS_REDIRECT_URI', getenv('VAMSYS_REDIRECT_URI') ?: 'https://efb.ijvirtual.org/index.php');
-define('VAMSYS_AUTH_URL', 'https://vamsys.io/oauth/authorize');
-define('VAMSYS_USER_URL', 'https://vamsys.io/api/v3/pilot/user');
-
-if (($_SESSION['authenticated'] ?? false) === true) {
-    header('Location: /ops/index.php');
-    exit;
-}
-
-$loginError = null;
-if (isset($_GET['code']) || isset($_GET['error'])) {
-    $state = $_GET['state'] ?? null;
-    $expectedState = $_SESSION['oauth_state'] ?? '';
-    $verifier = $_SESSION['oauth_verifier'] ?? '';
-    $code = $_GET['code'] ?? null;
-
-    if (!is_string($state) || $expectedState === '' || $verifier === '' || !hash_equals($expectedState, $state)) {
-        http_response_code(400);
-        exit('The vAMSYS sign-in request has expired or is invalid. Return to the login page and try again.');
-    }
-    unset($_SESSION['oauth_state'], $_SESSION['oauth_verifier']);
-
-    if (isset($_GET['error']) || !is_string($code) || $code === '') {
-        http_response_code(400);
-        $loginError = 'vAMSYS sign-in was not completed. Please try again.';
-    } else {
-        $token = vamsysRequest(VAMSYS_TOKEN_URL, [
-            CURLOPT_POST => true,
-            CURLOPT_HTTPHEADER => ['Accept: application/json', 'Content-Type: application/x-www-form-urlencoded'],
-            CURLOPT_POSTFIELDS => http_build_query([
-                'grant_type' => 'authorization_code',
-                'client_id' => VAMSYS_CLIENT_ID,
-                'redirect_uri' => VAMSYS_REDIRECT_URI,
-                'code' => $code,
-                'code_verifier' => $verifier,
-            ]),
-        ]);
-        $accessToken = $token['access_token'] ?? null;
-        $user = $profile = null;
-        if (is_string($accessToken) && $accessToken !== '') {
-            $profile = vamsysRequest(VAMSYS_USER_URL, [
-                CURLOPT_HTTPHEADER => ['Accept: application/json', 'Authorization: Bearer ' . $accessToken],
-            ]);
-            $user = $profile['data'] ?? null;
-        }
-
-        $pilot = $user['pilot'] ?? null;
-        $callsign = $pilot['username'] ?? null;
-        if ($token === false || $profile === false) {
-            http_response_code(502);
-            $loginError = 'vAMSYS is unavailable right now. Try again in a few minutes.';
-        } elseif (!is_int($user['id'] ?? null) || !is_int($pilot['id'] ?? null) ||
-            !is_string($callsign) || trim($callsign) === '') {
-            http_response_code(403);
-            $loginError = 'Sign-in failed. Check that your vAMSYS account is linked to this airline and try again.';
-        } elseif (!session_regenerate_id(true)) {
-            http_response_code(500);
-            $loginError = 'The EFB could not start a session. Please try again.';
-        } else {
-            $name = trim(($user['first_name'] ?? '') . ' ' . ($user['last_name'] ?? ''));
-            $_SESSION['pilot_name'] = $name !== '' ? $name : $callsign;
-            $_SESSION['pilot_callsign'] = $callsign;
-            $_SESSION['vamsys_user_id'] = $user['id'];
-            $_SESSION['vamsys_pilot_id'] = $pilot['id'];
-            $_SESSION['vamsys_airline_id'] = $pilot['airline_id'] ?? null;
-            $_SESSION['authenticated'] = true;
-            $_SESSION['fresh_login'] = true;
-            header('Location: /ops/index.php', true, 303);
-            exit;
-        }
-    }
-}
-
-$_SESSION['oauth_state'] ??= bin2hex(random_bytes(16));
-$_SESSION['oauth_verifier'] ??= rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
-$codeChallenge = rtrim(strtr(base64_encode(hash('sha256', $_SESSION['oauth_verifier'], true)), '+/', '-_'), '=');
-
-$vamsysLoginUrl = VAMSYS_AUTH_URL . '?' . http_build_query([
-    'client_id' => VAMSYS_CLIENT_ID,
-    'redirect_uri' => VAMSYS_REDIRECT_URI,
-    'response_type' => 'code',
-    'scope' => 'identity:basic pilot:read',
-    'state' => $_SESSION['oauth_state'],
-    'code_challenge' => $codeChallenge,
-    'code_challenge_method' => 'S256',
-], '', '&', PHP_QUERY_RFC3986);
-
-// Login form: remember the pilot's SimBrief ID for the Flight Folder, then hand off to vAMSYS
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $simbriefId = trim((string)($_POST['simbrief_id'] ?? ''));
-    $_SESSION['simbrief_id'] = preg_match('/^[A-Za-z0-9_.-]{1,40}$/D', $simbriefId) ? $simbriefId : '';
-    $_SESSION['acars_pref'] = ($_POST['acars_pref'] ?? '') === 'hoppie' ? 'hoppie' : 'none';
-    header('Location: ' . $vamsysLoginUrl, true, 303);
-    exit;
-}
-
-// Hero images: drop .jpg/.png/.webp files into /login-bg and they rotate automatically
-$loginImages = array_map(fn($f) => '/login-bg/' . rawurlencode(basename($f)),
-    glob(__DIR__ . '/login-bg/*.{jpg,jpeg,png,webp,JPG,JPEG,PNG,WEBP}', GLOB_BRACE) ?: []);
-
-$uiManifest = __DIR__ . '/ops/ui/.vite/manifest.json';
-$uiCss = is_file($uiManifest) ? (json_decode(file_get_contents($uiManifest), true)['src/main.jsx']['css'] ?? []) : [];
-?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -141,9 +30,9 @@ $uiCss = is_file($uiManifest) ? (json_decode(file_get_contents($uiManifest), tru
             document.querySelector('meta[name="theme-color"]').content = dark ? '#111824' : '#eef0f4';
         })();
     </script>
-    <?php foreach ($uiCss as $stylesheet): ?>
-        <link rel="stylesheet" href="/ops/ui/<?= htmlspecialchars($stylesheet) ?>">
-    <?php endforeach; ?>
+    {{- range .CSS}}
+        <link rel="stylesheet" href="/ops/ui/{{.}}">
+    {{- end}}
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; min-height: 100dvh; background: var(--background, #eef0f4); color: var(--foreground, #13274b);
@@ -202,9 +91,9 @@ $uiCss = is_file($uiManifest) ? (json_decode(file_get_contents($uiManifest), tru
                 <p>vAMSYS Pilot Authentication</p>
             </div>
             <div class="form-area">
-                <?php if ($loginError !== null): ?>
-                    <div class="alert" role="alert"><?= htmlspecialchars($loginError) ?></div>
-                <?php endif; ?>
+                {{- if .Error}}
+                    <div class="alert" role="alert">{{.Error}}</div>
+                {{- end}}
                 <form id="login-form" method="post" action="/index.php">
                     <div class="form-group">
                         <label class="label" for="simbrief_id">SimBrief User ID</label>
@@ -224,7 +113,7 @@ $uiCss = is_file($uiManifest) ? (json_decode(file_get_contents($uiManifest), tru
             </div>
             <div class="footer">
                 <strong>⚠ For flight simulation use only. Not for real-world navigation or flight operations.</strong>
-                © <?= date('Y') ?> Indonesia Journey Virtual. All rights reserved.
+                © {{.Year}} Indonesia Journey Virtual. All rights reserved.
             </div>
         </div>
         <div class="col-right" aria-hidden="true">
@@ -249,7 +138,7 @@ $uiCss = is_file($uiManifest) ? (json_decode(file_get_contents($uiManifest), tru
             btn.textContent = 'Redirecting to vAMSYS…';
         });
 
-        const images = <?= json_encode($loginImages, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES) ?>;
+        const images = {{.Images}};
         const rotator = document.getElementById('bg-rotator');
         if (!images.length) return;
         let last = -1;

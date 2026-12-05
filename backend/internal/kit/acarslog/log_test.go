@@ -87,3 +87,22 @@ func TestInboxKeepsMoreThanCallsignHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestReadersReturnEmptyArrayForMissingLogs(t *testing.T) {
+	log := JSONLog{Dir: t.TempDir()}
+	for name, read := range map[string]func() ([]byte, error){
+		"history": func() ([]byte, error) { return log.History("IJV123") },
+		"invalid": func() ([]byte, error) { return log.History("../X") },
+		"inbox":   log.Inbox,
+	} {
+		if data, err := read(); err != nil || string(data) != "[]" {
+			t.Fatalf("%s = %q, %v; want []", name, data, err)
+		}
+	}
+	if err := log.Append("IJV123", Entry{Time: 1, Dir: "up", Type: "telex", Text: "HI"}); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := log.History("IJV123"); err != nil || string(data) != `[{"time":1,"dir":"up","type":"telex","text":"HI"}]` {
+		t.Fatalf("history = %q, %v", data, err)
+	}
+}

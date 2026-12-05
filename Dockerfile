@@ -7,25 +7,31 @@ COPY ui/src/ ./src/
 RUN npm test
 RUN npm run build
 
-FROM php:8.4-apache
+FROM golang:1.27-alpine3.23 AS backend
+WORKDIR /src
+COPY backend/go.mod ./
+COPY backend/cmd/ ./cmd/
+COPY backend/internal/ ./internal/
+RUN --mount=type=cache,target=/root/.cache/go-build go test ./...
+RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -o /efb-web ./cmd/web
 
-COPY ops/vamsys.php /var/www/html/ops/
+FROM alpine:3.23
+COPY --from=backend /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
-# Sessions live on a volume so redeploys do not sign every pilot out
-RUN install -d -o www-data -g www-data -m 0700 /var/lib/php/sessions \
-    && install -d -o www-data -g www-data -m 0755 /var/lib/ijv-acars
+# Sessions live on a volume so redeploys do not sign every pilot out; UID 33 owns the existing volumes.
+RUN install -d -o 33 -g 33 -m 0700 /var/lib/efb/sessions \
+    && install -d -o 33 -g 33 -m 0755 /var/lib/ijv-acars
 
-COPY --link docker/efb.conf /etc/apache2/sites-available/000-default.conf
-COPY --link docker/efb.ini /usr/local/etc/php/conf.d/efb.ini
-COPY --link image_0.png og-image.jpg /var/www/html/
-COPY --link login-bg/ /var/www/html/login-bg/
-COPY --link charts/ /var/www/html/charts/
-COPY --link checklists/ /var/www/html/checklists/
-COPY --link index.php /var/www/html/
-COPY --link ops/index.php ops/generate_pdf.php ops/hoppie.php /var/www/html/ops/
-COPY ops/tests/acars_test.php /tmp/acars_test.php
-RUN php /tmp/acars_test.php /var/www/html/ops && rm /tmp/acars_test.php
-COPY --link --from=frontend /build/dist/ /var/www/html/ops/ui/
+COPY --link image_0.png og-image.jpg /srv/efb/
+COPY --link login-bg/ /srv/efb/login-bg/
+COPY --link charts/ /srv/efb/charts/
+COPY --link checklists/ /srv/efb/checklists/
+COPY --link --from=frontend /build/dist/ /srv/efb/ops/ui/
+COPY --link --from=backend /efb-web /usr/local/bin/efb-web
 
-# Linked copies replace the document root's directory metadata; Apache only reads it, so keep PHP from writing there.
-RUN chown root:root /var/www/html && chmod 0755 /var/www/html
+# Linked copies replace the web root's directory metadata; the app only reads it, so keep it from writing there.
+RUN chown root:root /srv/efb && chmod 0755 /srv/efb
+
+USER 33:33
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/efb-web"]

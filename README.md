@@ -8,6 +8,7 @@ Live at [efb.ijvirtual.org](https://efb.ijvirtual.org).
 
 ## Features
 
+- **Briefing dashboard:** with a dispatch loaded, Home opens on a Mission+-style overview: the route with ETD/ETA, progress, block and flight time and time to alternate, then NOTAM counts and live METAR flight category for departure, alternate and arrival, plus the flight plan, crew and aircraft cards.
 - **Flight Folder:** imports the latest SimBrief dispatch and shows UTC ETD/ETA, airborne ETE, fuel, weights, the route and NOTAMs. It accepts both numeric seconds and SimBrief v2's ISO timestamps and clock durations. It previews a CDU-style loadsheet and exports the IJV-styled OFP as a PDF.
 - **Weather:** METAR and TAF for the departure, destination and alternates, decoded, from aviationweather.gov.
 - **Charts and checklists:** PDF libraries served from `charts/` and `checklists/`.
@@ -27,11 +28,11 @@ Live at [efb.ijvirtual.org](https://efb.ijvirtual.org).
 
 | Part | Tech |
 | --- | --- |
-| Backend | PHP 8.4 on Apache (`index.php` login, `ops/index.php` API and app shell) |
-| Aviation data | Private Go service for METAR, TAF, international SIGMETs, airport coordinates, and diversion candidates |
-| Frontend | React 19, Vite, Tailwind 4, Radix UI (`ui/`, built into `ops/ui/`) |
+| Backend | Go web service (`backend/cmd/web`): vAMSYS sign-in, the app shell and its `/ops/index.php` API, static files, and in-process METAR, TAF, international SIGMETs, airport coordinates and diversion candidates |
+| Backend layout | `internal/core` holds pure flight and ACARS rules; `internal/kit` holds external clients and storage (Hoppie, vAMSYS, aviationweather.gov, OurAirports, OpenAIP, renderer, sessions, ACARS log); `internal/modules` holds the features that wire them to routes |
+| Frontend | React 19, Vite, Tailwind 4, Radix UI (`ui/`, served from `/ops/ui/`) |
 | OFP PDF | Private WeasyPrint renderer (`ops/ijv-efb-dispatch/`) |
-| ACARS | PHP client for EFB uplinks and a Go poller in `backend/` for weather replies and downlinks |
+| ACARS | The web service sends EFB uplinks; the `hoppie-poller` Go worker answers weather requests and records downlinks |
 
 ## Running it
 
@@ -42,7 +43,7 @@ docker compose up -d --build
 
 The EFB listens on `127.0.0.1:8081`. Put a reverse proxy with TLS in front of it.
 
-Compose starts `weather-service` on the internal network only. The authenticated EFB URLs are unchanged. International SIGMETs are cached for five minutes and OurAirports airport and runway catalogs for seven days. The last successful data is used if an upstream refresh fails.
+The web service runs as UID 33 and keeps sessions for seven days on the `sessions` volume. International SIGMETs are cached for five minutes and OurAirports airport and runway catalogs for seven days. The last successful data is used if an upstream refresh fails.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -78,11 +79,11 @@ cd ui
 npm install
 npm run dev
 npm test
-cd ..
-php ops/tests/acars_test.php  # or: docker run --rm -v "$PWD":/w -w /w php:8.4-cli php ops/tests/acars_test.php
+cd ../backend
+go vet ./... && go test -race ./...
 ```
 
-Run the Go fixture tests with `cd backend && go test ./...` from the repository root. `backend/cmd/hoppie-poller` wires the ACARS workflow; `backend/cmd/weather-service` serves the aviation data.
+`backend/cmd/web` serves the EFB and `backend/cmd/hoppie-poller` runs the ACARS workflow.
 
 Run one `hoppie-poller` replica per Hoppie station because each poll consumes the station's queued messages.
 

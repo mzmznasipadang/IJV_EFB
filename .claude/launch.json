@@ -1,0 +1,22 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ui",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "ui", "run", "dev", "--", "--port", "5173", "--strictPort"],
+      "port": 5173
+    },
+    {
+      "name": "web (docker)",
+      "runtimeExecutable": "docker",
+      "runtimeArgs": ["compose", "up", "--build", "web"],
+      "port": 8081
+    },
+    {
+      "name": "web (running test container)",
+      "url": "http://localhost:18081",
+      "port": 18081
+    }
+  ]
+}

@@ -35,7 +35,7 @@ func newHandler(client weather.Client, now func() time.Time) http.Handler {
 			}
 			data, err := client.JSONReport(r.Context(), kind, strings.ToUpper(airport))
 			if err != nil {
-				writeArray(w, http.StatusBadGateway, nil)
+				writeArray(w, http.StatusServiceUnavailable, nil)
 				return
 			}
 			writeArray(w, http.StatusOK, data)

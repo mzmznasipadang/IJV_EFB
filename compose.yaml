@@ -4,7 +4,7 @@ services:
     image: "ijv-efb-web:${EFB_IMAGE_TAG:-latest}"
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${EFB_PORT:-8081}:80"
+      - "127.0.0.1:${EFB_PORT:-8081}:8080"
     environment:
       VAMSYS_CLIENT_ID: "${VAMSYS_CLIENT_ID:-867}"
       VAMSYS_REDIRECT_URI: "${VAMSYS_REDIRECT_URI:-https://efb.ijvirtual.org/index.php}"
@@ -20,25 +20,12 @@ services:
       HOPPIE_STATION: "${HOPPIE_STATION:-IJVOPS}"
       OPENAIP_API_KEY: "${OPENAIP_API_KEY:-}"
     volumes:
-      - sessions:/var/lib/php/sessions
+      - sessions:/var/lib/efb/sessions
       - acars:/var/lib/ijv-acars
     healthcheck:
-      test: ["CMD", "php", "-r", "exit(str_contains(file_get_contents('http://127.0.0.1/', false, stream_context_create(['http' => ['header' => 'X-EFB-Healthcheck: 1']])), 'Log in with vAMSYS') ? 0 : 1);"]
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "-", "http://127.0.0.1:8080/healthz"]
       interval: 15s
       timeout: 5s
-      retries: 3
-
-  # Private aviation data service; only the authenticated EFB routes call it.
-  weather-service:
-    build:
-      context: ./backend
-      target: weather-service
-    image: "ijv-efb-weather:${EFB_IMAGE_TAG:-latest}"
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-T", "2", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
-      interval: 15s
-      timeout: 3s
       retries: 3
 
   # Single IJVOPS poller: answers WX, logs flight progress, and stores staff telex

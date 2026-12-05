@@ -54,9 +54,13 @@ export async function importDispatch(username, signal) {
 }
 
 // SimBrief v2 can return ISO timestamps and HH:MM:SS durations. The EFB uses seconds for both.
+function durationSeconds(value) {
+  const match = typeof value === "string" && /^(\d+):([0-5]\d):([0-5]\d)$/.exec(value)
+  return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : value
+}
+
 function normalizeDispatchTimes(flight) {
   const timestamp = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/
-  const duration = /^(\d+):([0-5]\d):([0-5]\d)$/
   const generated = field(flight.params, "time_generated")
   if (timestamp.test(generated)) {
     const parsed = Date.parse(generated)
@@ -69,8 +73,7 @@ function normalizeDispatchTimes(flight) {
       const parsed = Date.parse(value)
       if (Number.isFinite(parsed)) flight.times[key] = parsed / 1000
     } else {
-      const match = duration.exec(value)
-      if (match) flight.times[key] = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3])
+      flight.times[key] = durationSeconds(value)
     }
   }
   return flight
@@ -121,6 +124,38 @@ export function flightNotams(flight) {
     ...[flight.alternate ?? []].flat().map(airport => ({ airport, role: "Alternate" })),
   ].filter(({ airport }) => field(airport, "icao_code"))
     .map(({ airport, role }) => ({ code: field(airport, "icao_code"), role, notams: rankNotams(airport.notam) }))
+}
+
+// NOTAM counts for the dashboard phases, matching the NOTAMs page groups; null when the phase has no airport
+export function phaseNotamCounts(flight) {
+  const groups = flightNotams(flight)
+  const count = role => {
+    const matches = groups.filter(group => group.role === role)
+    return matches.length ? matches.reduce((sum, group) => sum + group.notams.length, 0) : null
+  }
+  return { departure: count("Departure"), alternates: count("Alternate"), arrival: count("Destination") }
+}
+
+// Briefing dashboard fields; null where the dispatch has no value
+export function briefingSummary(flight) {
+  const text = (record, key) => field(record, key) || null
+  const airport = record => ({ icao: text(record, "icao_code"), iata: text(record, "iata_code"), name: text(record, "name") })
+  const alternates = [flight?.alternate ?? []].flat().filter(record => field(record, "icao_code"))
+    .map(record => ({ ...airport(record), ete: plannedTime({ ete: durationSeconds(field(record, "ete")) }, "ete") }))
+  return {
+    origin: airport(flight?.origin),
+    destination: airport(flight?.destination),
+    alternates,
+    blockTime: plannedTime(flight?.times, "est_block"),
+    flightTime: plannedTime(flight?.times, "est_time_enroute"),
+    alternateTime: alternates[0]?.ete ?? null,
+    // Same plan number the OFP prints as REF PLAN
+    plan: String(field(flight?.params, "request_id") ?? "").slice(-5) || null,
+    computed: plannedTime(flight?.params, "time_generated"),
+    dispatcher: text(flight?.crew, "dx"),
+    crew: [["cpt", "Captain"], ["fo", "First officer"]].map(([key, role]) => ({ role, name: text(flight?.crew, key) })),
+    aircraft: { reg: text(flight?.aircraft, "reg"), type: flightAircraft(flight) || null, name: text(flight?.aircraft, "name"), engines: text(flight?.aircraft, "engines") },
+  }
 }
 
 function navlogNumber(fix, key) {

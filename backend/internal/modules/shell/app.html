@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#eef0f4">
+    <title>IJV Electronic Flight Bag</title>
+    <script>
+        (() => {
+            let preference = 'system';
+            try {
+                const stored = localStorage.getItem('ijv-efb-appearance');
+                if (stored === 'light' || stored === 'dark') preference = stored;
+            } catch {}
+            const dark = preference === 'dark' ||
+                (preference === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+            document.documentElement.dataset.appearance = preference;
+            document.documentElement.classList.toggle('dark', dark);
+            document.querySelector('meta[name="theme-color"]').content = dark ? '#111824' : '#eef0f4';
+        })();
+    </script>
+    {{- range .Entry.CSS}}
+        <link rel="stylesheet" href="/ops/ui/{{.}}">
+    {{- end}}
+    <script type="module" src="/ops/ui/{{.Entry.File}}"></script>
+</head>
+<body>
+    <div id="root"></div>
+    <noscript>Enable JavaScript to use the EFB.</noscript>
+    <script id="efb-config" type="application/json">{{.Config}}</script>
+</body>
+</html>

@@ -58,8 +58,8 @@ func TestReportEndpointsPreserveJSONAndRejectInvalidICAO(t *testing.T) {
 	handler := NewHandler(client)
 	checkGET(t, handler, "/metar?icao=wiii", http.StatusOK, metar)
 	checkGET(t, handler, "/taf?icao=WIII", http.StatusOK, "[]")
-	checkGET(t, handler, "/taf?icao=WSSS", http.StatusBadGateway, "[]")
-	checkGET(t, handler, "/metar?icao=WSSS", http.StatusBadGateway, "[]")
+	checkGET(t, handler, "/taf?icao=WSSS", http.StatusServiceUnavailable, "[]")
+	checkGET(t, handler, "/metar?icao=WSSS", http.StatusServiceUnavailable, "[]")
 	checkGET(t, handler, "/metar", http.StatusOK, "[]")
 	checkGET(t, handler, "/metar?icao=WIII,WSSS", http.StatusOK, "[]")
 	if calls != 4 {

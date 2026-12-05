@@ -74,6 +74,16 @@ func (client Client) redact(text string) string {
 	return strings.ReplaceAll(text, client.Logon, "[redacted]")
 }
 
+// RejectedError is Hoppie's own refusal, as opposed to a network or HTTP failure.
+type RejectedError struct {
+	Kind  string
+	Reply string // trimmed, redacted and capped at 200 bytes
+}
+
+func (err *RejectedError) Error() string {
+	return fmt.Sprintf("Hoppie rejected the %s request: %q", err.Kind, err.Reply)
+}
+
 func (client Client) Send(ctx context.Context, to, text string) error {
 	_, err := client.request(ctx, "telex", to, text)
 	return err
@@ -112,7 +122,7 @@ func (client Client) request(ctx context.Context, kind, to, packet string) (stri
 	reply := strings.TrimSpace(string(data))
 	if !strings.HasPrefix(strings.ToLower(reply), "ok") {
 		reply = client.redact(reply)
-		return "", fmt.Errorf("Hoppie rejected the %s request: %q", kind, reply[:min(len(reply), 200)])
+		return "", &RejectedError{Kind: kind, Reply: reply[:min(len(reply), 200)]}
 	}
 	return reply, nil
 }
