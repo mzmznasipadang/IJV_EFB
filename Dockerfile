@@ -17,7 +17,7 @@ RUN install -d -o www-data -g www-data -m 0700 /var/lib/php/sessions \
 
 COPY --link docker/efb.conf /etc/apache2/sites-available/000-default.conf
 COPY --link docker/efb.ini /usr/local/etc/php/conf.d/efb.ini
-COPY --link image_0.png image_1.png og-image.jpg /var/www/html/
+COPY --link image_0.png og-image.jpg /var/www/html/
 COPY --link login-bg/ /var/www/html/login-bg/
 COPY --link charts/ /var/www/html/charts/
 COPY --link checklists/ /var/www/html/checklists/
