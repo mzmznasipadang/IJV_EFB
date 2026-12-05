@@ -27,6 +27,8 @@ test("formatters follow the PDF template helpers", () => {
   assert.equal(phpDate("H:i", 5400), "01:30")
   assert.equal(phpDate("Hi", ""), "")
   assert.equal(latLon(-6.1256, 106.6559), "S0607.5 E10639.4")
+  assert.equal(latLon(6.99999, 106.99999), "N0700.0 E10700.0")
+  assert.equal(latLon(-0.99999, -0.99999), "S0100.0 W00100.0")
   assert.equal(isa({ oat_isa_dev: "5" }), "ISA+05")
   assert.equal(isa({ oat_isa_dev: "-3" }), "ISA-03")
   assert.equal(isa({}), "ISA")

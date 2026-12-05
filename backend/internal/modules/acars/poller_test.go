@@ -226,3 +226,72 @@ func TestPollOnceIgnoresOwnStation(t *testing.T) {
 		t.Fatalf("log dir = %v, %v; want empty", files, err)
 	}
 }
+
+// pollWeatherTelex runs one poll for a single IJV123 telex against fixed raw weather bodies keyed by request URI.
+func pollWeatherTelex(t *testing.T, text string, weatherBodies map[string]string) []string {
+	t.Helper()
+	var sent []string
+	client := &http.Client{Transport: fixtureTransport(func(request *http.Request) (*http.Response, error) {
+		body := "ok"
+		if request.URL.Host == "weather.test" {
+			var ok bool
+			if body, ok = weatherBodies[request.URL.RequestURI()]; !ok {
+				t.Fatalf("unexpected weather request %s", request.URL)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}
+		defer request.Body.Close()
+		if err := request.ParseForm(); err != nil {
+			return nil, err
+		}
+		switch request.PostForm.Get("type") {
+		case "poll":
+			body = "ok {IJV123 telex {" + text + "}}"
+		case "telex":
+			sent = append(sent, request.PostForm.Get("packet"))
+		default:
+			t.Fatalf("unexpected request: %v", request.PostForm)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	poller := Poller{
+		Hoppie:  hoppie.Client{HTTP: client, URL: "https://hoppie.test", Station: "IJVOPS", Logon: "fixture"},
+		Weather: weather.Client{HTTP: client, BaseURL: "https://weather.test/api/data"},
+		Log:     acarslog.JSONLog{Dir: t.TempDir()},
+	}
+	if err := poller.PollOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return sent
+}
+
+func TestPollOnceMetarKeywordOmitsTAF(t *testing.T) {
+	sent := pollWeatherTelex(t, "METAR WIII", map[string]string{
+		"/api/data/metar?format=raw&ids=WIII": "METAR WIII 051200Z\n",
+		"/api/data/taf?format=raw&ids=WIII":   "TAF WIII 051100Z\n",
+	})
+	if want := []string{"METAR WIII 051200Z"}; !slices.Equal(sent, want) {
+		t.Fatalf("telexes = %q, want %q", sent, want)
+	}
+}
+
+func TestPollOnceDropsWholeReportsPastTelexLimit(t *testing.T) {
+	reports := map[string]string{}
+	var want []string
+	for _, airport := range []string{"KJFK", "KLGA", "KEWR"} {
+		report := "METAR " + airport + strings.Repeat(" RMK", 150)
+		reports["/api/data/metar?format=raw&ids="+airport] = report
+		want = append(want, report)
+	}
+	sent := pollWeatherTelex(t, "METAR KJFK KLGA KEWR", reports)
+	if len(sent) != 1 {
+		t.Fatalf("telexes = %q, want one", sent)
+	}
+	reply := sent[0]
+	if len(reply) > 1500 {
+		t.Fatalf("reply length = %d, want <= 1500", len(reply))
+	}
+	if wantReply := want[0] + " " + want[1] + " TRUNC"; reply != wantReply {
+		t.Fatalf("reply = %q, want the first two whole reports and TRUNC", reply)
+	}
+}

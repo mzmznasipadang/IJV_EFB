@@ -10,6 +10,7 @@ import {
   navlogMapRoutes, parseFuel, revisedEtos, takeoffTime, validUtcTime,
 } from "./dispatch"
 import { NavlogMap } from "./navlog-map"
+import { latLon } from "./ofp-text.js"
 import { PageBanner } from "./page-banner"
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
@@ -25,12 +26,7 @@ const num = (fix, key) => { const value = Number(field(fix, key)); return field(
 const pad = (value, width) => value == null ? "—" : String(Math.round(value)).padStart(width, "0")
 const clock = epoch => epoch == null ? "" : new Date(epoch * 1000).toISOString().slice(11, 16).replace(":", "")
 const duration = seconds => seconds == null ? "—" : `${pad(Math.floor(seconds / 3600), 2)}${pad(Math.floor(seconds / 60) % 60, 2)}`
-function coordinate(value, isLat) {
-  if (value == null) return ""
-  const degrees = Math.floor(Math.abs(value))
-  return `${isLat ? (value >= 0 ? "N" : "S") : (value >= 0 ? "E" : "W")}${String(degrees).padStart(isLat ? 2 : 3, "0")}${((Math.abs(value) - degrees) * 60).toFixed(1).padStart(4, "0")}`
-}
-const position = fix => num(fix, "pos_lat") == null || num(fix, "pos_long") == null ? "—" : `${coordinate(num(fix, "pos_lat"), true)}${coordinate(num(fix, "pos_long"), false)}`
+const position = fix => num(fix, "pos_lat") == null || num(fix, "pos_long") == null ? "—" : latLon(num(fix, "pos_lat"), num(fix, "pos_long")).replace(" ", "")
 const isa = fix => num(fix, "oat_isa_dev") == null ? "ISA" : `ISA${num(fix, "oat_isa_dev") >= 0 ? "+" : "-"}${pad(Math.abs(num(fix, "oat_isa_dev")), 2)}`
 const flightLevel = fix => field(fix, "stage") === "CLB" ? "CLB" : pad(num(fix, "altitude_feet") == null ? null : num(fix, "altitude_feet") / 100, 3)
 const wind = fix => num(fix, "wind_dir") == null ? "—" : `${pad(num(fix, "wind_dir"), 3)}${pad(num(fix, "wind_spd"), 3)}`

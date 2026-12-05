@@ -21,8 +21,10 @@ export function phpDate(format, timestamp) {
 function coordinate(value, isLat) {
   const number = Number(value)
   if (value == null || value === "" || !Number.isFinite(number)) return ""
-  const degrees = Math.trunc(Math.abs(number))
-  const minutes = ((Math.abs(number) - degrees) * 60).toFixed(1).padStart(4, "0")
+  // round total minutes first so 6.99999 carries to 07 00.0, not 06 60.0
+  const total = Math.round(Math.abs(number) * 600) / 10
+  const degrees = Math.floor(total / 60)
+  const minutes = (total - degrees * 60).toFixed(1).padStart(4, "0")
   return (isLat ? (number >= 0 ? "N" : "S") : (number >= 0 ? "E" : "W")) + padL(degrees, isLat ? 2 : 3) + minutes
 }
 export const latLon = (lat, lon) => `${coordinate(lat, true)} ${coordinate(lon, false)}`

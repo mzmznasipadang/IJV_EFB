@@ -43,7 +43,7 @@ SSH entry point is `ssh root@naspad-server`. Tailscale may require an identity c
 - **Not committed:** the dispatch changes are not committed to `Murazan/ijv-efb-dispatch`. A `git pull` there will conflict with `IJV.py`.
 - **Sign-in bypass closed (16 Nov):** `?username=` now only prefills the SimBrief field after login. The only gate left is the portal password, now read from the `IJV_PORTAL_PASSWORD` env var (unset or empty = login disabled). The old shared password is in git history, so choose a new value. **Still open:** The EFB error fallback link still points to `createijvefb.streamlit.app`.
 - **Ops note:** the renderer holds a connection to the `ijv-efb_default` network, so `docker compose down` in `/opt/ijv-efb` fails with "active endpoints". Stop the renderer first. If that network is ever recreated, run `docker compose up -d` in `/opt/ijv-efb-dispatch` so the renderer reconnects.
-- **Local copy:** `ops/ijv-efb-dispatch/` holds the deployed files on top of an old clone's `.git`. Don't commit or push from that folder. The old CLI script is now `Backup/IJV.cli-old.py`.
+- **Local copy:** `ops/ijv-efb-dispatch/` holds the deployed files on top of an old clone's `.git`. Don't commit or push from that folder. The old CLI script was removed (see git history).
 - **Live check:** after a real "Download OFP PDF" click, `docker logs ijv-efb-dispatch-renderer-1 --since 10m | grep 'POST /render'` should show a 200.
 
 ## Hoppie ACARS — 16 November 2026

@@ -1,8 +1,6 @@
 """OFP renderer: SimBrief dispatch JSON -> WeasyPrint PDF bytes. No Streamlit dependency."""
-import json
 import math
 import re
-import io
 import os
 import base64
 from datetime import datetime, timedelta, timezone
@@ -116,16 +114,12 @@ class PythonHelper:
     def _format_coord(self, val, is_lat):
         try:
             val = float(val)
-            if is_lat:
-                direction = 'N' if val >= 0 else 'S'
-                deg = int(abs(val))
-                minutes = (abs(val) - deg) * 60
-                return f"{direction}{deg:02d}{minutes:04.1f}"
-            else:
-                direction = 'E' if val >= 0 else 'W'
-                deg = int(abs(val))
-                minutes = (abs(val) - deg) * 60
-                return f"{direction}{deg:03d}{minutes:04.1f}"
+            direction = ('N' if val >= 0 else 'S') if is_lat else ('E' if val >= 0 else 'W')
+            # round total minutes first so 6.99999 carries to 07 00.0, not 06 60.0
+            total = round(abs(val) * 600) / 10
+            deg = int(total // 60)
+            minutes = total - deg * 60
+            return f"{direction}{deg:0{2 if is_lat else 3}d}{minutes:04.1f}"
         except: return ""
 
     def reformatCoordinate(self, coordinate): return str(coordinate)

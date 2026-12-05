@@ -362,8 +362,6 @@ export function takeoffTime(flight) {
   return out > 0 ? out + (Number(field(flight?.times, "taxi_out")) || 0) : null
 }
 
-export const plannedEto = (takeoff, elapsed) => takeoff != null && elapsed != null ? hhmm(takeoff + elapsed) : ""
-
 // Actual takeoff fuel: crew-entered ramp fuel on the release minus planned taxi fuel
 export function actualTakeoffFuel(flight, entries) {
   const ramp = entries?.release?.ramp

@@ -14,6 +14,11 @@ import (
 
 var weatherRequest = regexp.MustCompile(`^(WX|METAR|TAF)\s+([A-Z0-9]{4}(\s+[A-Z0-9]{4}){0,2})$`)
 
+const (
+	maxReply    = 1500
+	truncMarker = " TRUNC"
+)
+
 type Poller struct {
 	Hoppie       hoppie.Client
 	Weather      weather.Client
@@ -45,9 +50,8 @@ func (poller Poller) PollOnce(ctx context.Context) error {
 		poller.record(message.From, "down", message.Type, message.Text)
 		reply := `IJV OPS: MSG RCVD. SEND "WX WIII" FOR METAR/TAF (UP TO 3 STATIONS).`
 		if match != nil {
-			reply = poller.weatherReply(ctx, strings.Fields(match[2]))
+			reply = poller.weatherReply(ctx, match[1], strings.Fields(match[2]))
 		}
-		reply = reply[:min(len(reply), 1500)]
 		if err := poller.Hoppie.Send(ctx, message.From, reply); err != nil {
 			log.Printf("reply to %q failed: %v", message.From, err)
 			continue
@@ -57,16 +61,34 @@ func (poller Poller) PollOnce(ctx context.Context) error {
 	return nil
 }
 
-func (poller Poller) weatherReply(ctx context.Context, airports []string) string {
+func (poller Poller) weatherReply(ctx context.Context, kind string, airports []string) string {
 	reports := make([]string, 0, len(airports))
 	for _, airport := range airports {
-		report := poller.Weather.Briefing(ctx, airport)
+		report := poller.Weather.Briefing(ctx, kind, airport)
 		if report == "" {
 			report = "NO WX AVBL FOR " + airport
 		}
 		reports = append(reports, report)
 	}
-	return strings.Join(reports, " ")
+	if reply := strings.Join(reports, " "); len(reply) <= maxReply {
+		return reply
+	}
+	reply := ""
+	for _, report := range reports {
+		next := report
+		if reply != "" {
+			next = reply + " " + report
+		}
+		if len(next)+len(truncMarker) > maxReply {
+			break
+		}
+		reply = next
+	}
+	if reply == "" {
+		// the first report alone is too long for one telex, so it can only be hard-cut
+		reply = reports[0][:maxReply-len(truncMarker)]
+	}
+	return reply + truncMarker
 }
 
 func (poller Poller) record(callsign, direction, kind, text string) {

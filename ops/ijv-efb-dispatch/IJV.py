@@ -1,15 +1,8 @@
 import streamlit as st
-import json
 import requests
-import math
-import re
 import io
 import os
 import hmac
-import base64
-from datetime import datetime, timedelta, timezone
-from jinja2 import Environment, BaseLoader
-from weasyprint import HTML
 
 # ---------------------------------------------------------
 # KONFIGURASI HALAMAN (Harus dipanggil paling awal)
@@ -169,10 +162,6 @@ def dashboard():
 
     st.title("OFP & Briefing Package Generator")
     
-    # Membaca Logo untuk Template PDF (FDCGA.png)
-    logo_path = "IJV.png"
-    logo_base64 = get_image_base64(logo_path)
-
     # 1. Grab parameter from URL
     url_username = st.query_params.get("username", "")
     

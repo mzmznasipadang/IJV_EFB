@@ -18,9 +18,15 @@ type Client struct {
 	BaseURL string
 }
 
-func (client Client) Briefing(ctx context.Context, airport string) string {
-	metar := client.report(ctx, "metar", airport)
-	taf := client.report(ctx, "taf", airport)
+// Briefing returns the raw METAR and/or TAF for airport; kind is the telex keyword WX, METAR or TAF.
+func (client Client) Briefing(ctx context.Context, kind, airport string) string {
+	var metar, taf string
+	if kind != "TAF" {
+		metar = client.report(ctx, "metar", airport)
+	}
+	if kind != "METAR" {
+		taf = client.report(ctx, "taf", airport)
+	}
 	return strings.TrimSpace(metar + " " + taf)
 }
 

@@ -59,4 +59,18 @@ fi
 
 ln -sfn "$release" "$app/current.next"
 mv -Tf "$app/current.next" "$app/current"
+
+# Keep only the new release and the rollback target; pruning must never fail a good deploy.
+prune_releases() {
+  local dir sha failed=0
+  for dir in "$app"/releases/*; do
+    [[ -d $dir ]] || continue
+    sha=${dir##*/}
+    [[ $sha =~ ^[0-9a-f]{40}$ && $sha != "$revision" && $sha != "${previous##*/}" ]] || continue
+    docker image rm "ijv-efb-web:$sha" "ijv-efb-weather:$sha" "ijv-efb-hoppie-poller:$sha" >/dev/null 2>&1 || true
+    rm -rf -- "$dir" || failed=1
+  done
+  return "$failed"
+}
+prune_releases || echo "Warning: failed to prune some old releases in $app/releases." >&2
 echo "Deployed $revision to ijv-efb."

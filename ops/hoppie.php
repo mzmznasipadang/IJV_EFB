@@ -51,12 +51,23 @@ function acars_log(string $callsign, string $dir, string $type, string $text): v
     if (!$file || !is_dir(ACARS_LOG_DIR)) return;
     $handle = fopen($file, 'c+');
     if (!$handle) return;
-    flock($handle, LOCK_EX);
-    $entries = json_decode(stream_get_contents($handle) ?: '[]', true) ?: [];
+    if (!flock($handle, LOCK_EX)) {
+        fclose($handle);
+        return;
+    }
+    $old = stream_get_contents($handle) ?: '';
+    $entries = json_decode($old ?: '[]', true) ?: [];
     $entries[] = ['time' => time(), 'dir' => $dir, 'type' => $type, 'text' => $text];
-    ftruncate($handle, 0);
+    $json = json_encode(array_slice($entries, -50));
     rewind($handle);
-    fwrite($handle, json_encode(array_slice($entries, -50)));
+    // Overwrite, then cut the tail; a failed write puts the old log back instead of leaving it empty.
+    if (fwrite($handle, $json) === strlen($json)) {
+        ftruncate($handle, strlen($json));
+    } else {
+        rewind($handle);
+        fwrite($handle, $old);
+        ftruncate($handle, strlen($old));
+    }
     flock($handle, LOCK_UN);
     fclose($handle);
 }

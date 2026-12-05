@@ -178,7 +178,7 @@ test("navlog entry validation", async () => {
 })
 
 test("fuel status, destination estimate and fuel-check reminder", async () => {
-  const { fuelStatus, fuelCheckDue, plannedEto, takeoffTime, actualTakeoffFuel } = await import("./dispatch.js")
+  const { fuelStatus, fuelCheckDue, takeoffTime, actualTakeoffFuel } = await import("./dispatch.js")
   const legs = [{ fuel: 9000, elapsed: 0 }, { fuel: 8000, elapsed: 600 }, { fuel: 6000, elapsed: 1800 }, { fuel: 3000, elapsed: 3600 }]
   assert.equal(fuelStatus(legs, {}).destinationEstimate, null)
   const status = fuelStatus(legs, { "p:1": { fuel: 7900 }, "p:2": { fuel: 5800 }, "a0:2": { fuel: 1 } })
@@ -198,8 +198,6 @@ test("fuel status, destination estimate and fuel-check reminder", async () => {
   assert.equal(fuelCheckDue(legs, {}, legs.map(() => null), 99999), -1)
   assert.equal(takeoffTime({ times: { est_out: "3600", taxi_out: "600" } }), 4200)
   assert.equal(takeoffTime({ times: { est_off: "4000", est_out: "3600" } }), 4000)
-  assert.equal(plannedEto(4200, 600), "0120")
-  assert.equal(plannedEto(null, 600), "")
 })
 
 test("revised ETOs follow airborne time and the latest ATO, across midnight", async () => {
