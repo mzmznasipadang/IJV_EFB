@@ -36,6 +36,7 @@ type Module struct {
 	Ops             []Route // first match wins; no match renders the app page
 	Hoppie          bool    // a Hoppie logon is configured
 	InboxConfigured bool
+	LiveProgress    bool
 	OpenAIP         bool
 }
 
@@ -90,6 +91,7 @@ type config struct {
 	FreshLogin           bool     `json:"freshLogin"`
 	Acars                bool     `json:"acars"`
 	AcarsInboxConfigured bool     `json:"acarsInboxConfigured"`
+	LiveProgress         bool     `json:"liveProgress"`
 	OpenAIPAvailable     bool     `json:"openAipAvailable"`
 	Charts               []folder `json:"charts"`
 	Checklists           []folder `json:"checklists"`
@@ -119,6 +121,7 @@ func (module *Module) page(w http.ResponseWriter, r *http.Request) {
 		FreshLogin:           pilot.FreshLogin,
 		Acars:                pilot.AcarsPref == "hoppie" && module.Hoppie,
 		AcarsInboxConfigured: module.InboxConfigured,
+		LiveProgress:         module.LiveProgress,
 		OpenAIPAvailable:     module.OpenAIP,
 		Charts:               scan(module.Root, "charts"),
 		Checklists:           scan(module.Root, "checklists"),

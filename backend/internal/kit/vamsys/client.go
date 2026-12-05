@@ -76,12 +76,7 @@ func (client Client) token(ctx context.Context, form url.Values) (string, error)
 }
 
 func (client Client) data(ctx context.Context, token, path string) (map[string]json.RawMessage, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, client.BaseURL+path, nil)
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	reply, err := client.do(request)
+	reply, err := client.get(ctx, token, path)
 	if err != nil {
 		return nil, err
 	}
@@ -90,6 +85,15 @@ func (client Client) data(ctx context.Context, token, path string) (map[string]j
 		return nil, ErrRejected
 	}
 	return data, nil
+}
+
+func (client Client) get(ctx context.Context, token, path string) (map[string]json.RawMessage, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, client.BaseURL+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	return client.do(request)
 }
 
 func (client Client) do(request *http.Request) (map[string]json.RawMessage, error) {

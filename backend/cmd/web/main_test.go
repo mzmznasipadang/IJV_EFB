@@ -54,7 +54,7 @@ func request(handler http.Handler, method, target string, cookie *http.Cookie, b
 
 func TestRoutesRequireSession(t *testing.T) {
 	handler, _ := newApp(t)
-	for _, target := range []string{"/ops/index.php", "/ops/index.php?sigmets=1", "/ops/", "/acars/"} {
+	for _, target := range []string{"/ops/index.php", "/ops/index.php?sigmets=1", "/ops/index.php?flight_progress=IJV404", "/ops/", "/acars/"} {
 		if w := request(handler, http.MethodGet, target, nil, ""); w.Code != http.StatusFound || w.Header().Get("Location") != "/index.php" {
 			t.Errorf("%s = %d %q, want 302 to /index.php", target, w.Code, w.Header().Get("Location"))
 		}
@@ -90,6 +90,9 @@ func TestHealthcheckAndCrossSitePost(t *testing.T) {
 
 func TestOpsQueryKeys(t *testing.T) {
 	handler, cookie := newApp(t)
+	if w := request(handler, http.MethodGet, "/ops/index.php?flight_progress=IJV404&number=404&from=WIII&to=WADD", cookie, ""); w.Code != http.StatusNoContent {
+		t.Fatalf("flight progress without Operations credentials = %d %q", w.Code, w.Body)
+	}
 	// Invalid input is answered in-process without an upstream call.
 	if w := request(handler, http.MethodGet, "/ops/index.php?proxy_weather=1&type=taf&icao=W!", cookie, ""); w.Code != http.StatusOK || w.Body.String() != "[]" {
 		t.Fatalf("proxy_weather = %d %q", w.Code, w.Body)

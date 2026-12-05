@@ -23,7 +23,7 @@ function LauncherGroup({ title, items }) {
   </section>
 }
 
-export function Home({ flight, entries = {}, acars, navigate, openFlightView, openWeather, openProfile }) {
+export function Home({ flight, entries = {}, acars, liveProgress, navigate, openFlightView, openWeather, openProfile }) {
   const aircraft = flightAircraft(flight)
   const isAirbus = /^A[23][0-9]|^BCS[13]/i.test(aircraft || "")
   const isBoeing = /^B[0-9]/i.test(aircraft || "") && !isAirbus
@@ -35,7 +35,7 @@ export function Home({ flight, entries = {}, acars, navigate, openFlightView, op
       <span className="sr-only">IJV EFB</span>
       <span aria-hidden="true" className="home-logo" style={{ "--wordmark-image": "url('/image_0.png')" }} />
     </h1>
-    {flight ? <BriefingDashboard flight={flight} entries={entries} navigate={navigate} openFlightView={openFlightView} openWeather={openWeather} /> :
+    {flight ? <BriefingDashboard flight={flight} entries={entries} liveProgress={liveProgress} navigate={navigate} openFlightView={openFlightView} openWeather={openWeather} /> :
       <section className="flight-status panel" aria-label="Current flight status">
         <div className="flex min-w-0 items-center gap-4">
           <div className="status-icon"><Plane aria-hidden="true" /></div>

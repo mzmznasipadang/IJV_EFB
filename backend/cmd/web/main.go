@@ -26,6 +26,7 @@ import (
 	"ijvefb/internal/modules/airports"
 	"ijvefb/internal/modules/auth"
 	"ijvefb/internal/modules/aviationweather"
+	"ijvefb/internal/modules/flightprogress"
 	"ijvefb/internal/modules/ofp"
 	"ijvefb/internal/modules/openaip"
 	"ijvefb/internal/modules/shell"
@@ -90,10 +91,11 @@ func app(getenv func(string) string) (http.Handler, *auth.Store, error) {
 	vamsysClient := vamsys.Client{HTTP: client(5*time.Second, 15*time.Second), BaseURL: vamsys.BaseURL}
 	hoppieClient := hoppie.Client{HTTP: upstream, URL: hoppie.Endpoint, Station: env("HOPPIE_STATION", "IJVOPS"), Logon: getenv("HOPPIE_LOGON")}
 	vatsimClient := hoppie.Client{HTTP: upstream, URL: hoppie.Endpoint, Station: env("HOPPIE_STATION", "IJVOPS"), Logon: getenv("HOPPIE_LOGON_VATSIM")}
+	progress := flightprogress.Web{Vamsys: vamsysClient, ClientID: getenv("VAMSYS_OPS_CLIENT_ID"), Secret: getenv("VAMSYS_OPS_CLIENT_SECRET")}
 	var staff acars.Staff
 	if getenv("ACARS_STAFF_INBOX_ENABLED") == "1" {
 		rankID, _ := strconv.ParseInt(strings.TrimSpace(getenv("VAMSYS_ACARS_STAFF_RANK_ID")), 10, 64)
-		staff = acars.Staff{Vamsys: vamsysClient, ClientID: getenv("VAMSYS_OPS_CLIENT_ID"), Secret: getenv("VAMSYS_OPS_CLIENT_SECRET"), RankID: rankID}
+		staff = acars.Staff{Vamsys: vamsysClient, ClientID: progress.ClientID, Secret: progress.Secret, RankID: rankID}
 	}
 	acarsWeb := acars.Web{Hoppie: hoppieClient, Vatsim: vatsimClient, Log: acarslog.JSONLog{Dir: acarslog.DefaultDir}, Staff: staff}
 	tiles := openaip.Handler{Client: openaipkit.Client{
@@ -131,12 +133,14 @@ func app(getenv func(string) string) (http.Handler, *auth.Store, error) {
 		Root:            root,
 		Hoppie:          hoppieClient.Logon != "" || vatsimClient.Logon != "",
 		InboxConfigured: staff.Configured(),
+		LiveProgress:    progress.Configured(),
 		OpenAIP:         tiles.Client.Key != "",
 		// The order the PHP endpoint checked its query keys in.
 		Ops: []shell.Route{
 			{Keys: []string{"logout"}, Method: http.MethodPost, Handler: auth.Logout},
 			{Keys: []string{"openaip_tile"}, Handler: tiles.Tile},
 			{Keys: []string{"sigmets"}, Handler: internal(aviation, func(url.Values) *url.URL { return &url.URL{Path: "/sigmets"} })},
+			{Keys: []string{"flight_progress"}, Method: http.MethodGet, Handler: progress.Get},
 			{Keys: []string{"acars_inbox"}, Handler: acarsWeb.Inbox},
 			{Keys: []string{"hoppie"}, Handler: acarsWeb.Telex},
 			{Keys: []string{"diversion_airports"}, Handler: internal(aviation, diversionURL)},

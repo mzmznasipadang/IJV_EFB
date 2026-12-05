@@ -289,10 +289,26 @@ body:has(.home-workspace) { background: var(--home-background); }
 .weather-metric dd { @apply break-words text-sm leading-snug font-semibold sm:text-base; }
 /* Briefing dashboard. Layered so the METAR category utility colours win over the tile surface. */
 @layer components {
-  .briefing { @apply grid gap-3; }
+  .briefing {
+    @apply grid gap-3;
+    --briefing-surface: #f2f5fc;
+    --briefing-hover: #e4ebfb;
+    --briefing-outline: #cbd6ee;
+    --briefing-ink: #27386b;
+  }
+  :root.dark .briefing {
+    --briefing-surface: #29364e;
+    --briefing-hover: #354565;
+    --briefing-outline: #4a5b7c;
+    --briefing-ink: #e6edff;
+  }
   .briefing-main, .briefing-side { @apply grid min-w-0 content-start gap-3; }
   .route-banner {
-    @apply overflow-hidden rounded-[4px] border border-[#5475b1] bg-route text-route-foreground;
+    @apply overflow-hidden rounded-[4px] border text-route-foreground;
+    --route-muted: #e4eaff;
+    --briefing-route-rule: #899ae0;
+    background: #4155a6;
+    border-color: var(--briefing-route-rule);
     box-shadow: var(--home-shadow);
   }
   .route-header { @apply flex items-center justify-between gap-2 py-1 pr-2 pl-4 sm:pl-5; }
@@ -303,13 +319,20 @@ body:has(.home-workspace) { background: var(--home-background); }
   .route-action:focus-visible { outline: 2px solid var(--route-foreground); outline-offset: -2px; }
   .route-body { @apply flex flex-col gap-3 px-4 pb-3 sm:px-5; }
   .route-code { @apply font-mono text-xl leading-tight font-semibold tracking-tight sm:text-2xl lg:text-3xl; }
-  .route-alternate { @apply flex min-w-0 items-baseline justify-between gap-3 border-t border-[#5475b1] pt-3; }
+  .route-alternate {
+    @apply flex min-w-0 items-baseline justify-between gap-3 border-t pt-3;
+    border-color: var(--briefing-route-rule);
+  }
   .route-alternate .route-code { @apply text-xl; }
   .route-progress { @apply mt-3 grid gap-2; }
   .route-track { @apply relative my-1.5 h-1 rounded-full bg-route-muted/30; }
   .route-fill { @apply h-full rounded-full bg-route-foreground; }
   .route-plane { @apply absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rotate-45 fill-route-foreground text-route-foreground; }
-  .route-footer { @apply flex flex-wrap items-center justify-between gap-x-4 border-t border-[#5475b1] bg-black/10 py-1 pr-2 pl-4 sm:pl-5; }
+  .route-footer {
+    @apply flex flex-wrap items-center justify-between gap-x-4 border-t py-1 pr-2 pl-4 sm:pl-5;
+    background: #33458f;
+    border-color: var(--briefing-route-rule);
+  }
   .route-footer dl { @apply flex flex-wrap gap-x-5 gap-y-1 py-2; }
   .route-footer dl > div { @apply flex items-baseline gap-1.5; }
   .route-footer dt { @apply text-xs text-route-muted; }
@@ -317,16 +340,16 @@ body:has(.home-workspace) { background: var(--home-background); }
   .briefing-tiles { @apply grid gap-3; }
   .briefing-tile {
     @apply flex min-h-28 w-full min-w-0 flex-col items-start gap-1 rounded-[4px] border p-3 text-left break-words;
-    background: var(--home-tile);
-    color: var(--home-tile-ink);
-    border-color: var(--home-outline);
+    background: var(--briefing-surface);
+    color: var(--briefing-ink);
+    border-color: var(--briefing-outline);
   }
-  .briefing-tile:not(:disabled):hover, .briefing-card-action:hover { background: var(--home-tile-hover); }
+  .briefing-tile:not(:disabled):hover, .briefing-card-action:hover { background: var(--briefing-hover); }
   .briefing-tile:disabled { background: var(--home-tile-disabled); color: var(--home-tile-disabled-ink); border-color: transparent; }
   .briefing-tile:focus-visible, .briefing-card-action:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-  .briefing-tile-head, .briefing-card-title { @apply flex w-full items-center gap-1.5 text-sm font-semibold; color: var(--home-ink); }
+  .briefing-tile-head, .briefing-card-title { @apply flex w-full items-center gap-1.5 text-sm font-semibold; color: var(--briefing-ink); }
   .briefing-tile-head svg, .briefing-card-title svg { @apply size-4 shrink-0; }
-  .briefing-count { @apply mt-auto flex items-baseline gap-1.5 font-mono text-2xl font-semibold tabular-nums; color: var(--home-ink); }
+  .briefing-count { @apply mt-auto flex items-baseline gap-1.5 font-mono text-2xl font-semibold tabular-nums; color: var(--briefing-ink); }
   .briefing-count small { @apply font-sans text-xs text-muted-foreground; }
   .briefing-tile:disabled :is(.briefing-tile-head, .briefing-count, small) { color: inherit; }
   .weather-tile-status { @apply mt-auto text-lg leading-tight font-semibold; }
@@ -334,12 +357,13 @@ body:has(.home-workspace) { background: var(--home-background); }
   .weather-tile[data-category] .briefing-tile-head { color: inherit; }
   .weather-tile[data-category]:hover { filter: brightness(1.1); }
   .briefing-card {
-    @apply grid w-full gap-1 rounded-[4px] border bg-card p-3 text-left;
-    border-color: var(--home-outline);
+    @apply grid w-full gap-1 rounded-[4px] border p-3 text-left;
+    background: var(--briefing-surface);
+    border-color: var(--briefing-outline);
     box-shadow: var(--home-shadow);
   }
   .briefing-card-title { @apply mb-1; }
-  .briefing-value { @apply font-mono text-lg font-semibold break-words; color: var(--home-ink); }
+  .briefing-value { @apply font-mono text-lg font-semibold break-words; color: var(--briefing-ink); }
   .briefing-meta { @apply text-xs text-muted-foreground; }
   /* Phones (≤640px) keep one column */
   @media (min-width: 641px) {

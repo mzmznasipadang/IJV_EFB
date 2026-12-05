@@ -1,6 +1,6 @@
 import { ChevronRight, CloudSun, FileText, LifeBuoy, Plane, TriangleAlert, UserRound } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { briefingSummary, enrouteDuration, field, flightNumber, flightProgress, navlogLegs, phaseNotamCounts } from "./dispatch"
+import { briefingSummary, dispatchId, enrouteDuration, field, flightNumber, flightProgress, navlogLegs, phaseNotamCounts } from "./dispatch"
 import { categoryStyles, useWeatherReport } from "./weather"
 
 const clock = epoch => epoch ? `${new Date(epoch * 1000).toISOString().slice(11, 16).replace(":", "")}Z` : "—"
@@ -8,26 +8,59 @@ const dateTime = epoch => epoch ? `${new Date(epoch * 1000).toLocaleDateString("
 const phaseStyles = { Scheduled: "bg-muted text-muted-foreground", "Taxi out": "bg-accent text-accent-foreground", "En route": "bg-primary text-primary-foreground", Arrived: "bg-accent text-accent-foreground" }
 const codes = airport => [airport?.icao, airport?.iata].filter(Boolean).join("/") || "—"
 
-function FlightProgress({ flight, entries, now }) {
+function useLiveProgress(flight, enabled) {
+  const [live, setLive] = useState(null)
+  const flightCode = flightNumber(flight)
+  const number = field(flight.general, "flight_number")
+  const from = field(flight.origin, "icao_code")
+  const to = field(flight.destination, "icao_code")
+
+  useEffect(() => {
+    setLive(null)
+    if (!enabled || !number || !from || !to) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const query = new URLSearchParams({ flight_progress: flightCode, number, from, to })
+    async function refresh() {
+      if (document.hidden) return
+      let progress = null
+      try {
+        const response = await fetch(`/ops/index.php?${query}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]) })
+        if (response.status === 200 && response.headers.get("Content-Type")?.includes("application/json")) progress = await response.json()
+      } catch { /* use the Navlog estimate if vAMSYS is unavailable */ }
+      if (!signal.aborted) setLive(progress)
+    }
+    refresh()
+    const timer = setInterval(refresh, 60000)
+    return () => { controller.abort(); clearInterval(timer) }
+  }, [enabled, flightCode, number, from, to])
+
+  return enabled ? live : null
+}
+
+function FlightProgress({ flight, entries, now, liveProgress }) {
   const legs = useMemo(() => navlogLegs(flight.navlog, field(flight.origin, "icao_code")), [flight])
-  const progress = flightProgress(flight, legs, entries, now)
-  const percent = Math.round(progress.fraction * 100)
+  const live = useLiveProgress(flight, liveProgress)
+  const local = flightProgress(flight, legs, entries, now)
+  const phase = live ? live.phase || "Live flight" : local.phase
+  const percent = live?.percent ?? (live ? null : Math.round(local.fraction * 100))
   return <div className="route-progress">
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-      <span className={`rounded-sm px-2 py-0.5 font-semibold ${phaseStyles[progress.phase]}`}>{progress.phase}</span>
+      <span className={`rounded-sm px-2 py-0.5 font-semibold ${phaseStyles[phase] ?? phaseStyles["En route"]}`}>{phase}</span>
       <span className="font-mono text-route-muted">
-        {progress.totalNm != null && `${progress.flownNm} / ${Math.round(progress.totalNm)} NM · `}{percent}%
-        {progress.basis && <span className="font-sans"> · from {progress.basis}</span>}
+        {!live && local.totalNm != null && `${local.flownNm} / ${Math.round(local.totalNm)} NM · `}
+        {percent == null ? "Progress unavailable" : `${percent}%`}
+        {live ? <span className="font-sans"> · vAMSYS</span> : local.basis && <span className="font-sans"> · from {local.basis}</span>}
       </span>
     </div>
-    <div role="progressbar" aria-label={`Flight progress ${field(flight.origin, "icao_code")} to ${field(flight.destination, "icao_code")}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
-      aria-valuetext={`${progress.phase}, ${percent}%`} className="route-track">
+    {percent != null && <div role="progressbar" aria-label={`Flight progress ${field(flight.origin, "icao_code")} to ${field(flight.destination, "icao_code")}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
+      aria-valuetext={`${phase}, ${percent}%`} className="route-track">
       <div className="route-fill" style={{ width: `${percent}%` }} />
       <Plane aria-hidden="true" className="route-plane" style={{ left: `${percent}%` }} />
-    </div>
+    </div>}
     <dl className="flex justify-between gap-4 font-mono text-sm">
-      <div><dt className="sr-only">Departure</dt><dd><span className="font-sans text-xs text-route-muted">{entries.dep?.out ? "Off-block" : "ETD"} </span>{clock(progress.etd)}</dd></div>
-      <div className="text-right"><dt className="sr-only">Arrival</dt><dd><span className="font-sans text-xs text-route-muted">ETA </span>{clock(progress.eta)}</dd></div>
+      <div><dt className="sr-only">Departure</dt><dd><span className="font-sans text-xs text-route-muted">{entries.dep?.out ? "Off-block" : "ETD"} </span>{clock(local.etd)}</dd></div>
+      <div className="text-right"><dt className="sr-only">Arrival</dt><dd><span className="font-sans text-xs text-route-muted">ETA </span>{clock(live?.eta || local.eta)}</dd></div>
     </dl>
   </div>
 }
@@ -71,7 +104,7 @@ function WeatherTile({ phase, code, now, open }) {
   </button>
 }
 
-export function BriefingDashboard({ flight, entries, navigate, openFlightView, openWeather }) {
+export function BriefingDashboard({ flight, entries, navigate, openFlightView, openWeather, liveProgress }) {
   const [now, setNow] = useState(() => Date.now() / 1000)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now() / 1000), 60000)
@@ -96,7 +129,7 @@ export function BriefingDashboard({ flight, entries, navigate, openFlightView, o
               <RouteEnd airport={summary.origin} role="Departure" />
               <RouteEnd airport={summary.destination} role="Destination" className="text-right" />
             </div>
-            <FlightProgress flight={flight} entries={entries} now={now} />
+            <FlightProgress key={dispatchId(flight)} flight={flight} entries={entries} now={now} liveProgress={liveProgress} />
           </div>
           <div className="route-alternate">
             <RouteEnd airport={alternate} role="Alternate" />
