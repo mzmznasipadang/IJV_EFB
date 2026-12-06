@@ -48,11 +48,18 @@ const show = value => {
   if (typeof value === "object") return Object.entries(value).map(([k, v]) => `${k}: ${show(v)}`).join(", ")
   return typeof value === "number" ? String(Math.round(value * 100) / 100) : String(value)
 }
-const hhmm = minutes => {
-  if (typeof minutes !== "number" || !(minutes >= 0)) return show(minutes)
-  const total = Math.round(minutes)
+// vAMSYS sends flight time as { formatted: "444:41", seconds } and points as { regular, bonus, sum }; bare numbers are minutes / points.
+const hhmm = value => {
+  if (value && typeof value === "object") {
+    if (value.formatted) return value.formatted
+    value = Number.isFinite(value.seconds) ? value.seconds / 60 : null
+  }
+  if (typeof value !== "number" || !(value >= 0)) return show(value)
+  const total = Math.round(value)
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`
 }
+const points = value => value && typeof value === "object" ? show(value.sum ?? (value.regular ?? 0) + (value.bonus ?? 0)) : show(value)
+const pointsDetail = value => value && typeof value === "object" && value.bonus ? `${show(value.regular)} + ${show(value.bonus)} bonus` : null
 // Period values may be a bare value or an object carrying the metric under `key`.
 const pick = (value, key) => value && typeof value === "object" ? value[key] : value
 const utc = iso => {
@@ -73,15 +80,16 @@ export function Statistics() {
       const headline = [
         ["PIREPs", show(pick(all, "count") ?? s.pirep_count)],
         ["Flight time", hhmm(s.flight_time_all_time)],
-        ["Points", show(s.points_all_time)],
+        ["Points", points(s.points_all_time), pointsDetail(s.points_all_time)],
         ["Distance flown", `${show(pick(all, "distance_flown"))} NM`],
         ["Avg landing rate", `${show(pick(all, "landing_rate"))} fpm`],
       ]
       return <>
         <section className="panel grid grid-cols-2 gap-4 p-5 sm:grid-cols-3 lg:grid-cols-5" aria-label="All-time totals">
-          {headline.map(([label, value]) => <div key={label} className="min-w-0">
+          {headline.map(([label, value, detail]) => <div key={label} className="min-w-0">
             <p className="secondary-copy text-sm">{label}</p>
-            <p className="text-xl font-semibold">{value}</p>
+            <p className="font-mono text-xl font-semibold tabular-nums">{value}</p>
+            {detail && <p className="secondary-copy font-mono text-xs tabular-nums">{detail}</p>}
           </div>)}
         </section>
         <section className="panel overflow-x-auto p-2">
@@ -93,7 +101,7 @@ export function Statistics() {
               <TableCell className="font-semibold">{label}</TableCell>
               <TableCell>{show(pick(s[`pireps_${key}`], "count"))}</TableCell>
               <TableCell>{hhmm(s[`flight_time_${key}`])}</TableCell>
-              <TableCell>{show(s[`points_${key}`])}</TableCell>
+              <TableCell>{points(s[`points_${key}`])}</TableCell>
               <TableCell>{show(pick(s[`pireps_${key}`], "distance_flown"))}</TableCell>
               <TableCell>{show(pick(s[`pireps_${key}`], "landing_rate"))}</TableCell>
             </TableRow>)}</TableBody>
