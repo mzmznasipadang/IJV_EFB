@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client"
 import { Charts, Checklists } from "./documents"
 import { flightNetwork, sendTelex, validCallsign } from "./acars"
 import { Acars } from "./acars-page"
-import { dispatchId, field, flightAircraft, flightAirports, flightNumber, fooNameKey, importDispatch, importVamsysDispatch, loadDispatch, loadNavlogEntries, saveDispatch, saveNavlogEntries, withFooName } from "./dispatch"
+import { dispatchId, field, flightAircraft, flightAirports, flightNumber, fooNameKey, importDispatch, importVamsysDispatch, loadDispatch, loadNavlogEntries, saveDispatch, saveNavlogEntries, withCaptain, withFooName } from "./dispatch"
 import { FlightFolder } from "./flight"
 import { Home } from "./home"
 import { loadsheetTelex } from "./loadsheet"
@@ -200,7 +200,7 @@ function App() {
   function activateFlight(imported, savedManifest) {
     let customFoo = ""
     try { customFoo = localStorage.getItem(fooNameKey) || "" } catch {}
-    const dispatch = withFooName(imported, customFoo)
+    const dispatch = withCaptain(withFooName(imported, customFoo), config.pilotName)
     const plannedAirports = flightAirports(dispatch)
     const departure = plannedAirports[0]?.code || ""
     setFlight(dispatch)

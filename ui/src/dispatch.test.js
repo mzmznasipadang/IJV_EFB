@@ -331,6 +331,15 @@ test("FOO name is the pilot's custom name, else a stable Indonesian name per dis
   assert.equal(briefingSummary(withFooName(flight, "Budi Santoso")).dispatcher, "Budi Santoso")
 })
 
+test("captain is the signed-in pilot, replacing SimBrief's placeholder", async () => {
+  const { withCaptain, briefingSummary } = await import("./dispatch.js")
+  const flight = { crew: { cpt: "...... ......", fo: "LEO SUAREZ" } }
+  assert.equal(briefingSummary(withCaptain(flight, "Capt. Andi Pratama")).crew[0].name, "ANDI PRATAMA")
+  assert.equal(withCaptain(flight, "Capt. Andi Pratama").crew.fo, "LEO SUAREZ")
+  assert.equal(withCaptain(flight, "").crew.cpt, "...... ......")
+  assert.equal(flight.crew.cpt, "...... ......")
+})
+
 test("weights and fuel strip derives MDF and its margin, keeping missing figures null", async () => {
   const { weightsAndFuel } = await import("./dispatch.js")
   const strip = weightsAndFuel({

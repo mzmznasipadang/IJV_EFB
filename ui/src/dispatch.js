@@ -400,6 +400,12 @@ export function withFooName(flight, custom = "") {
   return { ...flight, crew: { ...flight.crew, dx: name } }
 }
 
+// The signed-in pilot flies as captain; SimBrief's cpt is often a masked placeholder ("...... ......").
+export function withCaptain(flight, pilotName = "") {
+  const name = String(pilotName).replace(/^Capt\.\s+/i, "").trim().toUpperCase()
+  return name ? { ...flight, crew: { ...flight.crew, cpt: name } } : flight
+}
+
 export function dispatchFuelUnit(flight) {
   const raw = String(field(flight?.params, "units") ?? "").toLowerCase()
   return /^kgs?$/.test(raw) ? "kg" : /^lbs?$/.test(raw) ? "lb" : null
