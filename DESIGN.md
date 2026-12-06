@@ -67,7 +67,7 @@ typography:
     fontWeight: 600
     letterSpacing: "0.06em"
   data:
-    fontFamily: "B612 Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace"
     fontSize: "1rem"
     fontWeight: 600
   stat-label:
@@ -84,15 +84,15 @@ typography:
     fontSize: "0.875rem"
     fontWeight: 600
   route-code:
-    fontFamily: "B612 Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace"
     fontSize: "1.6rem"
     fontWeight: 600
   tile-value:
-    fontFamily: "B612 Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace"
     fontSize: "1.5rem"
     fontWeight: 600
   report:
-    fontFamily: "B612 Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace"
     fontSize: "0.8125rem"
     fontWeight: 400
 rounded:
@@ -195,7 +195,7 @@ Status pair = ink + fill + 1px border of the ink at 40% (`border-status-success/
 ## Typography
 
 **Sans:** Inter Variable, Inter, system-ui, sans-serif (`font-sans`): words. Inter is not bundled.
-**Mono:** `"B612 Mono", ui-monospace, SFMono-Regular, Menlo, monospace` (`font-mono`, tabular numerals): every code, time, weight and count. B612 was drawn for cockpit displays, so 0/O and 1/I stay distinct. Bundled at `ui/src/fonts/` (400 and 700, OFL-1.1).
+**Mono:** the system monospace stack, Tailwind's default `font-mono` (`ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace`), with tabular numerals: every code, time, weight and count. It renders as SF Mono on macOS and iPadOS, Consolas on Windows. Nothing is bundled.
 
 ### Type scale (from `tokens.json`)
 | Style | Font | Size | Weight | Letter-spacing | Use |
@@ -221,7 +221,7 @@ Do not use `muted-foreground` below 12px.
 - Errors name the cause, then the action.
 
 ### Named Rules
-**The Mono-For-Data Rule.** If it comes from a dispatch, METAR or aircraft, set it in B612 Mono with `tabular-nums`. Prose and labels stay in Inter.
+**The Mono-For-Data Rule.** If it comes from a dispatch, METAR or aircraft, set it in `font-mono` with `tabular-nums`. Prose and labels stay in Inter.
 **The Sentence Case Rule.** Uppercase only for the styles listed above; never for headings or buttons.
 
 ## Layout
