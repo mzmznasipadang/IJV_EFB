@@ -350,3 +350,15 @@ test("fuel at TOC reads SimBrief v2 navlog arrays", async () => {
   const { weightsAndFuel } = await import("./dispatch.js")
   assert.equal(weightsAndFuel({ navlog: [{ ident: "WIII" }, { ident: "TOC", fuel_plan_onboard: "3900" }] }).toc, 3900)
 })
+
+test("wind matrix and SIGWX read SimBrief v2 (LIDO) navlog arrays", async () => {
+  const { windMatrix, routeSigmets } = await import("./dispatch.js")
+  const flight = { params: { ofp_layout: "LIDO" }, navlog: [
+    { ident: "TOC", stage: "CLB", altitude_feet: "34000", pos_lat: "-6.5", pos_long: "107", wind_data: [{ altitude: "34000", wind_dir: "23", wind_spd: "11", oat: "-39" }] },
+    { ident: "POROX", stage: "CRZ", altitude_feet: "34000", pos_lat: "-7", pos_long: "108", wind_data: [{ altitude: "30000", wind_dir: "57", wind_spd: "6", oat: "-28" }, { altitude: "34000", wind_dir: "23", wind_spd: "11", oat: "-39" }] },
+  ] }
+  const cruise = windMatrix(flight).find(group => group.label === "Cruise")
+  assert.deepEqual(cruise.rows.map(row => [row.ident, row.cells[4]]), [["POROX", { dir: 23, spd: 11, oat: -39 }]])
+  const sigmet = { geom: "AREA", coords: [{ lat: -6, lon: 107.5 }, { lat: -8, lon: 107.5 }, { lat: -8, lon: 108.5 }, { lat: -6, lon: 108.5 }], base: 20000, top: 40000, validTimeTo: 2e9 }
+  assert.equal(routeSigmets(flight, [sigmet], 1e9).length, 1)
+})

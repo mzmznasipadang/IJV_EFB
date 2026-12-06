@@ -1,5 +1,5 @@
 // Plain-text OFP documents, ported from the IJV PDF template (ops/ijv-efb-dispatch/ofp_render.py)
-import { field, rankNotams } from "./dispatch.js"
+import { field, fixWinds, navlogFixes, rankNotams } from "./dispatch.js"
 
 const text = (record, key) => { const value = field(record, key); return value == null || typeof value === "object" ? "" : String(value) }
 const int = value => { const number = parseInt(value, 10); return Number.isFinite(number) ? number : 0 }
@@ -191,7 +191,7 @@ function navRows(fixes, { destination, destinationElevation, withFrequency = fal
 }
 
 function windRow(fix) {
-  const levels = new Map(list(fix.wind_data?.level).map(level => [text(level, "altitude"), level]))
+  const levels = new Map(fixWinds(fix).map(level => [text(level, "altitude"), level]))
   return padR(text(fix, "ident"), 7) + " " + ["10000", "18000", "24000", "30000", "34000", "39000", "45000"].map(altitude => {
     const data = levels.get(altitude)
     if (!data) return "......... "
@@ -206,7 +206,7 @@ export function cfpText(flight) {
   const fuelExtra = flight.fuel_extra && typeof flight.fuel_extra === "object" ? flight.fuel_extra : {}
   const u = unit(flight)
   const alts = alternates(flight)
-  const fixes = list(flight.navlog?.fix)
+  const fixes = navlogFixes(flight)
   const altLog = [flight.alternate_navlog ?? []].flat()[0]
   const crz = cruiseProfile(text(general, "cruise_profile"), text(general, "costindex"))
   const fuelLine = (value, time, label) => `${padL(value, 6)}       .. ..     ${time}    ${label}`

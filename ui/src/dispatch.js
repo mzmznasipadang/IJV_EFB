@@ -266,13 +266,17 @@ export function navlogMapRoutes(primary, alternates) {
 // Ported from IJV dispatch formatWindMatrixRow: same 7 levels and stage rules as the PDF wind page
 export const windLevels = [10000, 18000, 24000, 30000, 34000, 39000, 45000]
 
+// SimBrief v1 nests fixes as navlog.fix with wind_data.level; v2 (LIDO and other layouts) sends both as plain arrays
+export const navlogFixes = flight => [flight?.navlog?.fix ?? flight?.navlog ?? []].flat().filter(fix => fix && typeof fix === "object")
+export const fixWinds = fix => [fix?.wind_data?.level ?? fix?.wind_data ?? []].flat().filter(level => level && typeof level === "object")
+
 export function windMatrix(flight) {
-  const fixes = [flight?.navlog?.fix ?? []].flat()
+  const fixes = navlogFixes(flight)
   const stages = [["CLB", "Climb", "TOC"], ["CRZ", "Cruise", "TOD"], ["DSC", "Descent"]]
   return stages.map(([stage, label, skip]) => ({
     label,
     rows: fixes.filter(fix => fix?.stage === stage && fix.ident !== skip).map(fix => {
-      const levels = new Map([fix.wind_data?.level ?? []].flat().map(level => [Number(level.altitude), level]))
+      const levels = new Map(fixWinds(fix).map(level => [Number(level.altitude), level]))
       const altitude = Number(fix.altitude_feet) || 0
       const nearest = windLevels.reduce((best, level, index) =>
         Math.abs(level - altitude) < Math.abs(windLevels[best] - altitude) ? index : best, 0)
@@ -319,7 +323,7 @@ function insidePolygon(lat, lon, coords) {
 // SIGMETs that are still valid and contain a navlog fix at a level inside the SIGMET's base/top
 // shortcut: checks fixes only, so a small area between two far-apart oceanic fixes is missed; densify legs if that matters
 export function routeSigmets(flight, sigmets, nowSec = Date.now() / 1000) {
-  const fixes = [flight?.navlog?.fix ?? []].flat()
+  const fixes = navlogFixes(flight)
     .map(fix => ({ lat: Number(fix?.pos_lat), lon: Number(fix?.pos_long), alt: Number(fix?.altitude_feet) || 0 }))
     .filter(fix => Number.isFinite(fix.lat) && Number.isFinite(fix.lon))
   return [sigmets ?? []].flat().filter(sigmet => {
@@ -406,7 +410,7 @@ export function weightsAndFuel(flight) {
     return value === "" || value == null || !Number.isFinite(Number(value)) ? null : Number(value)
   }
   const fuel = key => amount(flight?.fuel, key)
-  const toc = [flight?.navlog?.fix ?? flight?.navlog ?? []].flat().find(fix => String(field(fix, "ident")).toUpperCase() === "TOC")
+  const toc = navlogFixes(flight).find(fix => String(field(fix, "ident")).toUpperCase() === "TOC")
   const takeoff = fuel("plan_takeoff")
   const landing = fuel("plan_landing") ?? (takeoff != null && fuel("enroute_burn") != null ? takeoff - fuel("enroute_burn") : null)
   const mdf = fuel("alternate_burn") != null && fuel("reserve") != null ? fuel("alternate_burn") + fuel("reserve") : null
