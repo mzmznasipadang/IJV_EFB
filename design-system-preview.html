@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IJV EFB design system</title>
+<style>
+  :root { font-family: "Inter Variable", Inter, system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d9dde5; color: #13274b; }
+  .themes { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); }
+  .theme { padding: 28px; display: grid; gap: 22px; align-content: start;
+    --background:#eef0f4; --card:#fff; --toolbar:#f6f8fb; --muted:#f4f6f9; --accent:#edf2fb; --fg:#13274b; --mfg:#526279; --border:#dfe4ec;
+    --input:#76859c; --ring:#2d5ba5; --primary:#09295f; --pfg:#fff; --data:#16376e; --dock:#ffa824;
+    --bs:#f2f5fc; --bo:#cbd6ee; --bi:#27386b; --route:#4155a6; --rfoot:#33458f; --rrule:#899ae0;
+    --ok:#177245; --okbg:#dcf5e5; --warn:#7a4f00; --warnbg:#fff0cc; --bad:#a21f36; --badbg:#fbe3e7; --info:#1f4f9a; --infobg:#e1ebfa;
+    --shadow:0 2px 4px #10214012; --hshadow:0 3px 6px #0c23401a;
+    background: var(--background); color: var(--fg); }
+  .theme.dark { --background:#111824; --card:#1d2939; --toolbar:#243246; --muted:#172232; --accent:#344962; --fg:#e4edf9; --mfg:#aebdd3; --border:#3c4c65;
+    --input:#62758f; --ring:#94b9ff; --primary:#a6c6ff; --pfg:#122440; --data:#c3daff; --dock:#ffb44e;
+    --bs:#29364e; --bo:#4a5b7c; --bi:#e6edff; --route:#3a4d98; --rfoot:#2e3e82; --rrule:#6f80c9;
+    --ok:#73d6a0; --okbg:#203b30; --warn:#ffcf75; --warnbg:#45381a; --bad:#ffacb9; --badbg:#4a2630; --info:#a6c6ff; --infobg:#233a5c;
+    --shadow:0 2px 4px #070c1540; --hshadow:0 3px 6px #070c1566; }
+  h1 { margin: 0; font-size: 1.5rem; letter-spacing: -.025em; }
+  h2 { margin: 0 0 10px; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--mfg); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+  .sw { border-radius: 4px; border: 1px solid var(--border); overflow: hidden; background: var(--card); font-size: 11px; }
+  .sw i { display: block; height: 42px; }
+  .sw span { display: block; padding: 5px 6px; color: var(--mfg); }
+  .sw b { display: block; color: var(--fg); font-weight: 600; }
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 4px; box-shadow: var(--shadow); }
+  .bar { background: var(--toolbar); border-bottom: 1px solid var(--border); padding: 10px 14px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .body { padding: 14px; }
+  .route { background: var(--route); color: #fff; border: 1px solid var(--rrule); border-radius: 4px; box-shadow: var(--hshadow); overflow: hidden; }
+  .route .top { display: flex; justify-content: space-between; padding: 12px 16px 4px; font-weight: 600; }
+  .route .codes { display: flex; justify-content: space-between; padding: 0 16px; font-size: 1.6rem; font-weight: 600; }
+  .route small { display: block; color: #e4eaff; font-size: 11px; font-family: Inter, system-ui, sans-serif; font-weight: 400; }
+  .track { margin: 12px 16px; height: 4px; border-radius: 9px; background: #e4eaff4d; }
+  .track i { display: block; width: 38%; height: 100%; border-radius: 9px; background: #fff; }
+  .route .foot { background: var(--rfoot); border-top: 1px solid var(--rrule); padding: 9px 16px; display: flex; gap: 18px; font-size: 12px; color: #e4eaff; }
+  .route .foot b { color: #fff; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .tile { min-height: 112px; padding: 12px; border-radius: 4px; border: 1px solid var(--bo); background: var(--bs); color: var(--bi); display: flex; flex-direction: column; gap: 4px; }
+  .tile .head { font-weight: 600; font-size: .875rem; }
+  .tile .val { margin-top: auto; font-size: 1.5rem; font-weight: 600; }
+  .tile.ok { background: var(--okbg); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+  .tile.warn { background: var(--warnbg); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+  .tile.bad { background: var(--badbg); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+  .tile .meta { font-size: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0; }
+  .stats dt { font-size: .75rem; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--mfg); }
+  .stats dd { margin: 2px 0 0; font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .btn { min-height: 44px; padding: 0 14px; border-radius: 6px; font: inherit; font-size: .875rem; font-weight: 600; border: 1px solid var(--border); background: var(--card); color: var(--fg); }
+  .btn.primary { background: var(--primary); color: var(--pfg); border-color: transparent; }
+  .btn.focus { outline: 2px solid var(--ring); outline-offset: 2px; }
+  .badge { border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); }
+  .badge.ok { background: var(--okbg); color: var(--ok); border-color: transparent; }
+  .badge.bad { background: var(--bad); color: var(--card); border-color: transparent; }
+  .dark .badge.bad { background: var(--badbg); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+  .metar { color: #fff; border-color: transparent; }
+  .alert { border-radius: 4px; padding: 10px 12px; background: var(--badbg); color: var(--bad); border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); font-size: .875rem; }
+  .read { background: var(--okbg); }
+  .report { margin: 8px 0 0; padding: 10px 12px; border-radius: 4px; border: 1px solid var(--border); background: var(--muted); color: var(--data); font-size: .8125rem; }
+  .type p { margin: 4px 0; }
+  .launch { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .launch div { min-height: 64px; display: grid; place-items: center; border-radius: 4px; border: 1px solid var(--border); background: var(--bs); font-size: .8125rem; font-weight: 600; text-align: center; }
+  .launch div.off { opacity: .6; border-style: dashed; font-weight: 400; }
+  .dock { display: inline-block; background: var(--dock); color: #15213d; border-radius: 4px; padding: 8px 14px; font-weight: 600; font-size: .875rem; }
+</style>
+</head>
+<body>
+<div class="themes">
+<section class="theme" aria-label="Light theme">
+  <h1>IJV EFB · Light</h1>
+  <div>
+    <h2>Surfaces &amp; ink</h2>
+    <div class="grid">
+      <div class="sw"><i style="background:var(--background)"></i><span><b>background</b>#eef0f4</span></div>
+      <div class="sw"><i style="background:var(--card)"></i><span><b>card</b>#ffffff</span></div>
+      <div class="sw"><i style="background:var(--toolbar)"></i><span><b>toolbar</b>#f6f8fb</span></div>
+      <div class="sw"><i style="background:var(--muted)"></i><span><b>muted</b>#f4f6f9</span></div>
+      <div class="sw"><i style="background:var(--fg)"></i><span><b>foreground</b>#13274b</span></div>
+      <div class="sw"><i style="background:var(--mfg)"></i><span><b>muted ink</b>#526279</span></div>
+      <div class="sw"><i style="background:var(--border)"></i><span><b>border</b>#dfe4ec</span></div>
+      <div class="sw"><i style="background:var(--input)"></i><span><b>input</b>#76859c</span></div>
+      <div class="sw"><i style="background:var(--ring)"></i><span><b>ring</b>#2d5ba5</span></div>
+      <div class="sw"><i style="background:var(--primary)"></i><span><b>primary</b>#09295f</span></div>
+      <div class="sw"><i style="background:var(--route)"></i><span><b>route</b>#4155a6</span></div>
+      <div class="sw"><i style="background:var(--dock)"></i><span><b>dock-active</b>#ffa824</span></div>
+    </div>
+  </div>
+  <div>
+    <h2>Status &amp; METAR</h2>
+    <div class="grid">
+      <div class="sw"><i style="background:var(--okbg);border-bottom:4px solid var(--ok)"></i><span><b>success</b>#177245 / #dcf5e5</span></div>
+      <div class="sw"><i style="background:var(--warnbg);border-bottom:4px solid var(--warn)"></i><span><b>warning</b>#7a4f00 / #fff0cc</span></div>
+      <div class="sw"><i style="background:var(--badbg);border-bottom:4px solid var(--bad)"></i><span><b>danger</b>#a21f36 / #fbe3e7</span></div>
+      <div class="sw"><i style="background:var(--infobg);border-bottom:4px solid var(--info)"></i><span><b>info</b>#1f4f9a / #e1ebfa</span></div>
+      <div class="sw"><i style="background:#16753c"></i><span><b>VFR</b>#16753c</span></div>
+      <div class="sw"><i style="background:#265ba8"></i><span><b>MVFR</b>#265ba8</span></div>
+      <div class="sw"><i style="background:#a32837"></i><span><b>IFR</b>#a32837</span></div>
+      <div class="sw"><i style="background:#723c87"></i><span><b>LIFR</b>#723c87</span></div>
+    </div>
+  </div>
+  <div class="panel type"><div class="bar">Typography</div><div class="body">
+    <p style="font-size:1.5rem;font-weight:600;letter-spacing:-.025em">Page title · Inter 600</p>
+    <p style="font-weight:600">Section title · Inter 600 1rem</p>
+    <p style="font-size:.875rem">Body copy · Inter 400 0.875rem, 1.625 line height</p>
+    <p style="font-size:.75rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mfg)">Label · uppercase 0.75rem</p>
+    <p class="mono" style="font-weight:600">IJV404 · WIII → WADD · 1435Z · 6 420 kg</p>
+  </div></div>
+  <div class="route">
+    <div class="top mono"><span>IJV404</span><span style="font-family:Inter,system-ui;font-size:12px;letter-spacing:.06em">OPEN FLIGHT ›</span></div>
+    <div class="codes mono"><span>WIII/CGK<small>Soekarno-Hatta</small></span><span style="text-align:right">WADD/DPS<small>Ngurah Rai</small></span></div>
+    <div class="track"><i></i></div>
+    <div class="foot"><span>Block <b class="mono">01:45</b></span><span>Flight <b class="mono">01:30</b></span><span>To alternate <b class="mono">00:30</b></span></div>
+  </div>
+  <div class="tiles">
+    <div class="tile"><span class="head">Departure NOTAMs</span><span class="meta mono">WIII</span><span class="val mono">5</span></div>
+    <div class="tile warn"><span class="head">Taxi overspeed</span><span class="meta">2 chances left</span><span class="val mono">1 / 3</span></div>
+    <div class="tile bad"><span class="head">Suspended</span><span class="meta">Retraining flight</span><span class="val mono">3 / 3</span></div>
+  </div>
+  <div class="panel"><div class="bar">Section <button class="btn">Refresh</button></div><div class="body">
+    <dl class="stats"><div><dt>Block fuel</dt><dd class="mono">6 420 kg</dd></div><div><dt>PIREPs</dt><dd class="mono">128</dd></div><div><dt>Landing</dt><dd class="mono">−142 fpm</dd></div></dl>
+  </div></div>
+  <div class="row">
+    <button class="btn primary">Mark as read</button><button class="btn">Show</button><button class="btn focus">Focused</button>
+    <span class="badge bad">Priority</span><span class="badge">Read</span><span class="badge ok">Estimated active</span>
+    <span class="badge metar" style="background:#16753c">VFR</span><span class="badge metar" style="background:#723c87">LIFR</span>
+  </div>
+  <div class="panel read body"><span class="mono" style="font-weight:600">A4633/26</span> <span class="badge">Read</span><div class="report mono">RWY 07L/25R CLSD DUE TO RUBBER DEPOSIT REMOVAL</div></div>
+  <div class="alert">vAMSYS could not load your logbook. Check your connection and retry.</div>
+  <div class="launch"><div>Roster</div><div>Map</div><div>Taxi Overspeed</div><div class="off">Fuel Req<br>Coming soon</div></div>
+  <div><span class="dock">Weather</span> <span style="font-size:12px;color:var(--mfg)">active dock marker</span></div>
+</section>
+
+<section class="theme dark" aria-label="Dark theme">
+  <h1>IJV EFB · Dark</h1>
+  <div>
+    <h2>Surfaces &amp; ink</h2>
+    <div class="grid">
+      <div class="sw"><i style="background:var(--background)"></i><span><b>background</b>#111824</span></div>
+      <div class="sw"><i style="background:var(--card)"></i><span><b>card</b>#1d2939</span></div>
+      <div class="sw"><i style="background:var(--toolbar)"></i><span><b>toolbar</b>#243246</span></div>
+      <div class="sw"><i style="background:var(--muted)"></i><span><b>muted</b>#172232</span></div>
+      <div class="sw"><i style="background:var(--fg)"></i><span><b>foreground</b>#e4edf9</span></div>
+      <div class="sw"><i style="background:var(--mfg)"></i><span><b>muted ink</b>#aebdd3</span></div>
+      <div class="sw"><i style="background:var(--border)"></i><span><b>border</b>#3c4c65</span></div>
+      <div class="sw"><i style="background:var(--input)"></i><span><b>input</b>#62758f</span></div>
+      <div class="sw"><i style="background:var(--ring)"></i><span><b>ring</b>#94b9ff</span></div>
+      <div class="sw"><i style="background:var(--primary)"></i><span><b>primary</b>#a6c6ff</span></div>
+      <div class="sw"><i style="background:var(--route)"></i><span><b>route</b>#3a4d98</span></div>
+      <div class="sw"><i style="background:var(--dock)"></i><span><b>dock-active</b>#ffb44e</span></div>
+    </div>
+  </div>
+  <div>
+    <h2>Status &amp; METAR</h2>
+    <div class="grid">
+      <div class="sw"><i style="background:var(--okbg);border-bottom:4px solid var(--ok)"></i><span><b>success</b>#73d6a0 / #203b30</span></div>
+      <div class="sw"><i style="background:var(--warnbg);border-bottom:4px solid var(--warn)"></i><span><b>warning</b>#ffcf75 / #45381a</span></div>
+      <div class="sw"><i style="background:var(--badbg);border-bottom:4px solid var(--bad)"></i><span><b>danger</b>#ffacb9 / #4a2630</span></div>
+      <div class="sw"><i style="background:var(--infobg);border-bottom:4px solid var(--info)"></i><span><b>info</b>#a6c6ff / #233a5c</span></div>
+      <div class="sw"><i style="background:#16753c"></i><span><b>VFR</b>#16753c</span></div>
+      <div class="sw"><i style="background:#265ba8"></i><span><b>MVFR</b>#265ba8</span></div>
+      <div class="sw"><i style="background:#a32837"></i><span><b>IFR</b>#a32837</span></div>
+      <div class="sw"><i style="background:#723c87"></i><span><b>LIFR</b>#723c87</span></div>
+    </div>
+  </div>
+  <div class="panel type"><div class="bar">Typography</div><div class="body">
+    <p style="font-size:1.5rem;font-weight:600;letter-spacing:-.025em">Page title · Inter 600</p>
+    <p style="font-weight:600">Section title · Inter 600 1rem</p>
+    <p style="font-size:.875rem">Body copy · Inter 400 0.875rem, 1.625 line height</p>
+    <p style="font-size:.75rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mfg)">Label · uppercase 0.75rem</p>
+    <p class="mono" style="font-weight:600">IJV404 · WIII → WADD · 1435Z · 6 420 kg</p>
+  </div></div>
+  <div class="route">
+    <div class="top mono"><span>IJV404</span><span style="font-family:Inter,system-ui;font-size:12px;letter-spacing:.06em">OPEN FLIGHT ›</span></div>
+    <div class="codes mono"><span>WIII/CGK<small>Soekarno-Hatta</small></span><span style="text-align:right">WADD/DPS<small>Ngurah Rai</small></span></div>
+    <div class="track"><i></i></div>
+    <div class="foot"><span>Block <b class="mono">01:45</b></span><span>Flight <b class="mono">01:30</b></span><span>To alternate <b class="mono">00:30</b></span></div>
+  </div>
+  <div class="tiles">
+    <div class="tile"><span class="head">Departure NOTAMs</span><span class="meta mono">WIII</span><span class="val mono">5</span></div>
+    <div class="tile warn"><span class="head">Taxi overspeed</span><span class="meta">2 chances left</span><span class="val mono">1 / 3</span></div>
+    <div class="tile bad"><span class="head">Suspended</span><span class="meta">Retraining flight</span><span class="val mono">3 / 3</span></div>
+  </div>
+  <div class="panel"><div class="bar">Section <button class="btn">Refresh</button></div><div class="body">
+    <dl class="stats"><div><dt>Block fuel</dt><dd class="mono">6 420 kg</dd></div><div><dt>PIREPs</dt><dd class="mono">128</dd></div><div><dt>Landing</dt><dd class="mono">−142 fpm</dd></div></dl>
+  </div></div>
+  <div class="row">
+    <button class="btn primary">Mark as read</button><button class="btn">Show</button><button class="btn focus">Focused</button>
+    <span class="badge bad">Priority</span><span class="badge">Read</span><span class="badge ok">Estimated active</span>
+    <span class="badge metar" style="background:#16753c">VFR</span><span class="badge metar" style="background:#723c87">LIFR</span>
+  </div>
+  <div class="panel read body"><span class="mono" style="font-weight:600">A4633/26</span> <span class="badge">Read</span><div class="report mono">RWY 07L/25R CLSD DUE TO RUBBER DEPOSIT REMOVAL</div></div>
+  <div class="alert">vAMSYS could not load your logbook. Check your connection and retry.</div>
+  <div class="launch"><div>Roster</div><div>Map</div><div>Taxi Overspeed</div><div class="off">Fuel Req<br>Coming soon</div></div>
+  <div><span class="dock">Weather</span> <span style="font-size:12px;color:var(--mfg)">active dock marker</span></div>
+</section>
+</div>
+</body>
+</html>
