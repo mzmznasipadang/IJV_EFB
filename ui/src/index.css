@@ -252,13 +252,6 @@ body:has(.home-workspace) { background: var(--home-background); }
   display: grid;
   gap: 1.5rem;
 }
-.home-wordmark { @apply flex justify-center pb-2; }
-.home-logo {
-  width: 15.4rem;
-  aspect-ratio: 6340 / 1443;
-  background: var(--home-ink);
-  mask: var(--wordmark-image) center / contain no-repeat;
-}
 .home .panel {
   @apply rounded-[4px] border bg-card;
   border-color: var(--home-outline);
@@ -288,7 +281,7 @@ body:has(.home-workspace) { background: var(--home-background); }
 @media (min-width: 768px) {
   .with-sidebar { width: min(calc(100% - 20rem), 68rem); margin-left: calc(16rem + (100% - 16rem - min(100% - 20rem, 68rem)) / 2); }
   .with-sidebar.sidebar-collapsed { width: min(calc(100% - 9.5rem), 68rem); margin-left: calc(5.5rem + (100% - 5.5rem - min(100% - 9.5rem, 68rem)) / 2); }
-  .module-dock { top: 4rem; z-index: 30; transition: width 180ms ease-out; }
+  .module-dock { top: 4rem; z-index: 30; }
   .module-dock.is-collapsed { width: 5.5rem; }
   .module-dock.is-collapsed .module-dock-list { gap: 0; padding-inline: 0.5rem; }
   .module-dock.is-collapsed .module-dock-group + .module-dock-group { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
@@ -298,14 +291,19 @@ body:has(.home-workspace) { background: var(--home-background); }
   .module-dock.is-collapsed .module-dock-heading, .module-dock.is-collapsed .dock-note, .module-dock.is-collapsed .dock-external { display: none; }
 }
 @media (max-width: 767px) {
-  .module-dock { z-index: 50; width: min(18rem, 85vw); transform: translateX(-100%); visibility: hidden; transition: transform 180ms ease-out, visibility 180ms; }
+  .module-dock { z-index: 50; width: min(18rem, 85vw); transform: translateX(-100%); visibility: hidden; }
   .module-dock.is-open { transform: translateX(0); visibility: visible; }
   .module-dock-header { display: flex; }
   .nav-close { display: inline-flex; }
   .nav-scrim { display: block; position: fixed; inset: 0; z-index: 45; background: #0714279c; }
   .workspace { width: min(92%, 68rem); }
 }
-@media (prefers-reduced-motion: reduce) { .module-dock { transition: none; } }
+.header-logo {
+  height: 2rem;
+  aspect-ratio: 6340 / 1443;
+  background: var(--home-ink);
+  mask: var(--wordmark-image) left center / contain no-repeat;
+}
 .navlog-entry { @apply border-dashed; }
 
 @media print {
@@ -321,22 +319,35 @@ body:has(.home-workspace) { background: var(--home-background); }
 .dock-button:not(:disabled):hover { background: var(--accent); color: var(--accent-foreground); }
 .dock-button[aria-current="page"]:hover { background: var(--dock-active); color: var(--dock-ink); }
 
+/* One easing for the whole app: fast start, soft landing. Everything here is opt-in to motion. */
 @media (prefers-reduced-motion: no-preference) {
-  .workspace > :not([hidden]) {
-    animation: workspace-enter 180ms ease-out;
+  :root { --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1); }
+  .workspace > :not([hidden]) { animation: workspace-enter 320ms var(--ease-smooth); }
+  /* Cards settle in one after another when a page opens */
+  .workspace > :not([hidden]) :is(.panel, .briefing-tile, .briefing-card, .route-banner) { animation: card-enter 420ms var(--ease-smooth) backwards; }
+  .workspace > :not([hidden]) :is(.briefing-tiles, .briefing-main, .briefing) > :nth-child(2) { animation-delay: 40ms; }
+  .workspace > :not([hidden]) :is(.briefing-tiles, .briefing-main, .briefing) > :nth-child(3) { animation-delay: 80ms; }
+  .workspace > :not([hidden]) :is(.briefing-tiles, .briefing-main, .briefing) > :nth-child(4) { animation-delay: 120ms; }
+  .workspace > :not([hidden]) :is(.briefing-tiles, .briefing-main, .briefing) > :nth-child(n+5) { animation-delay: 160ms; }
+  .with-sidebar { transition: margin-left 260ms var(--ease-smooth), width 260ms var(--ease-smooth); }
+  .module-dock { transition: width 260ms var(--ease-smooth), transform 280ms var(--ease-smooth), visibility 280ms; }
+  .module-dock .dock-button { transition: background-color 150ms, color 150ms, padding 260ms var(--ease-smooth), scale 120ms var(--ease-smooth); }
+  .nav-scrim { animation: fade-in 200ms ease-out; }
+  .briefing-tile, .briefing-card-action, .route-action, .app-header button {
+    transition: background-color 150ms, border-color 150ms, color 150ms, box-shadow 200ms var(--ease-smooth), translate 200ms var(--ease-smooth), scale 120ms var(--ease-smooth);
   }
-  .dock-button, .briefing-tile, .briefing-card-action, .route-action {
-    transition: background-color 120ms, border-color 120ms, color 120ms, box-shadow 120ms, scale 120ms ease-out;
-  }
-  .dock-button:active:not(:disabled) {
-    scale: 0.97;
-  }
+  :is(button.briefing-tile, .briefing-card-action):hover:not(:disabled) { translate: 0 -2px; box-shadow: var(--home-shadow); }
+  :is(.dock-button, .briefing-tile, .app-header button):active:not(:disabled) { scale: 0.97; }
+  .route-fill { transition: width 600ms var(--ease-smooth); }
+  [role="menu"][data-state="open"] { animation: menu-in 180ms var(--ease-smooth); transform-origin: var(--radix-dropdown-menu-content-transform-origin, top right); }
+  [role="menu"][data-state="closed"] { animation: menu-out 120ms ease-in forwards; transform-origin: var(--radix-dropdown-menu-content-transform-origin, top right); }
 }
 
-@keyframes workspace-enter {
-  from { opacity: 0.8; }
-  to { opacity: 1; }
-}
+@keyframes workspace-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes card-enter { from { opacity: 0; translate: 0 8px; } to { opacity: 1; translate: 0 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes menu-in { from { opacity: 0; scale: 0.96; translate: 0 -4px; } }
+@keyframes menu-out { to { opacity: 0; scale: 0.96; translate: 0 -4px; } }
 
 .module-tabs { @apply min-h-11 rounded-sm border bg-card p-1; }
 .module-tabs [role="tab"] { @apply min-h-10; }
@@ -453,7 +464,6 @@ body:has(.home-workspace) { background: var(--home-background); }
 }
 @media (max-width: 480px) {
   .home { gap: 1rem; }
-  .home-logo { width: min(62vw, 14rem); }
   .home-footer p { align-items: baseline; }
 }
 @media (max-width: 420px) {

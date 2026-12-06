@@ -4,10 +4,7 @@ import { BriefingDashboard } from "./dashboard"
 
 export function Home({ flight, entries = {}, liveProgress, navigate, openFlightView, openWeather, hasSimbrief }) {
   return <div className="home">
-    <h1 className="home-wordmark">
-      <span className="sr-only">IJV EFB</span>
-      <span aria-hidden="true" className="home-logo" style={{ "--wordmark-image": "url('/image_0.png')" }} />
-    </h1>
+    <h1 className="sr-only">IJV EFB</h1>
     {flight ? <BriefingDashboard flight={flight} entries={entries} liveProgress={liveProgress} navigate={navigate} openFlightView={openFlightView} openWeather={openWeather} /> :
       <section className="flight-status panel" aria-label="Current flight status">
         <div className="flex min-w-0 items-center gap-4">

@@ -124,6 +124,8 @@ export function Header({ active, flight, flightView, goBack, onMenu, menuOpen, n
     <div className="flex min-w-0 flex-1 items-center gap-0 sm:gap-1">
       <Button className="size-11 shrink-0" variant="ghost" size="icon" onClick={onMenu} aria-label="Toggle navigation" aria-controls="module-navigation" aria-expanded={menuOpen}><Menu /></Button>
       {active !== "home" && <Button className="hidden size-11 shrink-0 sm:inline-flex" variant="ghost" size="icon" onClick={goBack} aria-label="Back"><ChevronLeft /></Button>}
+      <span role="img" aria-label="Indonesia Journey Virtual" className="header-logo mx-2 hidden shrink-0 md:block" style={{ "--wordmark-image": "url('/image_0.png')" }} />
+      <span aria-hidden="true" className="mr-1 hidden h-8 w-px shrink-0 bg-border md:block" />
       {flight && <FlightBlock flight={flight} />}
     </div>
     <div className="flex shrink-0 items-center gap-0 sm:gap-2">
