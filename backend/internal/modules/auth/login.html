@@ -112,6 +112,7 @@
                             <span>vAMSYS booking<small>Load your active vAMSYS booking</small></span></label>
                         <label class="choice"><input type="radio" name="dispatch_source" value="simbrief">
                             <span>SimBrief<small>Load your latest SimBrief OFP</small></span></label>
+                        <p class="hint" id="booking-hint" role="status">Want to fly with SimBrief later? Set your SimBrief ID on the Profile page after you sign in.</p>
                     </fieldset>
                     <div class="form-group" id="simbrief-group">
                         <label class="label" for="simbrief_id">SimBrief username or ID</label>
@@ -164,6 +165,7 @@
         const sync = () => {
             const simbrief = radios.value === 'simbrief';
             group.hidden = !simbrief;
+            document.getElementById('booking-hint').hidden = simbrief;
             field.required = simbrief;
         };
         const restore = () => {

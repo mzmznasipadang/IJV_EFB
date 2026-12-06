@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { RotateCw, TriangleAlert } from "lucide-react"
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCw, TriangleAlert } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -67,6 +67,33 @@ function layout(runways) {
   return drawn.map((item, i) => ({ ...item, ends: points[i].map(place) }))
 }
 
+// Wind streaks drift downwind across the diagram; seeded so they stay put between renders.
+const STREAKS = Array.from({ length: 60 }, (_, i) => {
+  const r = n => ((Math.sin(i * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1
+  return { x: r(1), offset: r(2), length: 14 + r(3) * 18 }
+})
+
+function WindStreaks({ direction, speed }) {
+  const [still, setStill] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches)
+  useEffect(() => {
+    const query = matchMedia("(prefers-reduced-motion: reduce)")
+    const sync = () => setStill(query.matches)
+    query.addEventListener("change", sync)
+    return () => query.removeEventListener("change", sync)
+  }, [])
+  if (still) return null
+  const reach = Math.hypot(W, H)
+  const seconds = Math.max(2.5, 16 / Math.sqrt(Math.max(speed, 1)))
+  // rotate(d) turns "up" into compass bearing d; the wind blows towards direction + 180
+  return <g transform={`rotate(${direction + 180} ${W / 2} ${H / 2})`} className="stroke-status-info" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+    {STREAKS.map(({ x, offset, length }, i) => <line key={i} x1={W / 2 - reach / 2 + x * reach} x2={W / 2 - reach / 2 + x * reach} y1={0} y2={length} opacity="0">
+      <animateTransform attributeName="transform" type="translate" values={`0 ${H / 2 + reach / 2}; 0 ${H / 2 - reach / 2 - length}`}
+        dur={`${seconds}s`} begin={`${-offset * seconds}s`} repeatCount="indefinite" />
+      <animate attributeName="opacity" values="0;0.55;0.55;0" keyTimes="0;0.15;0.85;1" dur={`${seconds}s`} begin={`${-offset * seconds}s`} repeatCount="indefinite" />
+    </line>)}
+  </g>
+}
+
 function Diagram({ airport, runways, ends, wind, activeLabel }) {
   const geometry = useMemo(() => layout(runways), [runways])
   if (!geometry) return null
@@ -75,6 +102,8 @@ function Diagram({ airport, runways, ends, wind, activeLabel }) {
   const label = `Aerodrome diagram for ${airport}, north up. Estimated active runways: ${activeLabel}.` +
     (showWind ? ` Wind from ${Math.round(wind.direction)} degrees at ${wind.speed} knots.` : "")
   return <svg className="h-auto w-full rounded-sm border border-border bg-muted" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
+    <clipPath id={`runway-clip-${airport}`}><rect width={W} height={H} /></clipPath>
+    {showWind && <g clipPath={`url(#runway-clip-${airport})`}><WindStreaks direction={wind.direction} speed={wind.speed} /></g>}
     {geometry.map(({ index, runway, ends: [p, q] }) => {
       const idents = [runway.le, runway.he]
       const isActive = idents.some(ident => active.has(`${index}:${ident}`))
@@ -91,48 +120,67 @@ function Diagram({ airport, runways, ends, wind, activeLabel }) {
         })}
       </g>
     })}
-    <g transform="translate(30 56)" className="stroke-foreground" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <g transform="translate(16 26) scale(0.42)" className="stroke-foreground" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M0 20V-12M-5 -4L0 -12L5 -4" />
       <text x="0" y="-22" textAnchor="middle" className="fill-foreground stroke-none font-mono text-[15px] font-semibold">N</text>
     </g>
     {showWind && <g aria-hidden="true">
-      <path transform={`translate(${W - 36} 60) rotate(${wind.direction + 180})`} d="M0 18V-18M-6 -10L0 -18L6 -10"
+      <path transform={`translate(${W - 20} 24) rotate(${wind.direction + 180}) scale(0.42)`} d="M0 18V-18M-6 -10L0 -18L6 -10"
         className="stroke-status-info" fill="none" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-      <text x={W - 36} y="98" textAnchor="middle" className="fill-foreground font-mono text-[14px]">{String(Math.round(wind.direction)).padStart(3, "0")}°</text>
+      <text x={W - 20} y="42" textAnchor="middle" className="fill-foreground font-mono text-[7px]">{String(Math.round(wind.direction)).padStart(3, "0")}°</text>
     </g>}
   </svg>
 }
 
-function crossTone(end) {
-  const cross = Math.max(end.crosswind ?? 0, end.gustCrosswind ?? 0)
-  if (cross >= 30) return ["text-status-danger", "Very strong crosswind"]
-  if (cross >= 20) return ["text-status-warning", "Strong crosswind"]
-  return ["", null]
+function crossTone(cross) {
+  if (cross >= 30) return ["bg-status-danger-bg text-status-danger", "Very strong crosswind"]
+  if (cross >= 20) return ["bg-status-warning-bg text-status-warning", "Strong crosswind"]
+  return ["bg-status-success-bg text-status-success", null]
+}
+
+// Wind components box like bluedot: crosswind arrow points to the side the wind comes from; headwind ↓ (into the nose), tailwind ↑.
+function WindIndicator({ end }) {
+  if (end.headwind === null || end.crosswind === null) return null
+  const cross = Math.max(end.crosswind, end.gustCrosswind ?? 0)
+  const [crossClass, crossWord] = crossTone(cross)
+  const CrossArrow = end.crossSide === "L" ? ArrowLeft : ArrowRight
+  const AlongArrow = end.tailwind ? ArrowUp : ArrowDown
+  const along = Math.max(Math.abs(end.headwind), Math.abs(end.gustHeadwind ?? end.headwind))
+  const row = "flex min-w-28 items-center justify-between gap-4 px-3 py-1.5 font-mono text-sm font-semibold"
+  return <dl className="shrink-0 overflow-hidden rounded-sm" aria-label={`Wind components for runway ${end.end}`}>
+    <div className={`${row} ${crossClass}`}>
+      <dt><CrossArrow className="size-4" aria-hidden="true" /><span className="sr-only">Crosswind from the {end.crossSide === "L" ? "left" : "right"}{crossWord ? `, ${crossWord.toLowerCase()}` : ""}</span></dt>
+      <dd>{knots(cross)}</dd>
+    </div>
+    <div className={`${row} ${end.tailwind ? "bg-status-danger-bg text-status-danger" : "bg-status-success-bg text-status-success"}`}>
+      <dt><AlongArrow className="size-4" aria-hidden="true" /><span className="sr-only">{end.tailwind ? "Tailwind" : "Headwind"}</span></dt>
+      <dd>{knots(along)}</dd>
+    </div>
+  </dl>
 }
 
 function EndCard({ end, runway }) {
-  const [crossClass, crossWord] = crossTone(end)
-  const head = end.headwind
-  const gustHead = end.gustHeadwind
-  const gusting = end.gustCrosswind !== null && end.gustCrosswind !== end.crosswind
   const size = [runway.length_m, runway.width_m].map(value => (value == null ? "—" : Math.round(value)))
-  return <li className="space-y-3 rounded-sm border border-border bg-muted p-3">
-    <div className="flex flex-wrap items-center gap-2">
-      <h4 className="font-mono text-lg font-semibold">{end.end}</h4>
-      {end.active && <Badge className="bg-status-info-bg text-status-info">Estimated active</Badge>}
-      {end.closed && <Badge variant="destructive">Closed</Badge>}
+  const gusting = end.gustHeadwind !== null && (end.gustHeadwind !== end.headwind || end.gustCrosswind !== end.crosswind)
+  return <li className="space-y-3 rounded-sm border border-border bg-card p-3">
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0 space-y-1">
+        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Runway</p>
+        <h4 className={`font-mono text-3xl leading-none font-semibold ${end.active ? "text-primary" : ""}`}>{end.end}</h4>
+        <div className="flex flex-wrap gap-1.5">
+          {end.active && <Badge className="bg-status-info-bg text-status-info">Estimated active</Badge>}
+          {end.closed && <Badge variant="destructive">Closed</Badge>}
+        </div>
+      </div>
+      <WindIndicator end={end} />
     </div>
-    <StatGrid className="sm:grid-cols-2">
-      <Stat label={end.tailwind ? "Tailwind" : "Headwind"}
-        value={head === null ? "—" : <span className={end.tailwind ? "text-status-warning" : ""}>{knots(head)}</span>}
-        hint={gustHead !== null && gustHead !== head ? `Gust ${knots(gustHead)}` : undefined} />
-      <Stat label="Crosswind"
-        value={end.crosswind === null ? "—" : <span className={crossClass}>{knots(end.crosswind)} {end.crossSide}</span>}
-        hint={[gusting ? `Gust ${knots(end.gustCrosswind)}` : null, crossWord].filter(Boolean).join(" · ") || undefined} />
-      <Stat label="Size" value={`${size[0]} × ${size[1]} m`} />
-      <Stat label="True bearing" value={bearing(end.heading)} />
-      <Stat label="Surface" value={runway.surface || "—"} className="col-span-2" />
+    {end.active && <div className="h-1.5 rounded-full bg-primary" aria-hidden="true" />}
+    <StatGrid className="border-t border-dashed border-border pt-3 sm:grid-cols-3">
+      <Stat label="Dimensions" value={`${size[0]} × ${size[1]} m`} />
+      <Stat label="Bearing" value={bearing(end.heading)} />
+      <Stat label="Surface" value={runway.surface || "—"} />
     </StatGrid>
+    {gusting && <p className="text-xs text-muted-foreground">Includes gusts: steady {knots(end.headwind)} {end.tailwind ? "tail" : "head"}, {knots(end.crosswind)} cross.</p>}
   </li>
 }
 
