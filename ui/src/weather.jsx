@@ -87,10 +87,10 @@ function reportTime(input) {
 }
 
 export const categoryStyles = {
-  VFR: "bg-metar-vfr text-white",
-  MVFR: "bg-metar-mvfr text-white",
-  IFR: "bg-metar-ifr text-white",
-  LIFR: "bg-metar-lifr text-white",
+  VFR: "bg-metar-vfr text-metar-ink",
+  MVFR: "bg-metar-mvfr text-metar-ink",
+  IFR: "bg-metar-ifr text-metar-ink",
+  LIFR: "bg-metar-lifr text-metar-ink",
 }
 
 function conditionsIcon(observed) {

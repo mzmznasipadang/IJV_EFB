@@ -3,7 +3,7 @@ import { cn } from "cn"
 function Stat({ label, value, hint, className, ...props }) {
   return (
     <div data-slot="stat" className={cn("min-w-0 space-y-0.5", className)} {...props}>
-      <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{label}</dt>
+      <dt className="text-xs font-semibold tracking-[0.03em] text-muted-foreground uppercase">{label}</dt>
       <dd className="font-mono text-base font-semibold tabular-nums break-words">{value}</dd>
       {hint && <dd className="text-xs text-muted-foreground">{hint}</dd>}
     </div>

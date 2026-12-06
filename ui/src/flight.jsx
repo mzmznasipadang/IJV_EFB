@@ -369,8 +369,8 @@ export function FlightFolder({ flight, setFlight, airports, openWeather, openCha
       </Alert>}
       <TabsContent forceMount className="mt-3 data-[state=inactive]:hidden" value="briefing">
         <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,17.5rem)]">
-          <section className="order-1 min-w-0 overflow-hidden rounded-lg border border-[#5475b1] bg-route text-route-foreground lg:col-start-1 lg:row-start-1" aria-label="Flight summary">
-            <div className="flex items-center gap-2 border-b border-[#5475b1] px-4 py-3 sm:px-5">
+          <section className="order-1 min-w-0 overflow-hidden rounded-sm border border-route-rule bg-route text-route-foreground lg:col-start-1 lg:row-start-1" aria-label="Flight summary">
+            <div className="flex items-center gap-2 border-b border-route-rule px-4 py-3 sm:px-5">
               <Plane className="size-4 text-route-muted" /><h2 className="section-title">Flight route</h2>
             </div>
             <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-3 px-4 py-5 sm:px-5 sm:py-6">
@@ -385,7 +385,7 @@ export function FlightFolder({ flight, setFlight, airports, openWeather, openCha
                 <span className="hidden h-px w-8 bg-route-muted/60 sm:block xl:w-16" /><ArrowRight className="size-5" /><span className="hidden h-px w-8 bg-route-muted/60 sm:block xl:w-16" />
               </div>
             </div>
-            <dl className="border-t border-[#5475b1] bg-black/10 px-4 py-3 sm:px-5">
+            <dl className="border-t border-route-rule bg-black/10 px-4 py-3 sm:px-5">
               <div className="flex flex-wrap gap-x-3 gap-y-1"><dt className="text-xs font-medium text-route-muted">Route</dt><dd className="min-w-0 break-words font-mono text-xs text-route-foreground">{field(flight.general, "route") || "—"}</dd></div>
             </dl>
           </section>

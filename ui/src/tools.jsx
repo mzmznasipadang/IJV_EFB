@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import { field, flightNotams, flightNumber, windLevels, windMatrix } from "./dispatch"
+import { field, flightNotams, flightNumber, notamKey, windLevels, windMatrix } from "./dispatch"
 import { PageBanner } from "./page-banner"
 
 export function Performance({ flight }) {
@@ -80,14 +80,14 @@ export function Notams({ flight, embedded = false, read = {}, markRead }) {
             : `The dispatch lists no NOTAMs for ${group.code}.`}</p>}
           {group.notams.map((notam, index) => {
             const from = notamTime(notam.date_effective), to = notamTime(notam.date_expire)
-            const key = JSON.stringify([group.code, notam.notam_id, notam.date_effective, notam.date_expire, notam.text])
+            const key = notamKey(group.code, notam)
             const isRead = read[key] === true
             const collapsed = isRead && !expanded[key]
             const textId = `notam-${tab}-${index}`
             return <article key={notam.notam_id || index} className={`panel p-4${collapsed ? "" : " space-y-2"}${isRead ? " bg-read-bg" : ""}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-sm font-semibold">{notam.notam_id}</span>
-                {notam.score > 0 && <Badge variant="destructive">Priority</Badge>}
+                {notam.score > 0 && <Badge variant="priority">Priority</Badge>}
                 {notam.notam_qcode_subject && <Badge variant="outline">{[notam.notam_qcode_subject, notam.notam_qcode_status].filter(Boolean).join(" · ")}</Badge>}
                 {(from || to) && <span className="secondary-copy ml-auto">{from} – {to}</span>}
                 {isRead && <Badge variant="outline">Read</Badge>}

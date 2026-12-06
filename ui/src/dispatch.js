@@ -155,6 +155,8 @@ export function flightNotams(flight) {
     .map(({ airport, role }) => ({ code: field(airport, "icao_code"), role, notams: rankNotams(airport.notam) }))
 }
 
+export const notamKey = (code, notam) => JSON.stringify([code, notam.notam_id, notam.date_effective, notam.date_expire, notam.text])
+
 // NOTAM counts for the dashboard phases, matching the NOTAMs page groups; null when the phase has no airport
 export function phaseNotamCounts(flight) {
   if (flight?.bookingOnly) return { departure: null, alternates: null, arrival: null }

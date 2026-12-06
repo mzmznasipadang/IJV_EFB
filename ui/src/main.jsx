@@ -1,17 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import {
-  BookMarked, BookOpen, Calculator, CalendarDays, ChartColumnIncreasing, ChevronDown, ChevronLeft, ClipboardCheck, Clock as ClockIcon, CloudSun, Database, Droplet,
-  ExternalLink, FileText, Fuel, Gauge, Globe, House, LifeBuoy, LogOut, Map, Menu, NotebookPen, Radio, Settings as SettingsIcon, Shield, TriangleAlert,
-  UserCircle, Users, Wifi, WifiOff, Wind, X,
-} from "lucide-react"
 import { createRoot } from "react-dom/client"
-import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Charts, Checklists } from "./documents"
 import { flightNetwork, sendTelex, validCallsign } from "./acars"
 import { Acars } from "./acars-page"
 import { dispatchId, field, flightAircraft, flightAirports, flightNumber, fooNameKey, importDispatch, importVamsysDispatch, loadDispatch, loadNavlogEntries, saveDispatch, saveNavlogEntries, withFooName } from "./dispatch"
-import { FlightFolder, ofpViews } from "./flight"
+import { FlightFolder } from "./flight"
 import { Home } from "./home"
 import { loadsheetTelex } from "./loadsheet"
 import { generateManifest } from "./manifest"
@@ -20,8 +13,9 @@ import { FlightMap, FuelMonitoring, Navlog } from "./navlog"
 import { Manifest, Notams, Notes, Performance, WindMatrix } from "./tools"
 import { Logbook, Roster, Statistics } from "./records"
 import { Weather } from "./weather"
-import { appearanceOptions, useAppearance } from "./appearance"
+import { Header } from "./header"
 import { Profile } from "./profile"
+import { Sidebar } from "./sidebar"
 import { Settings } from "./settings"
 import { TaxiOverspeed } from "./taxi"
 import "@fontsource-variable/inter/wght.css"
@@ -30,152 +24,28 @@ import "./index.css"
 const config = JSON.parse(document.getElementById("efb-config").textContent)
 const dispatchKey = `ijv-efb-dispatch:${config.pilotCallsign}`
 const navlogKey = `ijv-efb-navlog:${config.pilotCallsign}`
-// Sidebar groups, Mission+ style. Item: [page, flight folder view, label, icon, needs a dispatch]; `soon` items are listed but unavailable, `href` items open vAMSYS.
-const navGroups = [
-  [null, [["home", null, "Home", House]]],
-  ["Flight briefing", [
-    ["flight", "ofp", "OFP", FileText, true],
-    ["navlog", null, "Navlog", Map, true],
-    ["winds", null, "Wind Matrix", Wind, true],
-    ["fuel", null, "Fuel Monitoring", Fuel, true],
-    ["notams", null, "NOTAMs", TriangleAlert, true],
-    ["weather", null, "Weather", CloudSun],
-    ["diversion", null, "Diversion", LifeBuoy, true],
-    ["charts", null, "Charts", BookOpen],
-    ...(config.acars ? [["acars", null, "ACARS", Radio]] : []),
-  ]],
-  ["Performance & operations", [
-    ["performance", null, "Performance", Calculator, true],
-    ["manifest", null, "Manifest", Users, true],
-    ["checklists", null, "Checklists", ClipboardCheck],
-    ["notes", null, "Notes", NotebookPen],
-    ["soon", null, "Fuel Req", Droplet],
-    ["soon", null, "NOTOC", ClipboardCheck],
-    ["soon", null, "Delay Codes", ClockIcon],
-    ["soon", null, "Air Safety Report", Shield],
-  ]],
-  ["Pilot", [
-    ["roster", null, "Roster", CalendarDays],
-    ["statistics", null, "Statistics", ChartColumnIncreasing],
-    ["logbook", null, "Logbook", BookMarked],
-    ["map", null, "Map", Globe],
-    ["taxi", null, "Taxi Overspeed", Gauge],
-    ["href", "https://vamsys.io/phoenix/flight-center/booking", "vAMSYS", Database],
-    ["profile", null, "Profile", UserCircle],
-    ["settings", null, "Settings", SettingsIcon],
-  ]],
-]
-
-function Dock({ active, flightView, hasFlight, navigate, openFlightView, open, onClose }) {
-  const close = useRef(null)
-  useEffect(() => {
-    if (!open) return
-    const frame = requestAnimationFrame(() => close.current?.focus())
-    function escape(event) { if (event.key === "Escape") onClose() }
-    window.addEventListener("keydown", escape)
-    return () => { cancelAnimationFrame(frame); window.removeEventListener("keydown", escape) }
-  }, [open])
-  return <>
-    {open && <button className="nav-scrim" type="button" aria-label="Close navigation" onClick={onClose} />}
-    <aside id="module-navigation" className={`module-dock ${open ? "is-open" : ""}`} aria-label="EFB navigation">
-      <div className="module-dock-header"><strong>Flight deck</strong><Button ref={close} variant="ghost" size="icon" className="nav-close" onClick={onClose} aria-label="Close navigation"><X /></Button></div>
-      <nav className="module-dock-list" aria-label="Modules">
-        {navGroups.map(([title, items]) => <div key={title ?? "main"} role="group" aria-label={title ?? "Main"} className="module-dock-group">
-          {title && <p className="module-dock-heading">{title}</p>}
-          {items.map(([id, view, label, Icon, needsFlight]) => id === "href"
-            ? <Button key={label} asChild variant="ghost" className="dock-button"><a href={view} target="_blank" rel="noopener noreferrer" onClick={onClose}>
-              <Icon aria-hidden="true" />{label}<ExternalLink className="ml-auto opacity-70" aria-hidden="true" /><span className="sr-only"> (opens in new tab)</span>
-            </a></Button>
-            : id === "soon"
-              ? <Button key={label} variant="ghost" className="dock-button" disabled><Icon aria-hidden="true" />{label}<span className="dock-note">Soon</span></Button>
-              : <Button key={label} variant="ghost" className="dock-button"
-                disabled={needsFlight && !hasFlight} title={needsFlight && !hasFlight ? "Import a dispatch first" : undefined}
-                aria-current={active === id && (!view || view === flightView || (view === "ofp" && ofpViews.includes(flightView))) ? "page" : undefined}
-                onClick={() => { onClose(); view ? openFlightView(view) : navigate(id) }}>
-                <Icon aria-hidden="true" />{label}
-              </Button>)}
-        </div>)}
-      </nav>
-    </aside>
-  </>
-}
-
-function Clock() {
-  const [time, setTime] = useState(() => new Date())
-  useEffect(() => {
-    const timer = setInterval(() => setTime(new Date()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  return <time className="shrink-0 font-mono text-xs font-semibold tabular-nums sm:text-sm" aria-label="UTC clock">
-    {time.toISOString().slice(11, 16)}Z
-  </time>
-}
-
-function ConnectionStatus() {
-  const [online, setOnline] = useState(() => navigator.onLine)
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine)
-    window.addEventListener("online", update)
-    window.addEventListener("offline", update)
-    return () => {
-      window.removeEventListener("online", update)
-      window.removeEventListener("offline", update)
-    }
-  }, [])
-  const Icon = online ? Wifi : WifiOff
-  const label = online ? "Browser online" : "Browser offline"
-  return <span className="home-connection" data-online={online} role="status" aria-label={label} title={label}><Icon aria-hidden="true" /></span>
-}
-
-function Toolbar({ active, flight, goBack, accountOpen, setAccountOpen, setMenuOpen, menuOpen }) {
-  const [appearance, chooseAppearance] = useAppearance()
-  const origin = field(flight?.origin, "icao_code")
-  const destination = field(flight?.destination, "icao_code")
-  return <header className={active === "home" ? "app-toolbar home-toolbar" : "app-toolbar"}>
-    <div className="flex min-w-0 items-center gap-2">
-      <Button className="toolbar-button menu-trigger" variant="outline" size="icon" onClick={() => setMenuOpen(true)} aria-label="Open navigation" aria-expanded={menuOpen} aria-controls="module-navigation"><Menu /></Button>
-      {active !== "home" && <Button className="toolbar-button back-trigger" variant="outline" size="icon" onClick={goBack} aria-label="Back"><ChevronLeft /></Button>}
-      <div className="clock-tile"><Clock /></div>
-      {flight && active !== "home" && <span className="toolbar-flight">
-        {flightNumber(flight) && <strong>{flightNumber(flight)}</strong>} <span className="font-mono">{origin} → {destination}</span>
-      </span>}
-    </div>
-    <div className="toolbar-account">
-      {active === "home" && <ConnectionStatus />}
-      <DropdownMenu open={accountOpen} onOpenChange={setAccountOpen}>
-        <DropdownMenuTrigger asChild>
-          <Button className="toolbar-button account-trigger" variant="outline" aria-label="Pilot account">
-            <UserCircle />
-            {active === "home" ? <>
-              <span className="account-name">{config.pilotName.replace(/^Capt\.\s+/i, "")}</span>
-              <span className="account-callsign">{config.pilotCallsign}</span>
-            </> : <span>{config.pilotCallsign}</span>}
-            <ChevronDown className="account-chevron" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuLabel>{config.pilotName}</DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Appearance</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={appearance} onValueChange={chooseAppearance} aria-label="Appearance">
-            {appearanceOptions.map(([value, label, Icon]) => <DropdownMenuRadioItem key={value} value={value}>
-              <Icon aria-hidden="true" />{label}
-            </DropdownMenuRadioItem>)}
-          </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          {/* Logout is POST-only; the menu unmounts before a native form inside it could submit */}
-          <DropdownMenuItem onSelect={() => { localStorage.removeItem(dispatchKey); localStorage.removeItem(navlogKey); fetch("/ops/index.php?logout=1", { method: "POST" }).finally(() => location.assign("/index.php")) }}><LogOut />Sign out</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  </header>
-}
+const collapsedKey = "ijv-efb-sidebar-collapsed"
 
 function App() {
   const [pages, setPages] = useState(() => config.acars && /^\/acars\/?$/.test(location.pathname) ? ["home", "acars"] : ["home"])
   const active = pages.at(-1)
-  const [accountOpen, setAccountOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem(collapsedKey) === "1" } catch { return false }
+  })
+
+  function onMenu() {
+    if (!matchMedia("(min-width: 768px)").matches) return setMenuOpen(true)
+    const next = !collapsed
+    setCollapsed(next)
+    try { localStorage.setItem(collapsedKey, next ? "1" : "0") } catch {}
+  }
+
+  function signOut() {
+    localStorage.removeItem(dispatchKey)
+    localStorage.removeItem(navlogKey)
+    fetch("/ops/index.php?logout=1", { method: "POST" }).finally(() => location.assign("/index.php"))
+  }
   const [flight, setFlight] = useState(null)
   const [flightView, setFlightView] = useState("briefing")
   const [weatherAirport, setWeatherAirport] = useState("")
@@ -357,8 +227,9 @@ function App() {
   }
 
   return <>
-    <Toolbar active={active} flight={flight} goBack={goBack} accountOpen={accountOpen} setAccountOpen={setAccountOpen} setMenuOpen={setMenuOpen} menuOpen={menuOpen} />
-    <main className={active === "home" ? "workspace home-workspace with-sidebar" : "workspace with-sidebar"}>
+    <Header active={active} flight={flight} flightView={flightView} goBack={goBack} onMenu={onMenu} menuOpen={menuOpen} navigate={navigate} openFlightView={openFlightView}
+      notamRead={navlogEntries.notams} config={config} onSignOut={signOut} />
+    <main className={`workspace with-sidebar${active === "home" ? " home-workspace" : ""}${collapsed ? " sidebar-collapsed" : ""}`}>
       {startup && active !== "acars" && <p className={`panel mb-3 px-4 py-3 text-sm ${startup.error ? "text-destructive" : "secondary-copy"}`} role="status">{startup.text}</p>}
       <div hidden={active !== "home"}><Home flight={flight} entries={navlogEntries} liveProgress={active === "home" && config.liveProgress} navigate={navigate} openFlightView={openFlightView} openWeather={openAirportWeather}
         hasSimbrief={Boolean(config.simbriefId)} /></div>
@@ -387,7 +258,7 @@ function App() {
       {active === "taxi" && <div><TaxiOverspeed /></div>}
       {config.acars && <div hidden={active !== "acars"}><Acars showInbox={active === "acars" && config.acarsInboxConfigured} /></div>}
     </main>
-    <Dock active={active} flightView={flightView} hasFlight={Boolean(flight)} navigate={navigate} openFlightView={openFlightView} open={menuOpen} onClose={() => setMenuOpen(false)} />
+    <Sidebar active={active} flightView={flightView} hasFlight={Boolean(flight)} navigate={navigate} openFlightView={openFlightView} open={menuOpen} onClose={() => setMenuOpen(false)} collapsed={collapsed} acars={config.acars} />
   </>
 }
 

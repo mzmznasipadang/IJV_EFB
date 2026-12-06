@@ -12,28 +12,38 @@ colors:
   input: "#76859c"
   primary: "#09295f"
   accent: "#edf2fb"
+  primary-foreground: "#ffffff"
   ring: "#2d5ba5"
-  route: "#214575"
-  route-banner: "#4155a6"
+  route: "#4155a6"
   route-footer: "#33458f"
   route-rule: "#899ae0"
-  data-accent: "#16376e"
-  dock-active: "#ffa824"
-  briefing-surface: "#f2f5fc"
-  briefing-outline: "#cbd6ee"
-  briefing-ink: "#27386b"
-  status-success: "#177245"
-  status-success-bg: "#dcf5e5"
-  status-warning: "#7a4f00"
-  status-warning-bg: "#fff0cc"
-  status-danger: "#a21f36"
-  status-danger-bg: "#fbe3e7"
-  status-info: "#1f4f9a"
-  status-info-bg: "#e1ebfa"
+  route-ink: "#ffffff"
+  route-ink-muted: "#e4eaff"
+  route-track: "#e4eaff4d"
+  data: "#16376e"
+  dock-active: "#1fa8c9"
+  dock-ink: "#15213d"
+  tile-surface: "#f2f5fc"
+  tile-outline: "#cbd6ee"
+  tile-ink: "#27386b"
+  success: "#177245"
+  success-bg: "#dcf5e5"
+  warning: "#7a4f00"
+  warning-bg: "#fff0cc"
+  danger: "#a21f36"
+  danger-bg: "#fbe3e7"
+  info: "#1f4f9a"
+  info-bg: "#e1ebfa"
+  priority-badge-bg: "#a21f36"
+  priority-badge-ink: "#ffffff"
   metar-vfr: "#16753c"
   metar-mvfr: "#265ba8"
   metar-ifr: "#a32837"
-  metar-lifr: "#723c87"
+  metar-lifr: "#b3238a"
+  metar-ink: "#ffffff"
+  ijv-navy: "#003764"
+  ijv-blue: "#0151a2"
+  ijv-plum: "#654f61"
 typography:
   page-title:
     fontFamily: "Inter Variable, Inter, system-ui, sans-serif"
@@ -55,11 +65,36 @@ typography:
     fontFamily: "Inter Variable, Inter, system-ui, sans-serif"
     fontSize: "0.75rem"
     fontWeight: 600
-    letterSpacing: "0.025em"
+    letterSpacing: "0.06em"
   data:
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace"
+    fontFamily: "B612 Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "1rem"
     fontWeight: 600
+  stat-label:
+    fontFamily: "Inter Variable, Inter, system-ui, sans-serif"
+    fontSize: "0.75rem"
+    fontWeight: 600
+    letterSpacing: "0.03em"
+  caption:
+    fontFamily: "Inter Variable, Inter, system-ui, sans-serif"
+    fontSize: "0.75rem"
+    fontWeight: 400
+  button:
+    fontFamily: "Inter Variable, Inter, system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 600
+  route-code:
+    fontFamily: "B612 Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
+    fontSize: "1.6rem"
+    fontWeight: 600
+  tile-value:
+    fontFamily: "B612 Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
+    fontSize: "1.5rem"
+    fontWeight: 600
+  report:
+    fontFamily: "B612 Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
+    fontSize: "0.8125rem"
+    fontWeight: 400
 rounded:
   sm: "4px"
   md: "6px"
@@ -92,7 +127,7 @@ components:
 
 **Creative North Star: "The Cockpit Briefing Card"**
 
-A flight-deck briefing sheet rendered as an app: quiet slate panels, one confident indigo route banner, and monospaced flight data that is always the loudest thing on a card. Mode is **Operate**: a pilot on a tablet or desktop, often at night, scanning a dispatch before departure. Scanability, consistency and big touch targets outrank expression. Personality lives in details (route progress bar, amber active-dock marker, METAR category colours), never in decoration.
+A flight-deck briefing sheet rendered as an app: quiet slate panels, one confident indigo route banner, and monospaced flight data that is always the loudest thing on a card. Mode is **Operate**: a pilot on a tablet or desktop, often at night, scanning a dispatch before departure. Scanability, consistency and big touch targets outrank expression. Personality lives in details (route progress bar, cyan active-dock marker, METAR category colours), never in decoration.
 
 The look is modelled on Airbus Mission+ and the SIA Virtual "bluedot" EFB: flat tonal layering with a single soft ambient shadow, tight 4px corners, hairline borders, and an indigo/navy palette that works equally in light and dark.
 
@@ -122,55 +157,72 @@ Navy-ink on cool grey in light; blue-grey slate with pastel ink in dark. Tokens 
 | Focus ring | `--ring` | `#2d5ba5` | `#94b9ff` |
 | Data ink (reports) | `--data-accent` | `#16376e` | `#c3daff` |
 
-### Accent / route
-- **Primary** `--primary` (#09295f light, #a6c6ff dark): primary buttons, active tabs, toolbar glyphs.
-- **Route indigo** `#4155a6` (rule `#899ae0`, footer `#33458f`): `.route-banner` only. Text on it is white / `--route-muted` `#e4eaff`.
+### Route, dock, brand
+- **Primary** `--primary` (`#09295f` / `#a6c6ff`), `--primary-foreground` (`#ffffff` / `#122440`): the one primary button, active tabs, toolbar glyphs.
+- **Route card** (`.route-banner` only): `--route` `#4155a6` / `#3a4d98`; `--route-footer` `#33458f` / `#2e3e82`; `--route-rule` `#899ae0` / `#6f80c9` (border and rule above footer); `--route-foreground` = route-ink `#ffffff`; `--route-muted` = route-ink-muted `#e4eaff`; `--route-track` `#e4eaff4d` (unfilled progress, filled part is route-ink).
 - **Page banner gradient** `linear-gradient(110deg, #09275e, #284b87)`: `.page-banner`, white text.
-- **Dock active** `--dock-active` amber `#ffa824` (dark `#ffb44e`) with ink `#15213d`: the single "you are here" marker in the sidebar.
-- **Home red** `--home-red` `#b01c27` (dark `#ffacb9`): callsign chip and footer disclaimer only.
+- **Dock active** `--dock-active` **cyan** `#1fa8c9` / `#5fd4ee`, text `--dock-ink` `#15213d` (both themes): the single "you are here" marker. Cyan on purpose: red, amber, yellow and green are reserved for alerts and status.
+- **Data ink** `--data-accent` = data `#16376e` / `#c3daff`: mono operational text on `--muted` and card.
+- **Brand** (brand moments only, never status): `--ijv-navy` `#003764` (fill behind white; not text on dark), `--ijv-blue` `#0151a2` (fill behind white or text on light; callsign chip), `--ijv-plum` `#654f61` / `#a68ca1` (footer disclaimer; dark never takes white text). The logo's red, green and yellow are not tokens and are never used for decoration.
 
-### Briefing card surface (`--briefing-*`, light / dark)
-`surface #f2f5fc / #29364e`, `hover #e4ebfb / #354565`, `outline #cbd6ee / #4a5b7c`, `ink #27386b / #e6edff`. Used by `.briefing-tile`, `.briefing-card`, and the `Tile` component. Defined on `:root` as well as `.briefing`, so tiles work on any page.
+### Briefing tile (`--briefing-*` = tile-*, light / dark)
+`--briefing-surface` `#f2f5fc / #29364e`, `--briefing-outline` `#cbd6ee / #4a5b7c`, `--briefing-ink` `#27386b / #e6edff`; `hover #e4ebfb / #354565` is app-only. Used by `.briefing-tile`, `.briefing-card`, `Tile`. Defined on `:root` as well as `.briefing`.
 
-### Status (semantic; light / dark)
+### Status (`--status-*` = success/warning/danger/info; light / dark)
+Flight-deck alert convention (EASA CS 25.1322): **danger = warnings (red), warning = cautions (amber), info = advisories**.
 | Status | Text/icon `--status-*` | Fill `--status-*-bg` | Use |
 |---|---|---|---|
 | success | `#177245` / `#73d6a0` | `#dcf5e5` / `#203b30` | OK, online, done, read |
-| warning | `#7a4f00` / `#ffcf75` | `#fff0cc` / `#45381a` | Attention, stale, expiring |
-| danger | `#a21f36` / `#ffacb9` | `#fbe3e7` / `#4a2630` | Error, offline, priority |
-| info | `#1f4f9a` / `#a6c6ff` | `#e1ebfa` / `#233a5c` | Neutral notice, hint |
+| warning | `#7a4f00` / `#ffcf75` | `#fff0cc` / `#45381a` | Caution, stale, expiring |
+| danger | `#a21f36` / `#ffacb9` | `#fbe3e7` / `#4a2630` | Warning, error, offline |
+| info | `#1f4f9a` / `#a6c6ff` | `#e1ebfa` / `#233a5c` | Advisory, hint |
 
-Tailwind: `text-status-success`, `bg-status-success-bg`, `border-status-success/40`, etc. `--destructive` (`#a21f36` / `#ffacb9`) remains the destructive-action colour for buttons and `Alert variant="destructive"`; `--online` / `--offline` remain the connection glyph colours.
+Status pair = ink + fill + 1px border of the ink at 40% (`border-status-success/40`). **Priority badge:** `--priority-badge-bg` (danger `#a21f36` / danger-bg `#4a2630`) with `--priority-badge-ink` (card `#ffffff` / danger `#ffacb9`). `--destructive` stays the destructive-action colour; `--online` / `--offline` the connection glyphs.
 
-**Read state.** A NOTAM marked read uses the pastel green fill `--read-bg` (`#dcf5e5` light, `#203b30` dark; `bg-read-bg`) with a "Read" outline badge, and its text collapses behind a Show/Hide toggle.
+**Read state.** A NOTAM marked read uses `--read-bg` (`#dcf5e5` / `#203b30`) with a "Read" outline badge; its text collapses behind Show/Hide.
 
-### METAR flight category (same in both themes, white text)
-`VFR #16753c`, `MVFR #265ba8`, `IFR #a32837`, `LIFR #723c87` (`bg-metar-vfr`, ...). Map markers use the same hues (`navlog-map-briefing.js`). Always print the category word on the chip. Unknown category: neutral `--muted` surface, no colour.
+### METAR flight category (same in both themes, text `--metar-ink` `#ffffff`)
+`VFR #16753c`, `MVFR #265ba8`, `IFR #a32837`, `LIFR #b3238a` (magenta, as FAA/NWS draw it) (`bg-metar-vfr`, ...). Map markers use the same hues. Always print the category word. Unknown category: neutral `--muted` surface.
+
+### Shadows
+`--panel-shadow` = shadow-card: `0 2px 4px #10214012` / `0 2px 4px #070c1540`. `--home-shadow` = shadow-raised: `0 3px 6px #0c23401a` / `0 3px 6px #070c1566` (route card).
 
 ### Named Rules
-**The One Indigo Rule.** Exactly one indigo hero (route banner or page banner) per screen. Do not tint panels indigo.
-**The Words Beside Colour Rule.** Every status colour is paired with a label or icon; success/danger are never separated by hue alone.
-**The Token Rule.** Components read semantic tokens so dark mode works. The only permitted raw hex are the route banner, page banner, weather surface gradients and METAR hues.
+**The One Indigo Rule.** Exactly one indigo hero (route card or page banner) per screen. Do not tint panels indigo.
+**The Words Beside Colour Rule.** Every status colour is paired with a word or icon.
+**The Token Rule.** Components read semantic tokens so dark mode works. Permitted raw hex: page banner and weather surface gradients only.
 
 ## Typography
 
-**Sans:** Inter Variable, Inter, system-ui, sans-serif (`font-sans`, the body default).
-**Mono:** the Tailwind `font-mono` stack, for every piece of flight data: ICAO codes, flight numbers, times, weights, METAR/NOTAM text, counts.
+**Sans:** Inter Variable, Inter, system-ui, sans-serif (`font-sans`): words. Inter is not bundled.
+**Mono:** `"B612 Mono", ui-monospace, SFMono-Regular, Menlo, monospace` (`font-mono`, tabular numerals): every code, time, weight and count. B612 was drawn for cockpit displays, so 0/O and 1/I stay distinct. Bundled at `ui/src/fonts/` (400 and 700, OFL-1.1).
 
-**Character:** a quiet workhorse sans for labels and prose, and a mono voice for anything a pilot would read back.
+### Type scale (from `tokens.json`)
+| Style | Font | Size | Weight | Letter-spacing | Use |
+|---|---|---|---|---|---|
+| `page-title` | Inter | 1.5rem | 600 | -0.025em | One per screen |
+| `section-title` | Inter | 1rem | 600 | | Screen and panel-bar headings |
+| `body` | Inter | 0.875rem / 1.625 | 400 | | Paragraphs, alerts, descriptions |
+| `label` | Inter | 0.75rem | 600 | 0.06em | Uppercase, `muted-foreground`; case applied in CSS |
+| `stat-label` | Inter | 0.75rem | 600 | 0.03em | Uppercase term above a figure |
+| `caption` | Inter | 0.75rem | 400 | | Airport names, tile meta, route footer text |
+| `button` | Inter | 0.875rem | 600 | | Button and launcher tile labels |
+| `data` | Mono | 1rem | 600 | | Callsigns, ICAO codes, times, weights; tabular |
+| `route-code` | Mono | 1.6rem | 600 | | Airport codes on the route card |
+| `tile-value` | Mono | 1.5rem | 600 | | The one large figure on a status tile |
+| `report` | Mono | 0.8125rem | 400 | | NOTAM/METAR text as issued, capitals, `--data-accent` on `--muted` |
 
-### Hierarchy
-- **Page title** (600, `text-xl` → `sm:text-2xl`, 1.25, tracking-tight): `.page-title` inside the page banner. One `h1` per screen.
-- **Section title** (600, 1rem, tracking-tight): `.section-title` / `Section` heading (`h2`).
-- **Tile title** (600, 0.875rem): `.briefing-tile-head`.
-- **Body** (400, 0.875rem, 1.625): `.secondary-copy` for supporting text in `--muted-foreground`; cap prose at 65–75ch.
-- **Label** (600, 0.75rem, tracking-wide, uppercase, muted): field and stat labels, group headings (`.status-label`, `Stat` label).
-- **Data value** (mono 600, 1rem → 1.5rem for hero counts, `tabular-nums`): `Stat` value, `.briefing-count`, `.briefing-value`, `.route-code` (up to 1.875rem).
-- **Raw report** (mono, 0.8125–0.875rem, 1.625, `--data-accent`, on `--muted`): `.report`, `.ofp-document`.
+Do not use `muted-foreground` below 12px.
+
+### Content rules
+- Sentence case ("Mark as read"). Uppercase only for `label`, `stat-label`, the route card's "OPEN FLIGHT ›" and issued reports.
+- Native operational forms: `IJV404`, `WIII`, times with Z (`1435Z`), weights with space thousands and a unit (`6 420 kg`), true minus (`−142 fpm`).
+- Glyphs `›`, `→`, `−` as text. No emoji.
+- Errors name the cause, then the action.
 
 ### Named Rules
-**The Mono-For-Data Rule.** If it comes from a dispatch, METAR or aircraft, set it in mono with `tabular-nums`. Prose and labels stay in Inter.
-**The Sentence Case Rule.** Uppercase only for tiny labels (≤0.75rem) with tracking; never for headings or buttons.
+**The Mono-For-Data Rule.** If it comes from a dispatch, METAR or aircraft, set it in B612 Mono with `tabular-nums`. Prose and labels stay in Inter.
+**The Sentence Case Rule.** Uppercase only for the styles listed above; never for headings or buttons.
 
 ## Layout
 
@@ -225,7 +277,7 @@ Import from `@/components/ui/*`. Prefer these over new class names.
 The dispatch hero: indigo `#4155a6`, mono route code, progress track with plane, footer `dl` of mono figures. Dashboard only; do not reuse for generic content.
 
 ### Sidebar navigation (`.module-dock` in `main.jsx`)
-Mission+-style module rail on every page, Home included: fixed 16rem panel from 768px, a drawer behind the menu button on phones. Items are grouped under small uppercase headings (Flight briefing, Performance & operations, Pilot). The current page uses the amber `--dock-active` fill; modules that need a dispatch are disabled until one is loaded; unbuilt modules show a muted "Soon"; external links show an external-link icon.
+Mission+-style module rail on every page, Home included: fixed 16rem panel from 768px, a drawer behind the menu button on phones. Items are grouped under small uppercase headings (Flight briefing, Performance & operations, Pilot). The current page uses the cyan `--dock-active` fill with `--dock-ink` text; modules that need a dispatch are disabled until one is loaded; unbuilt modules show a muted "Coming soon"; external links show an external-link icon.
 
 ### Tile (`components/ui/tile.jsx`)
 `<Tile icon={Icon} title="Departure NOTAMs" value={3} meta="2 priority" tone="warning" onClick={…} />`. The `.briefing-tile` look: min-height 112px, 4px radius, head (icon + title), big mono `value`, small `meta`.

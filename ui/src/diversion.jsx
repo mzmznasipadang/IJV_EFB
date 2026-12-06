@@ -15,7 +15,9 @@ import { getAirportData } from "./weather"
 const radiusNm = 300
 const weatherCount = 10
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
-const categoryColors = { VFR: "#1a7f37", MVFR: "#1f5fbf", IFR: "#c62828", LIFR: "#a0207a", unknown: "#6b7280" }
+const categoryVars = { VFR: "--metar-vfr", MVFR: "--metar-mvfr", IFR: "--metar-ifr", LIFR: "--metar-lifr", unknown: "--muted-foreground" }
+// Leaflet takes literal colours, so resolve the CSS variable at use.
+const categoryColor = category => getComputedStyle(document.documentElement).getPropertyValue(categoryVars[category] ?? categoryVars.unknown).trim()
 
 async function getDiversionAirports([lat, lon], signal) {
   const query = new URLSearchParams({ diversion_airports: "1", lat, lon, radius: radiusNm })
@@ -72,7 +74,7 @@ export function Diversion({ flight, airports, entries = {}, openAipAvailable }) 
     position: [result.airport.lat, longitudeNear(result.airport.lon, position[1])],
     label: `${index + 1} ${result.airport.icao}`,
     title: `${result.airport.name} · ${result.category}${result.eligible ? "" : " · runway too short"}`,
-    color: result.eligible ? categoryColors[result.category] : categoryColors.unknown,
+    color: categoryColor(result.eligible ? result.category : "unknown"),
   })), [ranked, position])
   const selectId = useId()
   const runwayId = useId()
