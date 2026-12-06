@@ -59,6 +59,7 @@ func TestDetect(t *testing.T) {
 		{"taxi-out then straight into takeoff counts once", time.Second, cat(slow, run(20, 100, 40), ramp(45, 90, 5), run(3, 1500, 150)), 1},
 		{"bogus first altitude at elevated field", time.Second, cat(run(1, 0, 0), run(4, 1000, 10), run(10, 1000, 38), run(3, 1000, 10)), 1},
 		{"two events in one flight", time.Second, cat(slow, run(8, 100, 35), slow, run(8, 100, 35), slow), 2},
+		{"sparse track lifts off straight from a slow sample", 20 * time.Second, cat(slow, run(3, 1500, 150), run(3, 100, 10)), 0},
 	}
 	for _, tc := range tests {
 		positions := track(tc.points...)

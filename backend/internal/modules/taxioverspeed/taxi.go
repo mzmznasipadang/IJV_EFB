@@ -53,6 +53,9 @@ func Detect(positions []Position) []Event {
 	flush := func(end time.Time, takeoff bool) {
 		r := run
 		run = nil
+		if len(r) == 0 {
+			return
+		}
 		if takeoff {
 			// Walk back to the start of the final acceleration, then past its flat low-speed start.
 			i := len(r) - 1
