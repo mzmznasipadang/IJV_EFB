@@ -345,3 +345,8 @@ test("weights and fuel strip derives MDF and its margin, keeping missing figures
   const empty = weightsAndFuel({ bookingOnly: true })
   assert.deepEqual([empty.block, empty.toc, empty.mdf, empty.mdfMargin, empty.unit], [null, null, null, null, null])
 })
+
+test("fuel at TOC reads SimBrief v2 navlog arrays", async () => {
+  const { weightsAndFuel } = await import("./dispatch.js")
+  assert.equal(weightsAndFuel({ navlog: [{ ident: "WIII" }, { ident: "TOC", fuel_plan_onboard: "3900" }] }).toc, 3900)
+})

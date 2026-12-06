@@ -406,7 +406,7 @@ export function weightsAndFuel(flight) {
     return value === "" || value == null || !Number.isFinite(Number(value)) ? null : Number(value)
   }
   const fuel = key => amount(flight?.fuel, key)
-  const toc = [flight?.navlog?.fix ?? []].flat().find(fix => String(field(fix, "ident")).toUpperCase() === "TOC")
+  const toc = [flight?.navlog?.fix ?? flight?.navlog ?? []].flat().find(fix => String(field(fix, "ident")).toUpperCase() === "TOC")
   const takeoff = fuel("plan_takeoff")
   const landing = fuel("plan_landing") ?? (takeoff != null && fuel("enroute_burn") != null ? takeoff - fuel("enroute_burn") : null)
   const mdf = fuel("alternate_burn") != null && fuel("reserve") != null ? fuel("alternate_burn") + fuel("reserve") : null
