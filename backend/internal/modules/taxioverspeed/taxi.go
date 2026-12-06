@@ -1,11 +1,18 @@
 // Package taxioverspeed detects taxi overspeed events in a PIREP track and keeps the strike/ban ledger.
 package taxioverspeed
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 const (
 	LimitKt    = 30
-	MinSeconds = 6
+	MinSeconds = 3
+	// RulesVersion changes whenever detection rules change; older ledgers are rebuilt.
+	RulesVersion = 2
+	// The landing rollout exclusion ends this long after touchdown at the latest.
+	rolloutMax = 60 * time.Second
 	MaxStrikes = 3
 
 	// vAMSYS documents no numeric position phase codes, so ground vs airborne is inferred from altitude:
@@ -29,33 +36,52 @@ type Event struct {
 	MaxKt    int
 }
 
-// Detect returns taxi overspeed events: groundspeed above LimitKt continuously for more than MinSeconds.
-// Takeoff rolls (run ends airborne or reaches takeoffKt) and the landing rollout (until speed first
-// drops to LimitKt) are excluded. Positions must be oldest first.
+// Detect returns taxi overspeed events: groundspeed above LimitKt, from the first sample above the limit
+// to the first following sample at or below it (or the run's last sample), for more than MinSeconds.
+// A takeoff roll at the end of a run that ends airborne is trimmed off; a run reaching takeoffKt otherwise
+// (rejected takeoff) is excluded. The landing rollout ends at the first sample <= LimitKt or rolloutMax
+// after touchdown. Positions must be oldest first.
 func Detect(positions []Position) []Event {
 	if len(positions) == 0 {
 		return nil
 	}
-	dep, arr := positions[0].Alt, positions[len(positions)-1].Alt
+	dep, arr := medianAlt(positions[:min(5, len(positions))]), medianAlt(positions[max(0, len(positions)-5):])
 	airborne, rollout, peak := false, false, dep
+	var touchdown time.Time
 	var events []Event
 	var run []Position
-	flush := func(excluded bool) {
-		if len(run) > 1 && !excluded {
-			event := Event{Start: run[0].Time, Duration: run[len(run)-1].Time.Sub(run[0].Time)}
-			for _, p := range run {
-				event.MaxKt = max(event.MaxKt, p.GS)
-			}
-			if event.Duration > MinSeconds*time.Second && event.MaxKt < takeoffKt {
-				events = append(events, event)
-			}
-		}
+	flush := func(end time.Time, takeoff bool) {
+		r := run
 		run = nil
+		if takeoff {
+			// Walk back to the start of the final acceleration, then past its flat low-speed start.
+			i := len(r) - 1
+			for i > 0 && r[i-1].GS <= r[i].GS {
+				i--
+			}
+			for i < len(r)-1 && r[i+1].GS == r[i].GS {
+				i++
+			}
+			end, r = r[i].Time, r[:i]
+		}
+		if len(r) == 0 {
+			return
+		}
+		if end.IsZero() {
+			end = r[len(r)-1].Time
+		}
+		event := Event{Start: r[0].Time, Duration: end.Sub(r[0].Time)}
+		for _, p := range r {
+			event.MaxKt = max(event.MaxKt, p.GS)
+		}
+		if event.Duration > MinSeconds*time.Second && event.MaxKt < takeoffKt {
+			events = append(events, event)
+		}
 	}
 	for _, p := range positions {
 		peak = max(peak, p.Alt)
 		if !airborne && p.Alt > dep+airborneFt {
-			flush(true)
+			flush(time.Time{}, true)
 			airborne = true
 			continue
 		}
@@ -63,10 +89,10 @@ func Detect(positions []Position) []Event {
 			if p.Alt > arr+airborneFt || peak < arr+climbedFt {
 				continue
 			}
-			airborne, rollout = false, true
+			airborne, rollout, touchdown = false, true, p.Time
 		}
 		if rollout {
-			if p.GS > LimitKt {
+			if p.GS > LimitKt && p.Time.Sub(touchdown) < rolloutMax {
 				continue
 			}
 			rollout = false
@@ -74,11 +100,20 @@ func Detect(positions []Position) []Event {
 		if p.GS > LimitKt {
 			run = append(run, p)
 		} else {
-			flush(false)
+			flush(p.Time, false)
 		}
 	}
-	flush(false)
+	flush(time.Time{}, false)
 	return events
+}
+
+func medianAlt(ps []Position) int {
+	alts := make([]int, len(ps))
+	for i, p := range ps {
+		alts[i] = p.Alt
+	}
+	slices.Sort(alts)
+	return alts[len(alts)/2]
 }
 
 type Strike struct {
@@ -97,6 +132,7 @@ type Ledger struct {
 	RetrainingPirep *int64     `json:"retraining_pirep_id"`
 	ExpiryMonth     int        `json:"expiry_month"` // year*12+month-1 of the last monthly expiry applied
 	CheckedThrough  *time.Time `json:"checked_through"`
+	Rules           int        `json:"rules"` // RulesVersion the ledger was built with
 }
 
 type Pirep struct {

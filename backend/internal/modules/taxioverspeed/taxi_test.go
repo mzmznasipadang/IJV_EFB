@@ -34,17 +34,30 @@ func cat(parts ...[][2]int) (all [][2]int) {
 
 func TestDetect(t *testing.T) {
 	slow := run(3, 100, 10)
+	ramp := func(from, to, step int) (out [][2]int) {
+		for v := from; v <= to; v += step {
+			out = append(out, [2]int{100, v})
+		}
+		return
+	}
+	landing := cat(slow, run(3, 100, 40), run(3, 3000, 200), run(15, 100, 80))
 	tests := []struct {
 		name   string
 		step   time.Duration
 		points [][2]int
 		events int
 	}{
-		{"6.0s above limit is not an event", time.Second, cat(slow, run(7, 100, 35), slow), 0},
-		{"6.5s above limit is an event", 500 * time.Millisecond, cat(slow, run(14, 100, 35), slow), 1},
+		{"3.0s above limit is not an event", time.Second, cat(slow, run(3, 100, 35), slow), 0},
+		{"4.0s above limit is an event", time.Second, cat(slow, run(4, 100, 35), slow), 1},
+		{"3.5s above limit is an event", 500 * time.Millisecond, cat(slow, run(7, 100, 35), slow), 1},
 		{"exactly 30 kt not counted", time.Second, cat(slow, run(20, 100, 30), slow), 0},
-		{"takeoff roll excluded", time.Second, cat(slow, run(20, 100, 40), run(5, 100, 90), run(3, 1500, 150)), 0},
-		{"landing rollout excluded", time.Second, cat(slow, run(3, 100, 40), run(3, 3000, 200), run(15, 100, 80), run(3, 100, 10)), 0},
+		{"two samples 4s apart count", 4 * time.Second, cat(slow, run(2, 100, 35), slow), 1},
+		{"single sample followed 5s later by 20 kt counts", 5 * time.Second, cat(slow, run(1, 100, 38), run(1, 100, 20), slow), 1},
+		{"normal takeoff roll excluded", time.Second, cat(slow, ramp(31, 90, 3), run(3, 1500, 150)), 0},
+		{"normal landing rollout excluded", time.Second, cat(landing, run(3, 100, 10)), 0},
+		{"taxi-in at 40 kt 90s after touchdown counts", time.Second, cat(landing, run(75, 100, 40), run(30, 100, 40), run(3, 100, 10)), 1},
+		{"taxi-out then straight into takeoff counts once", time.Second, cat(slow, run(20, 100, 40), ramp(45, 90, 5), run(3, 1500, 150)), 1},
+		{"bogus first altitude at elevated field", time.Second, cat(run(1, 0, 0), run(4, 1000, 10), run(10, 1000, 38), run(3, 1000, 10)), 1},
 		{"two events in one flight", time.Second, cat(slow, run(8, 100, 35), slow, run(8, 100, 35), slow), 2},
 	}
 	for _, tc := range tests {

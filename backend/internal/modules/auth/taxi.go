@@ -88,6 +88,11 @@ func (module *Module) TaxiOverspeed(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "taxi ledger unreadable", http.StatusInternalServerError)
 		return
 	}
+	// shortcut: a rules change rebuilds from the 25 most recent PIREPs, older strikes are dropped; keep history if rules change often
+	rebuilt := ledger.Rules < taxioverspeed.RulesVersion
+	if rebuilt {
+		ledger = taxioverspeed.Ledger{Rules: taxioverspeed.RulesVersion}
+	}
 	var fresh []vamsys.PirepSummary
 	for _, p := range pireps {
 		if !ledger.Seen(p.ID) {
@@ -137,7 +142,8 @@ func (module *Module) TaxiOverspeed(w http.ResponseWriter, r *http.Request) {
 		ledger.Apply(p)
 	}
 	ledger.Expire(time.Now())
-	if len(processed) > 0 {
+	if len(processed) > 0 || rebuilt {
+		ledger.Rules = taxioverspeed.RulesVersion
 		if err := saveTaxi(path, ledger); err != nil {
 			http.Error(w, "taxi ledger unwritable", http.StatusInternalServerError)
 			return
