@@ -1,4 +1,8 @@
-"""OFP renderer: SimBrief dispatch JSON -> WeasyPrint PDF bytes. No Streamlit dependency."""
+"""OFP renderer: SimBrief dispatch JSON -> WeasyPrint PDF bytes. No Streamlit dependency.
+
+Template synced with murazan/ijv-efb-dispatch IJV.py @ 960808188f7385eb77a633c49934679f1d66ceeb
+(local overlays: unit_label for KGS/LBS, null-safe flightplan_text/equal_time_point, autoescape, SSRF-safe fetcher).
+"""
 import math
 import re
 import os
@@ -149,7 +153,7 @@ class PythonHelper:
         match = re.search(r'EET\/([A-Z0-9\s]+)', str(s))
         return ("EET/" + match.group(1)) if match else ""
     def getMaxAlt(self, n):
-        fixes = (n or {}).get('fix') or []
+        fixes = n if isinstance(n, list) else (n or {}).get('fix') or []
         if isinstance(fixes, dict): fixes = [fixes]
         alts = [int(x.get('altitude_feet')) for x in fixes if str(x.get('altitude_feet') or '').isdigit()]
         return f"FL{max(alts) // 100:03d}" if alts else "N/A"
@@ -171,11 +175,10 @@ class PythonHelper:
         target_levels = ['10000', '18000', '24000', '30000', '34000', '39000', '45000']
         ident = self.reformatCoordinate(f.get('ident', ''))
         row_str = f"{ident:<7} "
-        levels_data = {}
-        if 'wind_data' in f and 'level' in f['wind_data']:
-            levels = f['wind_data']['level']
-            if isinstance(levels, dict): levels = [levels]
-            for lvl in levels: levels_data[str(lvl.get('altitude'))] = lvl
+        wd = f.get('wind_data')
+        levels = wd if isinstance(wd, list) else (wd or {}).get('level') or []
+        if isinstance(levels, dict): levels = [levels]
+        levels_data = {str(lvl.get('altitude')): lvl for lvl in levels}
         for altitude in target_levels:
             data = levels_data.get(altitude)
             if data:
@@ -212,9 +215,34 @@ def pdf_filename(data_json):
     name = f"{g.get('icao_airline') or 'FLIGHT'}{g.get('flight_number') or 'PLAN'}_Briefing.pdf"
     return re.sub(r"[^A-Za-z0-9_.-]", "", name)
 
+def _navlog_v1(n):
+    """SimBrief v2 navlog (array of fixes, each with array wind_data) -> v1 {"fix": [...]} / {"level": [...]}."""
+    if isinstance(n, list): n = {"fix": n}
+    if not isinstance(n, dict): return n
+    fixes = n.get("fix")
+    if isinstance(fixes, dict): fixes = [fixes]
+    if not isinstance(fixes, list): return n
+    return {**n, "fix": [{**f, "wind_data": {"level": f["wind_data"]}} if isinstance(f, dict) and isinstance(f.get("wind_data"), list) else f for f in fixes]}
+
+
+def normalize(data):
+    """Accept v1 and v2 SimBrief JSON: return a copy whose navlogs use the v1 shape the template expects."""
+    out = dict(data)
+    if "navlog" in out: out["navlog"] = _navlog_v1(out["navlog"])
+    alt = out.get("alternate_navlog")
+    if isinstance(alt, list):
+        # a list of bare fixes is one alternate's navlog; otherwise each entry is its own navlog (dict or fix list)
+        flat = any(isinstance(e, dict) and "ident" in e and "fix" not in e for e in alt)
+        out["alternate_navlog"] = _navlog_v1(alt) if flat else [_navlog_v1(e) for e in alt]
+    elif isinstance(alt, dict):
+        out["alternate_navlog"] = _navlog_v1(alt)
+    return out
+
+
 
 def render_pdf(data_json):
                 """Render the full OFP/briefing package for one SimBrief dispatch (dict). Returns PDF bytes."""
+                data_json = normalize(data_json)
                 logo_base64 = get_image_base64(os.path.join(BASE_DIR, 'IJV.png'))
                 u = unit_label(data_json)
                 # 3. DATA PREPARATION
@@ -686,7 +714,7 @@ ENRT ALTN SUITABLE
 -E.EXT {{str_replace('.','',helper.formatLatLonEtops(data.etops.exit.pos_lat_fix,data.etops.exit.pos_long_fix))}}  {{helper.interpolateEtpDistance(data.etops.exit, data.navlog)}} NM {{php_date('H:i',data.etops.exit.elapsed_time)}}    {{data.etops.exit.icao_code}}  {{str_replace('.','',helper.formatLatLonEtops(data.etops.exit.pos_lat_apt,data.etops.exit.pos_long_apt))}}
 
 {%- set ns_etops = namespace(criticalEtp=data.etops.critical_point.fix_type, deficit=0) -%}
-{%- set etps = data.etops.equal_time_point | default([]) -%}
+{%- set etps = (data.etops.equal_time_point or []) -%}
 {%- if etps is mapping %}{% set etps = [etps] %}{% endif -%}
 {%- for etp in etps -%}
     {%- if etp.pos_lat|float == data.etops.critical_point.pos_lat|float and etp.pos_long|float == data.etops.critical_point.pos_long|float -%}
@@ -821,9 +849,7 @@ CAPTAINS SIGNATURE FOR COMPLETION OF JOURNAL AFTER FLIGHT
 
 {% if data.etops %}
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-{%- set etps = data.etops.equal_time_point or [] -%}
-{%- if etps is mapping %}{% set etps = [etps] %}{% endif %}
-{% for etp in etps %}
+{% for etp in (data.etops.equal_time_point or []) %}
 2D
 ETP {{str_replace('.','',helper.formatLatLonEtops(etp.pos_lat, etp.pos_long))}}
 TO ETP BURN {{str_pad(data.fuel.plan_takeoff|int - etp.est_fob|int, 6, '0', 'left')}}

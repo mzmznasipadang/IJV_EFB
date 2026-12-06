@@ -12,9 +12,9 @@ services:
       VAMSYS_OPS_CLIENT_SECRET: "${VAMSYS_OPS_CLIENT_SECRET:-}"
       VAMSYS_ACARS_STAFF_RANK_ID: "${VAMSYS_ACARS_STAFF_RANK_ID:-}"
       ACARS_STAFF_INBOX_ENABLED: "${ACARS_STAFF_INBOX_ENABLED:-0}"
-      # Private WeasyPrint renderer from /opt/ijv-efb-dispatch; unset token = PDF export unavailable
-      OFP_RENDER_URL: "${OFP_RENDER_URL:-http://ofp-renderer:8502/render}"
-      OFP_RENDER_TOKEN: "${OFP_RENDER_TOKEN:-}"
+      # Private WeasyPrint renderer: the pdf-renderer service below; URL is fixed so a stale .env cannot redirect it
+      OFP_RENDER_URL: "http://pdf-renderer:8502/render"
+      OFP_RENDER_TOKEN: "${OFP_RENDER_TOKEN:-ijv-efb-pdf-renderer-internal-token-0001}"
       # Hoppie ACARS logon for the ops station; unset = ACARS features hidden
       HOPPIE_LOGON: "${HOPPIE_LOGON:-}"
       HOPPIE_LOGON_VATSIM: "${HOPPIE_LOGON_VATSIM:-}"
@@ -29,6 +29,9 @@ services:
       interval: 15s
       timeout: 5s
       retries: 3
+    depends_on:
+      pdf-renderer:
+        condition: service_healthy
 
   # Separate network pollers: each Hoppie logon has its own callsign namespace.
   hoppie-poller:
@@ -60,6 +63,24 @@ services:
       ACARS_STAFF_INBOX_ENABLED: "${ACARS_STAFF_INBOX_ENABLED:-0}"
     volumes:
       - acars:/var/lib/ijv-acars
+
+  # Private OFP PDF renderer (WeasyPrint). Reachable only on the compose network (no host ports);
+  # the default token is defence in depth, set OFP_RENDER_TOKEN in .env to override.
+  pdf-renderer:
+    build: ./ops/ijv-efb-dispatch
+    image: "ijv-efb-pdf-renderer:${EFB_IMAGE_TAG:-latest}"
+    command: ["python", "render_api.py"]
+    restart: unless-stopped
+    expose:
+      - "8502"
+    environment:
+      RENDER_TOKEN: "${OFP_RENDER_TOKEN:-ijv-efb-pdf-renderer-internal-token-0001}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8502/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
 
 volumes:
   sessions:

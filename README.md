@@ -34,7 +34,7 @@ Live at [efb.ijvirtual.org](https://efb.ijvirtual.org).
 | Backend | Go web service (`backend/cmd/web`): vAMSYS sign-in, the app shell and its `/ops/index.php` API, static files, and in-process METAR, TAF, international SIGMETs, airport coordinates and diversion candidates |
 | Backend layout | `internal/core` holds pure flight and ACARS rules; `internal/kit` holds external clients and storage (Hoppie, vAMSYS, aviationweather.gov, OurAirports, OpenAIP, renderer, sessions, ACARS log); `internal/modules` holds the features that wire them to routes |
 | Frontend | React 19, Vite, Tailwind 4, Radix UI (`ui/`, served from `/ops/ui/`) |
-| OFP PDF | Private WeasyPrint renderer (`ops/ijv-efb-dispatch/`) |
+| OFP PDF | Private WeasyPrint renderer (`ops/ijv-efb-dispatch/`), shipped as the `pdf-renderer` service of this compose file |
 | ACARS | The web service sends EFB uplinks; the `hoppie-poller` Go worker answers weather requests and records downlinks |
 
 ## Running it
@@ -57,8 +57,8 @@ The web service runs as UID 33 and keeps sessions for seven days on the `session
 | `VAMSYS_OPS_CLIENT_ID` | empty | vAMSYS Operations client ID for booking airport details, live progress, and staff Inbox checks |
 | `VAMSYS_OPS_CLIENT_SECRET` | empty | Secret for the Operations client; grant only `ops:read` |
 | `VAMSYS_ACARS_STAFF_RANK_ID` | empty | Dedicated honorary rank that Orwell automatically assigns to staff and removes on revocation |
-| `OFP_RENDER_URL` | `http://ofp-renderer:8502/render` | WeasyPrint renderer |
-| `OFP_RENDER_TOKEN` | empty | Renderer token; PDF export is unavailable when empty |
+| `OFP_RENDER_URL` | `http://pdf-renderer:8502/render` | WeasyPrint renderer, the `pdf-renderer` service of this compose file; fixed in `compose.yaml`, not read from `.env` |
+| `OFP_RENDER_TOKEN` | built-in internal token | Shared secret between the web service and `pdf-renderer` (32+ chars); the renderer has no host port, so the default is defence in depth |
 | `HOPPIE_LOGON` | empty | IVAO Hoppie logon code; leave empty to disable IVAO |
 | `HOPPIE_LOGON_VATSIM` | empty | Separate VATSIM Hoppie logon code; leave empty to disable VATSIM |
 | `HOPPIE_STATION` | `IJVOPS` | Callsign that telexes are sent from |
