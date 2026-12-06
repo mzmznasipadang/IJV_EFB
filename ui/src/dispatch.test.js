@@ -316,3 +316,32 @@ test("linked vAMSYS OFP preserves the flight plan and uses its flight number", a
   assert.equal(flightNotams(flight)[0].notams[0].text, "RWY CLSD")
   assert.ok(!flight.bookingOnly)
 })
+
+test("FOO name is the pilot's custom name, else a stable Indonesian name per dispatch", async () => {
+  const { withFooName, briefingSummary } = await import("./dispatch.js")
+  const flight = { params: { request_id: "123456" }, crew: { cpt: "Jane Doe", dx: "IRENE RAY" } }
+  const generated = withFooName(flight).crew.dx
+  assert.notEqual(generated, "IRENE RAY")
+  assert.match(generated, /^\S+ \S+$/)
+  assert.equal(withFooName(flight).crew.dx, generated)
+  assert.notEqual(withFooName({ params: { request_id: "654321" } }).crew.dx, undefined)
+  assert.equal(withFooName(flight, "  Budi Santoso ").crew.dx, "Budi Santoso")
+  assert.equal(withFooName(flight).crew.cpt, "Jane Doe")
+  assert.equal(flight.crew.dx, "IRENE RAY")
+  assert.equal(briefingSummary(withFooName(flight, "Budi Santoso")).dispatcher, "Budi Santoso")
+})
+
+test("weights and fuel strip derives MDF and its margin, keeping missing figures null", async () => {
+  const { weightsAndFuel } = await import("./dispatch.js")
+  const strip = weightsAndFuel({
+    params: { units: "kgs" }, weights: { est_tow: "218919", est_ldw: "177562" },
+    fuel: { plan_ramp: "61000", plan_takeoff: "60400", min_takeoff: "58674", plan_landing: "9517", alternate_burn: "4440", reserve: "3000" },
+    navlog: { fix: [{ ident: "WIII" }, { ident: "TOC", fuel_plan_onboard: "45400" }] },
+  })
+  assert.deepEqual(strip, { unit: "kg", takeoffWeight: 218919, landingWeight: 177562, block: 61000, takeoff: 60400, minTakeoff: 58674,
+    toc: 45400, landing: 9517, mdf: 7440, mdfMargin: 2077 })
+  const derived = weightsAndFuel({ fuel: { plan_takeoff: "8000", enroute_burn: "5000", extra: "500", alternate_burn: "1500", reserve: "1100" } })
+  assert.deepEqual([derived.landing, derived.minTakeoff, derived.mdf, derived.mdfMargin], [3000, 7500, 2600, 400])
+  const empty = weightsAndFuel({ bookingOnly: true })
+  assert.deepEqual([empty.block, empty.toc, empty.mdf, empty.mdfMargin, empty.unit], [null, null, null, null, null])
+})

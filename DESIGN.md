@@ -175,7 +175,7 @@ Tailwind: `text-status-success`, `bg-status-success-bg`, `border-status-success/
 ## Layout
 
 - **Workspace:** `.workspace` is centred, `min(80%, 68rem)` wide (`92%` on phones, `calc(100% - 1.5rem)` below 820px); with the sidebar, `.with-sidebar` offsets by the 16rem dock from 768px up. Top padding 4rem clears the fixed toolbar; bottom padding clears the safe area.
-- **Home:** `.home-workspace` `min(80%, 73rem)`; launcher grid 2 columns on phones, 4 from 768px.
+- **Home:** the briefing dashboard only, beside the same sidebar as every other page. There is no tile launcher: every module lives in the sidebar.
 - **Rhythm:** 4px base. Gaps between panels 12px (`gap-3`) or 20px (`space-y-5`); inside panels 16px (`p-4`), 24px at `sm`. Group headings sit 16px above their grid. Do not nest panels in panels.
 - **Briefing grid:** one column on phones; from 641px, main + 14rem side column (16rem from 1024px); tiles are 3-up.
 - **Touch targets:** every interactive element is **≥ 44px** (`min-h-11`, `.touch-control`). Dense controls that render at 36px (`Button` default `h-9`) must add `className="min-h-11"` on touch surfaces, as `tools.jsx` does.
@@ -209,7 +209,7 @@ Every control shows a visible focus ring: `Button`/`Input` use `focus-visible:ri
 120ms colour/background/box-shadow/scale transitions on tiles, dock buttons and route actions; 180ms opacity fade when a workspace page mounts; dock slide 180ms. Everything sits inside `prefers-reduced-motion: no-preference`. No bouncing, no parallax, no animated numbers.
 
 ## Iconography
-**lucide-react only**, 16px (`size-4`) inline with text, 24px on launcher tiles, 20px in page titles. Stroke default; always `aria-hidden="true"` when a text label is adjacent; icon-only buttons need `aria-label`. **No emoji anywhere**, not in copy, headings, empty states or toasts.
+**lucide-react only**, 16px (`size-4`) inline with text and in the sidebar, 20px in page titles. Stroke default; always `aria-hidden="true"` when a text label is adjacent; icon-only buttons need `aria-label`. **No emoji anywhere**, not in copy, headings, empty states or toasts.
 
 ## Components
 
@@ -224,8 +224,8 @@ Import from `@/components/ui/*`. Prefer these over new class names.
 ### Route banner (`.route-banner` in `dashboard.jsx`)
 The dispatch hero: indigo `#4155a6`, mono route code, progress track with plane, footer `dl` of mono figures. Dashboard only; do not reuse for generic content.
 
-### LauncherTile (`.launcher-tile` on a `Button`, `home.jsx`)
-Home navigation: centred icon (24px) over a 14px semibold label on `--home-tile`; hover `--home-tile-hover`; disabled flattens to `--home-tile-disabled`, borderless. Use only on the launcher grid; for in-page data use `Tile`.
+### Sidebar navigation (`.module-dock` in `main.jsx`)
+Mission+-style module rail on every page, Home included: fixed 16rem panel from 768px, a drawer behind the menu button on phones. Items are grouped under small uppercase headings (Flight briefing, Performance & operations, Pilot). The current page uses the amber `--dock-active` fill; modules that need a dispatch are disabled until one is loaded; unbuilt modules show a muted "Soon"; external links show an external-link icon.
 
 ### Tile (`components/ui/tile.jsx`)
 `<Tile icon={Icon} title="Departure NOTAMs" value={3} meta="2 priority" tone="warning" onClick={…} />`. The `.briefing-tile` look: min-height 112px, 4px radius, head (icon + title), big mono `value`, small `meta`.

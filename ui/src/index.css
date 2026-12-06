@@ -264,41 +264,24 @@ body:has(.home-workspace) { background: var(--home-background); }
 .status-icon { @apply grid size-10 shrink-0 place-items-center rounded-full text-primary-foreground; background: var(--home-ink); }
 .status-icon svg { @apply size-[1.125rem] -rotate-45; }
 .status-actions { @apply flex flex-wrap items-center gap-2; }
-.status-label, .launcher-group h2 { @apply text-xs font-semibold tracking-wide text-muted-foreground uppercase; }
-.launcher-group { @apply p-4 sm:p-6; }
-.launcher-group h2 { @apply mb-4 border-b pb-2; }
-.launcher-grid { @apply grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4; }
-.launcher-tile {
-  @apply h-auto min-h-[5.875rem] w-full flex-col gap-3 rounded-[4px] border px-2 py-3 text-center text-sm font-semibold whitespace-normal shadow-none;
-  background: var(--home-tile);
-  color: var(--home-tile-ink);
-  border-color: var(--home-outline);
-}
-.launcher-tile svg { width: 1.5rem !important; height: 1.5rem !important; color: var(--home-ink); }
-.launcher-tile { @apply relative; }
-.launcher-tile:not(:disabled):not([aria-disabled="true"]):hover { background: var(--home-tile-hover); }
-.launcher-tile:disabled, .launcher-tile[aria-disabled="true"] {
-  @apply opacity-100;
-  background: var(--home-tile-disabled);
-  color: var(--home-tile-disabled-ink);
-}
-.launcher-tile:disabled svg, .launcher-tile[aria-disabled="true"] svg { color: currentColor; }
-.launcher-note { @apply block text-xs font-normal; }
-.launcher-tile svg.launcher-external { @apply absolute top-2 right-2 opacity-70; width: 0.75rem !important; height: 0.75rem !important; }
+.status-label { @apply text-xs font-semibold tracking-wide text-muted-foreground uppercase; }
 .home-footer { @apply pt-4 text-center; }
 .home-footer p { @apply flex items-center justify-center gap-1.5 text-xs font-semibold sm:text-sm; color: var(--home-red); }
 .home-footer p svg { @apply size-4 shrink-0; }
 .home-footer small { @apply mt-10 block font-mono text-xs text-muted-foreground; }
 
 .module-dock-header { @apply flex h-16 items-center justify-between border-b px-5 text-sm font-bold tracking-tight text-primary; }
-.module-dock-list { @apply flex flex-col gap-1 overflow-y-auto p-3; }
+.module-dock-list { @apply flex flex-col gap-4 overflow-y-auto p-3; }
+.module-dock-group { @apply flex flex-col gap-1; }
+.module-dock-heading { @apply px-3 pb-1 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase; }
+.dock-note { @apply ml-auto text-xs font-normal; }
 .dock-button { @apply h-11 w-full justify-start gap-3 rounded-sm px-3 text-sm font-semibold text-primary; }
 .dock-button svg { @apply size-4 shrink-0; }
 .dock-button:disabled { @apply opacity-45; }
 .nav-close, .menu-trigger, .nav-scrim { display: none; }
 @media (min-width: 768px) {
   .with-sidebar { width: min(calc(100% - 20rem), 68rem); margin-left: calc(16rem + (100% - 16rem - min(100% - 20rem, 68rem)) / 2); }
-  .app-toolbar:not(.home-toolbar) { left: 16rem; }
+  .app-toolbar { left: 16rem; }
 }
 @media (max-width: 767px) {
   .module-dock { width: min(18rem, 85vw); transform: translateX(-100%); visibility: hidden; transition: transform 180ms ease-out, visibility 180ms; }
@@ -327,10 +310,10 @@ body:has(.home-workspace) { background: var(--home-background); }
   .workspace > :not([hidden]) {
     animation: workspace-enter 180ms ease-out;
   }
-  .launcher-tile, .dock-button, .briefing-tile, .briefing-card-action, .route-action {
+  .dock-button, .briefing-tile, .briefing-card-action, .route-action {
     transition: background-color 120ms, border-color 120ms, color 120ms, box-shadow 120ms, scale 120ms ease-out;
   }
-  .launcher-tile:active:not(:disabled), .dock-button:active {
+  .dock-button:active:not(:disabled) {
     scale: 0.97;
   }
 }

@@ -1,3 +1,5 @@
+import { indonesianName } from "./manifest.js"
+
 export function field(record, key) {
   const value = record?.[key]
   return value && typeof value === "object" ? value.value : value
@@ -385,9 +387,41 @@ export function dispatchId(flight) {
   return String(field(flight?.params, "request_id") || field(flight?.params, "time_generated") || "")
 }
 
+// The Flight Operations Officer (SimBrief "dx"): the pilot's custom name, else an Indonesian name generated per dispatch.
+export const fooNameKey = "ijv-efb-foo-name"
+export function withFooName(flight, custom = "") {
+  const name = String(custom).trim() || indonesianName(dispatchId(flight) || flightNumber(flight))
+  return { ...flight, crew: { ...flight.crew, dx: name } }
+}
+
 export function dispatchFuelUnit(flight) {
   const raw = String(field(flight?.params, "units") ?? "").toLowerCase()
   return /^kgs?$/.test(raw) ? "kg" : /^lbs?$/.test(raw) ? "lb" : null
+}
+
+// Mission+ weights & fuel strip. Min diversion fuel (MDF) = alternate + final reserve; null where the dispatch lacks the figure.
+export function weightsAndFuel(flight) {
+  const amount = (record, key) => {
+    const value = field(record, key)
+    return value === "" || value == null || !Number.isFinite(Number(value)) ? null : Number(value)
+  }
+  const fuel = key => amount(flight?.fuel, key)
+  const toc = [flight?.navlog?.fix ?? []].flat().find(fix => String(field(fix, "ident")).toUpperCase() === "TOC")
+  const takeoff = fuel("plan_takeoff")
+  const landing = fuel("plan_landing") ?? (takeoff != null && fuel("enroute_burn") != null ? takeoff - fuel("enroute_burn") : null)
+  const mdf = fuel("alternate_burn") != null && fuel("reserve") != null ? fuel("alternate_burn") + fuel("reserve") : null
+  return {
+    unit: dispatchFuelUnit(flight),
+    takeoffWeight: amount(flight?.weights, "est_tow"),
+    landingWeight: amount(flight?.weights, "est_ldw"),
+    block: fuel("plan_ramp"),
+    takeoff,
+    minTakeoff: fuel("min_takeoff") ?? (takeoff != null && fuel("extra") != null ? takeoff - fuel("extra") : null),
+    toc: amount(toc, "fuel_plan_onboard"),
+    landing,
+    mdf,
+    mdfMargin: landing != null && mdf != null ? landing - mdf : null,
+  }
 }
 
 // One record per pilot: importing another dispatch replaces the previous dispatch's entries

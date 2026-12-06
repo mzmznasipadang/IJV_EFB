@@ -1,12 +1,31 @@
 import { ChevronRight, CloudSun, FileText, LifeBuoy, Plane, TriangleAlert, UserRound } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { briefingSummary, dispatchId, enrouteDuration, field, flightNumber, flightProgress, navlogLegs, phaseNotamCounts } from "./dispatch"
+import { Stat, StatGrid } from "@/components/ui/stat"
+import { briefingSummary, dispatchId, enrouteDuration, field, flightNumber, flightProgress, navlogLegs, phaseNotamCounts, weightsAndFuel } from "./dispatch"
 import { categoryStyles, useWeatherReport } from "./weather"
 
 const clock = epoch => epoch ? `${new Date(epoch * 1000).toISOString().slice(11, 16).replace(":", "")}Z` : "—"
 const dateTime = epoch => epoch ? `${new Date(epoch * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" })} ${clock(epoch)}` : "—"
 const phaseStyles = { Scheduled: "bg-muted text-muted-foreground", "Taxi out": "bg-accent text-accent-foreground", "En route": "bg-primary text-primary-foreground", Arrived: "bg-accent text-accent-foreground" }
 const codes = airport => [airport?.icao, airport?.iata].filter(Boolean).join("/") || "—"
+
+function WeightsFuel({ flight }) {
+  const data = useMemo(() => weightsAndFuel(flight), [flight])
+  const amount = value => value == null ? "—" : `${new Intl.NumberFormat("en-GB").format(Math.round(value))}${data.unit ? ` ${data.unit}` : ""}`
+  const items = [
+    ["T/O gross wt", data.takeoffWeight], ["Block fuel", data.block], ["Fuel at TOC", data.toc], ["Min diversion fuel", data.mdf],
+    ["Landing wt", data.landingWeight], ["Min fuel for T/O", data.minTakeoff], ["Plan landing fuel", data.landing], ["MDF margin", data.mdfMargin],
+  ]
+  if (items.every(([, value]) => value == null)) return null
+  const short = data.mdfMargin != null && data.mdfMargin < 0
+  return <section className="briefing-card" aria-label="Weights and fuel">
+    <StatGrid className="grid-cols-2 sm:grid-cols-4">
+      {items.map(([label, value]) => <Stat key={label} label={label}
+        value={label === "MDF margin" && short ? <span className="text-status-danger">{amount(value)}</span> : amount(value)}
+        hint={label === "MDF margin" && short ? "Below min diversion fuel" : undefined} />)}
+    </StatGrid>
+  </section>
+}
 
 function useLiveProgress(flight, enabled) {
   const [live, setLive] = useState(null)
@@ -144,6 +163,7 @@ export function BriefingDashboard({ flight, entries, navigate, openFlightView, o
           <button type="button" className="route-action" onClick={() => navigate("diversion")}><LifeBuoy aria-hidden="true" />All alternates</button>
         </footer>
       </section>
+      <WeightsFuel flight={flight} />
       <div className="briefing-tiles">
         <NotamTile phase="Departure" airports={summary.origin.icao} count={notams.departure} open={openNotams} />
         <NotamTile phase="Alternates" airports={summary.alternates.map(airport => airport.icao).join(" · ")} count={notams.alternates} open={openNotams} />

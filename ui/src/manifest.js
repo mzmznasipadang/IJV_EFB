@@ -50,3 +50,11 @@ function getRandomIndoName(gender = null) {
     let firstPool = (gender === 'M') ? indoMaleFirst : (gender === 'F' ? indoFemaleFirst : (Math.random() < 0.5 ? indoMaleFirst : indoFemaleFirst));
     return firstPool[Math.floor(Math.random() * firstPool.length)] + " " + indoLastNames[Math.floor(Math.random() * indoLastNames.length)];
 }
+
+// Same seed (the dispatch ID), same name: the FOO stays put across reloads and on the PDF.
+export function indonesianName(seed) {
+    let hash = 2166136261
+    for (const char of String(seed)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0
+    const first = hash % 2 ? indoFemaleFirst : indoMaleFirst
+    return `${first[(hash >>> 1) % first.length]} ${indoLastNames[(hash >>> 9) % indoLastNames.length]}`
+}

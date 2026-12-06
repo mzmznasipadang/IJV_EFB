@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BookOpen, ChevronDown, ChevronLeft, CloudSun, FileText, Fuel, House, LifeBuoy, LogOut, Map, Menu, Radio, TriangleAlert, UserCircle, Wifi, WifiOff, X } from "lucide-react"
+import {
+  BookMarked, BookOpen, Calculator, CalendarDays, ChartColumnIncreasing, ChevronDown, ChevronLeft, ClipboardCheck, Clock as ClockIcon, CloudSun, Database, Droplet,
+  ExternalLink, FileText, Fuel, Gauge, Globe, House, LifeBuoy, LogOut, Map, Menu, NotebookPen, Radio, Settings as SettingsIcon, Shield, TriangleAlert,
+  UserCircle, Users, Wifi, WifiOff, Wind, X,
+} from "lucide-react"
 import { createRoot } from "react-dom/client"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Charts, Checklists } from "./documents"
 import { flightNetwork, sendTelex, validCallsign } from "./acars"
 import { Acars } from "./acars-page"
-import { dispatchId, field, flightAircraft, flightAirports, flightNumber, importDispatch, importVamsysDispatch, loadDispatch, loadNavlogEntries, saveDispatch, saveNavlogEntries } from "./dispatch"
+import { dispatchId, field, flightAircraft, flightAirports, flightNumber, fooNameKey, importDispatch, importVamsysDispatch, loadDispatch, loadNavlogEntries, saveDispatch, saveNavlogEntries, withFooName } from "./dispatch"
 import { FlightFolder, ofpViews } from "./flight"
 import { Home } from "./home"
 import { loadsheetTelex } from "./loadsheet"
@@ -26,17 +30,40 @@ import "./index.css"
 const config = JSON.parse(document.getElementById("efb-config").textContent)
 const dispatchKey = `ijv-efb-dispatch:${config.pilotCallsign}`
 const navlogKey = `ijv-efb-navlog:${config.pilotCallsign}`
-// [page, flight folder view, label, icon, needs a dispatch]
-const dock = [
-  ["home", null, "Home", House],
-  ["flight", "ofp", "OFP", FileText, true],
-  ["navlog", null, "Navlog", Map, true],
-  ["fuel", null, "Fuel Mon.", Fuel, true],
-  ["weather", null, "Weather", CloudSun],
-  ["notams", null, "NOTAMs", TriangleAlert, true],
-  ["diversion", null, "Diversion", LifeBuoy, true],
-  ["charts", null, "Charts", BookOpen],
-  ...(config.acars ? [["acars", null, "ACARS", Radio]] : []),
+// Sidebar groups, Mission+ style. Item: [page, flight folder view, label, icon, needs a dispatch]; `soon` items are listed but unavailable, `href` items open vAMSYS.
+const navGroups = [
+  [null, [["home", null, "Home", House]]],
+  ["Flight briefing", [
+    ["flight", "ofp", "OFP", FileText, true],
+    ["navlog", null, "Navlog", Map, true],
+    ["winds", null, "Wind Matrix", Wind, true],
+    ["fuel", null, "Fuel Monitoring", Fuel, true],
+    ["notams", null, "NOTAMs", TriangleAlert, true],
+    ["weather", null, "Weather", CloudSun],
+    ["diversion", null, "Diversion", LifeBuoy, true],
+    ["charts", null, "Charts", BookOpen],
+    ...(config.acars ? [["acars", null, "ACARS", Radio]] : []),
+  ]],
+  ["Performance & operations", [
+    ["performance", null, "Performance", Calculator, true],
+    ["manifest", null, "Manifest", Users, true],
+    ["checklists", null, "Checklists", ClipboardCheck],
+    ["notes", null, "Notes", NotebookPen],
+    ["soon", null, "Fuel Req", Droplet],
+    ["soon", null, "NOTOC", ClipboardCheck],
+    ["soon", null, "Delay Codes", ClockIcon],
+    ["soon", null, "Air Safety Report", Shield],
+  ]],
+  ["Pilot", [
+    ["roster", null, "Roster", CalendarDays],
+    ["statistics", null, "Statistics", ChartColumnIncreasing],
+    ["logbook", null, "Logbook", BookMarked],
+    ["map", null, "Map", Globe],
+    ["taxi", null, "Taxi Overspeed", Gauge],
+    ["href", "https://vamsys.io/phoenix/flight-center/booking", "vAMSYS", Database],
+    ["profile", null, "Profile", UserCircle],
+    ["settings", null, "Settings", SettingsIcon],
+  ]],
 ]
 
 function Dock({ active, flightView, hasFlight, navigate, openFlightView, open, onClose }) {
@@ -53,12 +80,21 @@ function Dock({ active, flightView, hasFlight, navigate, openFlightView, open, o
     <aside id="module-navigation" className={`module-dock ${open ? "is-open" : ""}`} aria-label="EFB navigation">
       <div className="module-dock-header"><strong>Flight deck</strong><Button ref={close} variant="ghost" size="icon" className="nav-close" onClick={onClose} aria-label="Close navigation"><X /></Button></div>
       <nav className="module-dock-list" aria-label="Modules">
-        {dock.map(([id, view, label, Icon, needsFlight]) => <Button key={label} variant="ghost" className="dock-button"
-          disabled={needsFlight && !hasFlight} title={needsFlight && !hasFlight ? "Import a dispatch first" : undefined}
-          aria-current={active === id && (!view || view === flightView || (view === "ofp" && ofpViews.includes(flightView))) ? "page" : undefined}
-          onClick={() => { onClose(); view ? openFlightView(view) : navigate(id) }}>
-          <Icon aria-hidden="true" />{label}
-        </Button>)}
+        {navGroups.map(([title, items]) => <div key={title ?? "main"} role="group" aria-label={title ?? "Main"} className="module-dock-group">
+          {title && <p className="module-dock-heading">{title}</p>}
+          {items.map(([id, view, label, Icon, needsFlight]) => id === "href"
+            ? <Button key={label} asChild variant="ghost" className="dock-button"><a href={view} target="_blank" rel="noopener noreferrer" onClick={onClose}>
+              <Icon aria-hidden="true" />{label}<ExternalLink className="ml-auto opacity-70" aria-hidden="true" /><span className="sr-only"> (opens in new tab)</span>
+            </a></Button>
+            : id === "soon"
+              ? <Button key={label} variant="ghost" className="dock-button" disabled><Icon aria-hidden="true" />{label}<span className="dock-note">Soon</span></Button>
+              : <Button key={label} variant="ghost" className="dock-button"
+                disabled={needsFlight && !hasFlight} title={needsFlight && !hasFlight ? "Import a dispatch first" : undefined}
+                aria-current={active === id && (!view || view === flightView || (view === "ofp" && ofpViews.includes(flightView))) ? "page" : undefined}
+                onClick={() => { onClose(); view ? openFlightView(view) : navigate(id) }}>
+                <Icon aria-hidden="true" />{label}
+              </Button>)}
+        </div>)}
       </nav>
     </aside>
   </>
@@ -97,7 +133,8 @@ function Toolbar({ active, flight, goBack, accountOpen, setAccountOpen, setMenuO
   const destination = field(flight?.destination, "icao_code")
   return <header className={active === "home" ? "app-toolbar home-toolbar" : "app-toolbar"}>
     <div className="flex min-w-0 items-center gap-2">
-      {active !== "home" && <><Button className="toolbar-button menu-trigger" variant="outline" size="icon" onClick={() => setMenuOpen(true)} aria-label="Open navigation" aria-expanded={menuOpen} aria-controls="module-navigation"><Menu /></Button><Button className="toolbar-button back-trigger" variant="outline" size="icon" onClick={goBack} aria-label="Back"><ChevronLeft /></Button></>}
+      <Button className="toolbar-button menu-trigger" variant="outline" size="icon" onClick={() => setMenuOpen(true)} aria-label="Open navigation" aria-expanded={menuOpen} aria-controls="module-navigation"><Menu /></Button>
+      {active !== "home" && <Button className="toolbar-button back-trigger" variant="outline" size="icon" onClick={goBack} aria-label="Back"><ChevronLeft /></Button>}
       <div className="clock-tile"><Clock /></div>
       {flight && active !== "home" && <span className="toolbar-flight">
         {flightNumber(flight) && <strong>{flightNumber(flight)}</strong>} <span className="font-mono">{origin} → {destination}</span>
@@ -290,7 +327,10 @@ function App() {
     setStartup(null)
   }
 
-  function activateFlight(dispatch, savedManifest) {
+  function activateFlight(imported, savedManifest) {
+    let customFoo = ""
+    try { customFoo = localStorage.getItem(fooNameKey) || "" } catch {}
+    const dispatch = withFooName(imported, customFoo)
     const plannedAirports = flightAirports(dispatch)
     const departure = plannedAirports[0]?.code || ""
     setFlight(dispatch)
@@ -318,9 +358,9 @@ function App() {
 
   return <>
     <Toolbar active={active} flight={flight} goBack={goBack} accountOpen={accountOpen} setAccountOpen={setAccountOpen} setMenuOpen={setMenuOpen} menuOpen={menuOpen} />
-    <main className={active === "home" ? "workspace home-workspace" : "workspace with-sidebar"}>
+    <main className={active === "home" ? "workspace home-workspace with-sidebar" : "workspace with-sidebar"}>
       {startup && active !== "acars" && <p className={`panel mb-3 px-4 py-3 text-sm ${startup.error ? "text-destructive" : "secondary-copy"}`} role="status">{startup.text}</p>}
-      <div hidden={active !== "home"}><Home flight={flight} entries={navlogEntries} acars={config.acars} liveProgress={active === "home" && config.liveProgress} navigate={navigate} openFlightView={openFlightView} openWeather={openAirportWeather}
+      <div hidden={active !== "home"}><Home flight={flight} entries={navlogEntries} liveProgress={active === "home" && config.liveProgress} navigate={navigate} openFlightView={openFlightView} openWeather={openAirportWeather}
         hasSimbrief={Boolean(config.simbriefId)} /></div>
       <div hidden={active !== "flight"}><FlightFolder flight={flight} setFlight={activateFlight} airports={airports} simbriefId={config.simbriefId} acars={config.acars}
         onManualImport={cancelStartup} autoLoadsheetPending={Boolean(startup?.sending)} bookingLoading={Boolean(startup?.loading)}
@@ -347,7 +387,7 @@ function App() {
       {active === "taxi" && <div><TaxiOverspeed /></div>}
       {config.acars && <div hidden={active !== "acars"}><Acars showInbox={active === "acars" && config.acarsInboxConfigured} /></div>}
     </main>
-    {active !== "home" && <Dock active={active} flightView={flightView} hasFlight={Boolean(flight)} navigate={navigate} openFlightView={openFlightView} open={menuOpen} onClose={() => setMenuOpen(false)} />}
+    <Dock active={active} flightView={flightView} hasFlight={Boolean(flight)} navigate={navigate} openFlightView={openFlightView} open={menuOpen} onClose={() => setMenuOpen(false)} />
   </>
 }
 
