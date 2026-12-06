@@ -270,9 +270,16 @@ body:has(.home-workspace) { background: var(--home-background); }
 .home-footer small { @apply mt-10 block font-mono text-xs text-muted-foreground; }
 
 .module-dock-header { @apply h-16 items-center justify-end border-b px-3; }
-.module-dock-list { @apply flex flex-col gap-4 overflow-y-auto p-3; }
-.module-dock-group { @apply flex flex-col gap-1; }
-.module-dock-heading { @apply px-3 pb-1 text-xs font-semibold tracking-[0.06em] text-muted-foreground uppercase; }
+.module-dock-list { @apply flex flex-col gap-1 overflow-x-hidden overflow-y-auto p-3; scrollbar-width: thin; }
+.module-dock-group { @apply flex flex-col; }
+.dock-group-items { display: grid; grid-template-rows: 0fr; }
+.module-dock-group[data-open] > .dock-group-items { grid-template-rows: 1fr; }
+.dock-group-inner { @apply flex min-h-0 flex-col gap-0.5 overflow-hidden pl-4; }
+.module-dock-group[data-open] .dock-group-inner { @apply py-1; }
+.dock-chevron { @apply ml-auto; }
+.dock-group-button[aria-expanded="true"] .dock-chevron { rotate: 180deg; }
+/* A closed group that holds the current page keeps a cyan marker so you know where you are */
+.dock-group-button[data-has-current][aria-expanded="false"] { box-shadow: inset 3px 0 0 var(--dock-active); }
 .dock-note { @apply ml-auto text-xs font-normal; }
 .dock-button { @apply h-11 w-full justify-start gap-3 rounded-sm px-3 text-sm font-semibold text-primary; }
 .dock-button svg { @apply size-4 shrink-0; }
@@ -283,12 +290,16 @@ body:has(.home-workspace) { background: var(--home-background); }
   .with-sidebar.sidebar-collapsed { width: min(calc(100% - 9.5rem), 68rem); margin-left: calc(5.5rem + (100% - 5.5rem - min(100% - 9.5rem, 68rem)) / 2); }
   .module-dock { top: 4rem; z-index: 30; }
   .module-dock.is-collapsed { width: 5.5rem; }
-  .module-dock.is-collapsed .module-dock-list { gap: 0; padding-inline: 0.5rem; }
-  .module-dock.is-collapsed .module-dock-group + .module-dock-group { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
-  .module-dock.is-collapsed .dock-button { @apply h-auto min-h-16 flex-col justify-center gap-1 px-1 py-2 text-center; }
+  .module-dock.is-collapsed .module-dock-list { padding-inline: 0.5rem; }
+  .module-dock.is-collapsed .dock-button { @apply h-auto min-h-14 flex-col justify-center gap-0.5 px-1 py-1.5 text-center; }
   .module-dock.is-collapsed .dock-button svg { @apply size-5; }
-  .module-dock.is-collapsed .dock-label { @apply line-clamp-2 text-[0.6875rem] leading-tight; }
-  .module-dock.is-collapsed .module-dock-heading, .module-dock.is-collapsed .dock-note, .module-dock.is-collapsed .dock-external { display: none; }
+  .module-dock.is-collapsed .dock-label { @apply line-clamp-2 w-full text-[0.6875rem] leading-tight break-words whitespace-normal; }
+  .module-dock.is-collapsed .dock-group-inner { @apply rounded-sm bg-muted pl-0; }
+  .module-dock.is-collapsed .dock-group-inner .dock-button { @apply min-h-12; }
+  .module-dock.is-collapsed .dock-group-inner .dock-button svg { @apply size-4; }
+  .module-dock.is-collapsed .dock-group-inner .dock-label { @apply text-[0.625rem]; }
+  .module-dock.is-collapsed .dock-group-button[data-has-current][aria-expanded="false"] { box-shadow: inset 0 -3px 0 var(--dock-active); }
+  .module-dock.is-collapsed :is(.dock-note, .dock-external, .dock-chevron) { display: none; }
 }
 @media (max-width: 767px) {
   .module-dock { z-index: 50; width: min(18rem, 85vw); transform: translateX(-100%); visibility: hidden; }
@@ -332,6 +343,9 @@ body:has(.home-workspace) { background: var(--home-background); }
   .with-sidebar { transition: margin-left 260ms var(--ease-smooth), width 260ms var(--ease-smooth); }
   .module-dock { transition: width 260ms var(--ease-smooth), transform 280ms var(--ease-smooth), visibility 280ms; }
   .module-dock .dock-button { transition: background-color 150ms, color 150ms, padding 260ms var(--ease-smooth), scale 120ms var(--ease-smooth); }
+  .dock-group-items { transition: grid-template-rows 260ms var(--ease-smooth); }
+  .dock-group-inner { transition: padding 260ms var(--ease-smooth); }
+  .dock-chevron { transition: rotate 200ms var(--ease-smooth); }
   .nav-scrim { animation: fade-in 200ms ease-out; }
   .briefing-tile, .briefing-card-action, .route-action, .app-header button {
     transition: background-color 150ms, border-color 150ms, color 150ms, box-shadow 200ms var(--ease-smooth), translate 200ms var(--ease-smooth), scale 120ms var(--ease-smooth);
