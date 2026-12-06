@@ -39,18 +39,29 @@ const dock = [
   ...(config.acars ? [["acars", null, "ACARS", Radio]] : []),
 ]
 
-function Dock({ active, flightView, hasFlight, navigate, openFlightView }) {
-  const nav = useRef(null)
-  // The dock scrolls sideways on phones: keep the current item visible
-  useEffect(() => { nav.current?.querySelector("[aria-current]")?.scrollIntoView({ inline: "center", block: "nearest" }) }, [active, flightView])
-  return <nav ref={nav} className="module-dock" aria-label="EFB navigation">
-    {dock.map(([id, view, label, Icon, needsFlight]) => <Button key={label} variant="ghost" className="dock-button"
-      disabled={needsFlight && !hasFlight} title={needsFlight && !hasFlight ? "Import a dispatch first" : undefined}
-      aria-current={active === id && (!view || view === flightView || (view === "ofp" && ofpViews.includes(flightView))) ? "page" : undefined}
-      onClick={() => view ? openFlightView(view) : navigate(id)}>
-      <Icon aria-hidden="true" />{label}
-    </Button>)}
-  </nav>
+function Dock({ active, flightView, hasFlight, navigate, openFlightView, open, onClose }) {
+  const close = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const frame = requestAnimationFrame(() => close.current?.focus())
+    function escape(event) { if (event.key === "Escape") onClose() }
+    window.addEventListener("keydown", escape)
+    return () => { cancelAnimationFrame(frame); window.removeEventListener("keydown", escape) }
+  }, [open])
+  return <>
+    {open && <button className="nav-scrim" type="button" aria-label="Close navigation" onClick={onClose} />}
+    <aside id="module-navigation" className={`module-dock ${open ? "is-open" : ""}`} aria-label="EFB navigation">
+      <div className="module-dock-header"><strong>Flight deck</strong><Button ref={close} variant="ghost" size="icon" className="nav-close" onClick={onClose} aria-label="Close navigation"><X /></Button></div>
+      <nav className="module-dock-list" aria-label="Modules">
+        {dock.map(([id, view, label, Icon, needsFlight]) => <Button key={label} variant="ghost" className="dock-button"
+          disabled={needsFlight && !hasFlight} title={needsFlight && !hasFlight ? "Import a dispatch first" : undefined}
+          aria-current={active === id && (!view || view === flightView || (view === "ofp" && ofpViews.includes(flightView))) ? "page" : undefined}
+          onClick={() => { onClose(); view ? openFlightView(view) : navigate(id) }}>
+          <Icon aria-hidden="true" />{label}
+        </Button>)}
+      </nav>
+    </aside>
+  </>
 }
 
 function Clock() {
@@ -80,13 +91,13 @@ function ConnectionStatus() {
   return <span className="home-connection" data-online={online} role="status" aria-label={label} title={label}><Icon aria-hidden="true" /></span>
 }
 
-function Toolbar({ active, flight, goBack, accountOpen, setAccountOpen }) {
+function Toolbar({ active, flight, goBack, accountOpen, setAccountOpen, setMenuOpen, menuOpen }) {
   const [appearance, chooseAppearance] = useAppearance()
   const origin = field(flight?.origin, "icao_code")
   const destination = field(flight?.destination, "icao_code")
   return <header className={active === "home" ? "app-toolbar home-toolbar" : "app-toolbar"}>
     <div className="flex min-w-0 items-center gap-2">
-      {active !== "home" && <Button className="toolbar-button" variant="outline" size="icon" onClick={goBack} aria-label="Back"><ChevronLeft /></Button>}
+      {active !== "home" && <><Button className="toolbar-button menu-trigger" variant="outline" size="icon" onClick={() => setMenuOpen(true)} aria-label="Open navigation" aria-expanded={menuOpen} aria-controls="module-navigation"><Menu /></Button><Button className="toolbar-button back-trigger" variant="outline" size="icon" onClick={goBack} aria-label="Back"><ChevronLeft /></Button></>}
       <div className="clock-tile"><Clock /></div>
       {flight && active !== "home" && <span className="toolbar-flight">
         {flightNumber(flight) && <strong>{flightNumber(flight)}</strong>} <span className="font-mono">{origin} → {destination}</span>
@@ -127,6 +138,7 @@ function App() {
   const [pages, setPages] = useState(() => config.acars && /^\/acars\/?$/.test(location.pathname) ? ["home", "acars"] : ["home"])
   const active = pages.at(-1)
   const [accountOpen, setAccountOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [flight, setFlight] = useState(null)
   const [flightView, setFlightView] = useState("briefing")
   const [weatherAirport, setWeatherAirport] = useState("")
@@ -305,8 +317,8 @@ function App() {
   }
 
   return <>
-    <Toolbar active={active} flight={flight} goBack={goBack} accountOpen={accountOpen} setAccountOpen={setAccountOpen} />
-    <main className={active === "home" ? "workspace home-workspace" : "workspace"}>
+    <Toolbar active={active} flight={flight} goBack={goBack} accountOpen={accountOpen} setAccountOpen={setAccountOpen} setMenuOpen={setMenuOpen} menuOpen={menuOpen} />
+    <main className={active === "home" ? "workspace home-workspace" : "workspace with-sidebar"}>
       {startup && active !== "acars" && <p className={`panel mb-3 px-4 py-3 text-sm ${startup.error ? "text-destructive" : "secondary-copy"}`} role="status">{startup.text}</p>}
       <div hidden={active !== "home"}><Home flight={flight} entries={navlogEntries} acars={config.acars} liveProgress={active === "home" && config.liveProgress} navigate={navigate} openFlightView={openFlightView} openWeather={openAirportWeather}
         hasSimbrief={Boolean(config.simbriefId)} /></div>
@@ -335,7 +347,7 @@ function App() {
       {active === "taxi" && <div><TaxiOverspeed /></div>}
       {config.acars && <div hidden={active !== "acars"}><Acars showInbox={active === "acars" && config.acarsInboxConfigured} /></div>}
     </main>
-    {active !== "home" && <Dock active={active} flightView={flightView} hasFlight={Boolean(flight)} navigate={navigate} openFlightView={openFlightView} />}
+    {active !== "home" && <Dock active={active} flightView={flightView} hasFlight={Boolean(flight)} navigate={navigate} openFlightView={openFlightView} open={menuOpen} onClose={() => setMenuOpen(false)} />}
   </>
 }
 
