@@ -19,7 +19,7 @@ FROM alpine:3.23
 COPY --from=backend /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
 # Sessions live on a volume so redeploys do not sign every pilot out; UID 33 owns the existing volumes.
-RUN install -d -o 33 -g 33 -m 0700 /var/lib/efb/sessions \
+RUN install -d -o 33 -g 33 -m 0700 /var/lib/efb/sessions /var/lib/efb/taxi \
     && install -d -o 33 -g 33 -m 0755 /var/lib/ijv-acars
 
 COPY --link image_0.png og-image.jpg /srv/efb/

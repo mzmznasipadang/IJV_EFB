@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { BookOpen, ChevronDown, ChevronLeft, CloudSun, FileText, Fuel, House, LifeBuoy, LogOut, Map, Monitor, Moon, Radio, Sun, TriangleAlert, UserCircle, Wifi, WifiOff } from "lucide-react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { BookOpen, ChevronDown, ChevronLeft, CloudSun, FileText, Fuel, House, LifeBuoy, LogOut, Map, Menu, Radio, TriangleAlert, UserCircle, Wifi, WifiOff, X } from "lucide-react"
 import { createRoot } from "react-dom/client"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -14,18 +14,18 @@ import { generateManifest } from "./manifest"
 import { Diversion } from "./diversion.jsx"
 import { FlightMap, FuelMonitoring, Navlog } from "./navlog"
 import { Manifest, Notams, Notes, Performance, WindMatrix } from "./tools"
+import { Logbook, Roster, Statistics } from "./records"
 import { Weather } from "./weather"
+import { appearanceOptions, useAppearance } from "./appearance"
+import { Profile } from "./profile"
+import { Settings } from "./settings"
+import { TaxiOverspeed } from "./taxi"
 import "@fontsource-variable/inter/wght.css"
 import "./index.css"
 
 const config = JSON.parse(document.getElementById("efb-config").textContent)
 const dispatchKey = `ijv-efb-dispatch:${config.pilotCallsign}`
 const navlogKey = `ijv-efb-navlog:${config.pilotCallsign}`
-const appearanceOptions = [
-  ["light", "Light", Sun],
-  ["dark", "Dark", Moon],
-  ["system", "System", Monitor],
-]
 // [page, flight folder view, label, icon, needs a dispatch]
 const dock = [
   ["home", null, "Home", House],
@@ -78,31 +78,6 @@ function ConnectionStatus() {
   const Icon = online ? Wifi : WifiOff
   const label = online ? "Browser online" : "Browser offline"
   return <span className="home-connection" data-online={online} role="status" aria-label={label} title={label}><Icon aria-hidden="true" /></span>
-}
-
-function useAppearance() {
-  const [appearance, setAppearance] = useState(() => document.documentElement.dataset.appearance || "system")
-  useLayoutEffect(() => {
-    const device = matchMedia("(prefers-color-scheme: dark)")
-    const sync = () => {
-      const dark = appearance === "dark" || (appearance === "system" && device.matches)
-      document.documentElement.classList.toggle("dark", dark)
-      document.documentElement.dataset.appearance = appearance
-      document.querySelector('meta[name="theme-color"]').content = dark ? "#111824" : "#eef0f4"
-    }
-    sync()
-    if (appearance !== "system") return
-    device.addEventListener("change", sync)
-    return () => device.removeEventListener("change", sync)
-  }, [appearance])
-
-  function chooseAppearance(value) {
-    setAppearance(value)
-    try {
-      localStorage.setItem("ijv-efb-appearance", value)
-    } catch {}
-  }
-  return [appearance, chooseAppearance]
 }
 
 function Toolbar({ active, flight, goBack, accountOpen, setAccountOpen }) {
@@ -203,9 +178,12 @@ function App() {
   }
 
   useEffect(() => {
-    const saved = loadDispatch(localStorage, dispatchKey)
+    const cached = loadDispatch(localStorage, dispatchKey)
+    // Without a SimBrief ID the vAMSYS booking is authoritative: never restore an older SimBrief cache.
+    const saved = config.simbriefId || cached?.flight?.vamsysBooking != null ? cached : null
+    if (cached && !saved) localStorage.removeItem(dispatchKey)
     if (saved) activateFlight(saved.flight, saved.manifest)
-    if (!config.freshLogin && (config.simbriefId || saved)) return
+    if (!config.freshLogin && config.simbriefId) return
 
     const controller = new AbortController()
     const { signal } = controller
@@ -219,7 +197,7 @@ function App() {
     window.addEventListener("pagehide", abort)
 
     function finish(text, error = false) {
-      if (!signal.aborted) setStartup({ text, error })
+      if (!signal.aborted) setStartup(text ? { text, error } : null)
       if (startupAbort.current === abort) startupAbort.current = null
     }
 
@@ -232,12 +210,17 @@ function App() {
         latest = config.simbriefId ? await importDispatch(config.simbriefId, deadline) : await importVamsysDispatch(deadline)
         signal.throwIfAborted()
       } catch (error) {
+        if (error.cause === "no-booking" && !signal.aborted) {
+          setFlight(null)
+          localStorage.removeItem(dispatchKey)
+        }
         finish(`${source}: ${error.name === "TimeoutError" ? "Request timed out. Try again in Flight Folder." : error.message}`, true)
         return
       }
       activateFlight(latest, dispatchId(latest) === dispatchId(saved?.flight) ? saved?.manifest : undefined)
       if (!config.simbriefId) {
-        finish(latest.bookingOnly ? "vAMSYS booking loaded. No OFP is linked to this booking." : "Flight plan loaded from your vAMSYS booking.")
+        if (config.freshLogin) finish(latest.bookingOnly ? "vAMSYS booking loaded. No OFP is linked to this booking." : "Flight plan loaded from your vAMSYS booking.")
+        else finish(null)
         return
       }
       if (!config.acars) {
@@ -326,7 +309,7 @@ function App() {
     <main className={active === "home" ? "workspace home-workspace" : "workspace"}>
       {startup && active !== "acars" && <p className={`panel mb-3 px-4 py-3 text-sm ${startup.error ? "text-destructive" : "secondary-copy"}`} role="status">{startup.text}</p>}
       <div hidden={active !== "home"}><Home flight={flight} entries={navlogEntries} acars={config.acars} liveProgress={active === "home" && config.liveProgress} navigate={navigate} openFlightView={openFlightView} openWeather={openAirportWeather}
-        openProfile={() => { window.scrollTo(0, 0); setAccountOpen(true) }} /></div>
+        hasSimbrief={Boolean(config.simbriefId)} /></div>
       <div hidden={active !== "flight"}><FlightFolder flight={flight} setFlight={activateFlight} airports={airports} simbriefId={config.simbriefId} acars={config.acars}
         onManualImport={cancelStartup} autoLoadsheetPending={Boolean(startup?.sending)} bookingLoading={Boolean(startup?.loading)}
         openWeather={openAirportWeather} openCharts={openAirportCharts} view={flightView} setView={setFlightView} openAipAvailable={config.openAipAvailable}
@@ -344,6 +327,12 @@ function App() {
       <div hidden={active !== "fuel"}>{flight && <FuelMonitoring flight={flight} entries={navlogEntries} openEntry={openNavlogEntry} />}</div>
       {active === "diversion" && flight && <div><Diversion flight={flight} airports={airports} entries={navlogEntries} openAipAvailable={config.openAipAvailable} /></div>}
       <div hidden={active !== "manifest"}><Manifest flight={flight} rows={manifest} /></div>
+      {active === "roster" && <div><Roster /></div>}
+      {active === "statistics" && <div><Statistics /></div>}
+      {active === "logbook" && <div><Logbook /></div>}
+      {active === "profile" && <div><Profile config={config} /></div>}
+      {active === "settings" && <div><Settings /></div>}
+      {active === "taxi" && <div><TaxiOverspeed /></div>}
       {config.acars && <div hidden={active !== "acars"}><Acars showInbox={active === "acars" && config.acarsInboxConfigured} /></div>}
     </main>
     {active !== "home" && <Dock active={active} flightView={flightView} hasFlight={Boolean(flight)} navigate={navigate} openFlightView={openFlightView} />}

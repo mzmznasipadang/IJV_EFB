@@ -90,6 +90,8 @@ type config struct {
 	SimbriefID           string   `json:"simbriefId"`
 	FreshLogin           bool     `json:"freshLogin"`
 	Acars                bool     `json:"acars"`
+	AcarsPref            string   `json:"acarsPref"`
+	VamsysPilotID        int64    `json:"vamsysPilotId"`
 	AcarsInboxConfigured bool     `json:"acarsInboxConfigured"`
 	LiveProgress         bool     `json:"liveProgress"`
 	OpenAIPAvailable     bool     `json:"openAipAvailable"`
@@ -120,6 +122,8 @@ func (module *Module) page(w http.ResponseWriter, r *http.Request) {
 		SimbriefID:           pilot.SimbriefID,
 		FreshLogin:           pilot.FreshLogin,
 		Acars:                pilot.AcarsPref == "hoppie" && module.Hoppie,
+		AcarsPref:            pilot.AcarsPref,
+		VamsysPilotID:        pilot.VamsysPilotID,
 		AcarsInboxConfigured: module.InboxConfigured,
 		LiveProgress:         module.LiveProgress,
 		OpenAIPAvailable:     module.OpenAIP,

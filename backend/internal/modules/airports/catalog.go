@@ -68,6 +68,7 @@ type catalog struct {
 	now      func() time.Time
 	airports cache.Cache[airportIndex]
 	runways  cache.Cache[map[int][]runway]
+	details  cache.Cache[map[string][]runwayDetail]
 }
 
 func newCatalog(source ourairports.Client, now func() time.Time) *catalog {
@@ -76,6 +77,7 @@ func newCatalog(source ourairports.Client, now func() time.Time) *catalog {
 		now:      now,
 		airports: cache.Cache[airportIndex]{TTL: catalogTTL, RetryTTL: catalogRetry},
 		runways:  cache.Cache[map[int][]runway]{TTL: catalogTTL, RetryTTL: catalogRetry},
+		details:  cache.Cache[map[string][]runwayDetail]{TTL: catalogTTL, RetryTTL: catalogRetry},
 	}
 }
 

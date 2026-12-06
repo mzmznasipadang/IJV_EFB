@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { forecastFields, formatOpenMeteoForecast } from "./metar"
 import { PageBanner } from "./page-banner"
+import { RunwayAnalysis } from "./runway-analysis"
 
 const models = {
   best_match: "Best Match",
@@ -39,7 +40,7 @@ async function getForecast(airport, model, signal) {
     longitude: coordinates.lon,
     hourly: forecastFields.join(","),
     models: model,
-    forecast_hours: "24",
+    forecast_hours: "6",
     temperature_unit: "celsius",
     wind_speed_unit: "kn",
     timezone: "UTC",
@@ -86,10 +87,10 @@ function reportTime(input) {
 }
 
 export const categoryStyles = {
-  VFR: "bg-[#16753c] text-white",
-  MVFR: "bg-[#265ba8] text-white",
-  IFR: "bg-[#a32837] text-white",
-  LIFR: "bg-[#723c87] text-white",
+  VFR: "bg-metar-vfr text-white",
+  MVFR: "bg-metar-mvfr text-white",
+  IFR: "bg-metar-ifr text-white",
+  LIFR: "bg-metar-lifr text-white",
 }
 
 function conditionsIcon(observed) {
@@ -214,10 +215,11 @@ export function Weather({ airport, setAirport, flightAirports }) {
           <RawWeather title="TAF" source={dates[1]} report={taf} raw={taf.data?.rawTAF} />
         </div>
       </section>
+      <RunwayAnalysis airport={airport} metar={metar} />
       <section className="panel overflow-hidden">
         <header className="section-bar flex-wrap justify-between">
           <h2 className="section-title">Open-Meteo forecast</h2>
-          <p className="text-xs text-muted-foreground">{models[model]} · {forecast.data?.length || 24} hourly periods · UTC</p>
+          <p className="text-xs text-muted-foreground">{models[model]} · {forecast.data?.length || 6} hourly periods · UTC</p>
         </header>
         <div className="p-4">
           {forecast.loading ? <Skeleton className="h-14 w-full" aria-label="Loading Open-Meteo forecast" /> :

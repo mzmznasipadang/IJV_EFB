@@ -113,7 +113,7 @@ func TestLoginWithoutSimBriefAsksForBookingAccess(t *testing.T) {
 	})
 	w := serve(handler, http.MethodPost, "/index.php", nil, url.Values{"simbrief_id": {""}})
 	location, err := url.Parse(w.Header().Get("Location"))
-	if w.Code != http.StatusSeeOther || err != nil || location.Query().Get("scope") != "identity:basic pilot:read flights:read" {
+	if w.Code != http.StatusSeeOther || err != nil || location.Query().Get("scope") != "identity:basic pilot:read flights:read activities:read" {
 		t.Fatalf("booking scope was not requested: %s", location)
 	}
 	callback := serve(handler, http.MethodGet, "/index.php?code=abc&state="+location.Query().Get("state"), sessionCookie(t, w), nil)

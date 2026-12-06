@@ -143,6 +143,10 @@ func app(getenv func(string) string) (http.Handler, *auth.Store, error) {
 			{Keys: []string{"openaip_tile"}, Handler: tiles.Tile},
 			{Keys: []string{"sigmets"}, Handler: internal(aviation, func(url.Values) *url.URL { return &url.URL{Path: "/sigmets"} })},
 			{Keys: []string{"vamsys_dispatch"}, Method: http.MethodGet, Handler: authModule.BookedDispatch},
+			{Keys: []string{"vamsys_records"}, Method: http.MethodGet, Handler: authModule.PilotRecords},
+			{Keys: []string{"profile"}, Handler: authModule.UpdateProfile},
+			{Keys: []string{"taxi_overspeed"}, Method: http.MethodGet, Handler: authModule.TaxiOverspeed},
+			{Keys: []string{"runways", "icao"}, Handler: internal(aviation, runwaysURL)},
 			{Keys: []string{"flight_progress"}, Method: http.MethodGet, Handler: progress.Get},
 			{Keys: []string{"acars_inbox"}, Handler: acarsWeb.Inbox},
 			{Keys: []string{"hoppie"}, Handler: acarsWeb.Telex},
@@ -179,6 +183,11 @@ func weatherURL(query url.Values) *url.URL {
 	}
 	icao := strings.ToUpper(nonAlphanumeric.ReplaceAllString(query.Get("icao"), ""))
 	return &url.URL{Path: "/" + kind, RawQuery: url.Values{"icao": {icao}}.Encode()}
+}
+
+func runwaysURL(query url.Values) *url.URL {
+	icao := strings.ToUpper(nonAlphanumeric.ReplaceAllString(query.Get("icao"), ""))
+	return &url.URL{Path: "/runways", RawQuery: url.Values{"icao": {icao}}.Encode()}
 }
 
 // client never follows redirects, like the PHP cURL and stream calls it replaces.

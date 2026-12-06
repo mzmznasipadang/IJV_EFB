@@ -1,0 +1,55 @@
+import { useState } from "react"
+import { LogOut, Settings as SettingsIcon } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Section } from "@/components/ui/section"
+import { appearanceOptions, useAppearance } from "./appearance"
+
+const callsign = JSON.parse(document.getElementById("efb-config").textContent).pilotCallsign
+const dataActions = [
+  ["navlog", "Clear navlog entries and NOTAM read marks", `ijv-efb-navlog:${callsign}`],
+  ["dispatch", "Clear cached dispatch", `ijv-efb-dispatch:${callsign}`],
+]
+
+export function Settings() {
+  const [appearance, chooseAppearance] = useAppearance()
+  const [confirming, setConfirming] = useState("")
+  const [status, setStatus] = useState("")
+
+  function clear(id, key) {
+    try { localStorage.removeItem(key) } catch {}
+    setConfirming("")
+    setStatus(`${id === "navlog" ? "Navlog entries and NOTAM read marks" : "Cached dispatch"} cleared. Reloading…`)
+    setTimeout(() => location.reload(), 600) // loaded state lives in memory and would be written back
+  }
+
+  return <div className="space-y-4">
+    <header className="page-banner"><h1 className="page-title"><SettingsIcon aria-hidden="true" />Settings</h1></header>
+    <Section title="Appearance">
+      <div role="radiogroup" aria-label="Appearance" className="flex flex-wrap gap-2">
+        {appearanceOptions.map(([value, label, Icon]) => <Button key={value} type="button" role="radio" aria-checked={appearance === value}
+          variant={appearance === value ? "default" : "outline"} className="min-h-11 min-w-28" onClick={() => chooseAppearance(value)}>
+          <Icon aria-hidden="true" />{label}
+        </Button>)}
+      </div>
+    </Section>
+    <Section title="On-device data">
+      <p className="secondary-copy mb-3">Stored only in this browser for {callsign}.</p>
+      <div className="space-y-2">
+        {dataActions.map(([id, label, key]) => <div key={id} className="flex flex-wrap items-center gap-2">
+          {confirming === id ? <>
+            <span className="text-sm font-semibold">Are you sure?</span>
+            <Button variant="destructive" className="min-h-11" onClick={() => clear(id, key)}>Yes, clear</Button>
+            <Button variant="outline" className="min-h-11" onClick={() => setConfirming("")}>Cancel</Button>
+          </> : <Button variant="outline" className="min-h-11" onClick={() => setConfirming(id)}>{label}</Button>}
+        </div>)}
+      </div>
+      <p className="secondary-copy mt-3" role="status">{status}</p>
+    </Section>
+    <Section title="Account">
+      <Button variant="outline" className="min-h-11" onClick={() => {
+        try { dataActions.forEach(([, , key]) => localStorage.removeItem(key)) } catch {}
+        fetch("/ops/index.php?logout=1", { method: "POST" }).finally(() => location.assign("/index.php"))
+      }}><LogOut aria-hidden="true" />Sign out</Button>
+    </Section>
+  </div>
+}

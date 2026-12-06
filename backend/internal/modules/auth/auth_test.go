@@ -71,7 +71,7 @@ func startLogin(t *testing.T, module *Module, handler http.Handler) (*http.Cooki
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(location.RawQuery, "scope=identity%3Abasic%20pilot%3Aread") {
+	if !strings.Contains(location.RawQuery, "scope=identity%3Abasic%20pilot%3Aread%20flights%3Aread%20activities%3Aread") {
 		t.Fatalf("authorize URL is not RFC 3986 encoded: %s", location)
 	}
 	query := location.Query()

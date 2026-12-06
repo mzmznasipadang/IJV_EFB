@@ -55,7 +55,7 @@ export async function importVamsysDispatch(signal) {
   if (response.redirected || response.status === 401 || response.status === 403) {
     throw new Error("Sign out and sign in again to allow the EFB to read your vAMSYS bookings.")
   }
-  if (response.status === 404) throw new Error("No active vAMSYS booking. Book a flight in vAMSYS, then try again.")
+  if (response.status === 404) throw new Error("No active vAMSYS booking. Book a flight in vAMSYS, then try again.", { cause: "no-booking" })
   if (response.status === 422) throw new Error("This booking has no linked flight plan or available airport details.")
   if (!response.ok) throw new Error("vAMSYS could not load your booking. Try again.")
   const { booking, ofp, origin, destination } = await response.json()
@@ -69,6 +69,7 @@ export async function importVamsysDispatch(signal) {
   data.general ??= {}
   data.general.flight_number ||= field(data.general, "flight_no") || booking.flight_number || booking.callsign
   if (booking.callsign && !field(data.atc, "callsign")) data.atc = { ...data.atc, callsign: booking.callsign }
+  data.vamsysBooking = booking.id
   return prepareDispatch(data, "vAMSYS")
 }
 

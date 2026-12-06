@@ -20,10 +20,14 @@
   --accent-foreground: #0c2857;
   --destructive: #a21f36;
   --border: #dfe4ec;
-  --input: #8492a8;
+  --input: #76859c;
   --ring: #2d5ba5;
   --toolbar: #f6f8fb;
   --route: #214575;
+  --route-banner: #4155a6;
+  --route-footer: #33458f;
+  --route-rule: #899ae0;
+  --brand-red: #b01c27;
   --route-foreground: #fff;
   --route-muted: #dae7f9;
   --data-accent: #16376e;
@@ -44,6 +48,23 @@
   --selection: #c8d9f7;
   --selection-foreground: #10294b;
   --dock-shadow: 0 3px 12px #10214026;
+  --briefing-surface: #f2f5fc;
+  --briefing-hover: #e4ebfb;
+  --briefing-outline: #cbd6ee;
+  --briefing-ink: #27386b;
+  --status-success: #177245;
+  --status-success-bg: #dcf5e5;
+  --status-warning: #7a4f00;
+  --status-warning-bg: #fff0cc;
+  --status-danger: #a21f36;
+  --status-danger-bg: #fbe3e7;
+  --status-info: #1f4f9a;
+  --status-info-bg: #e1ebfa;
+  --read-bg: #dcf5e5;
+  --metar-vfr: #16753c;
+  --metar-mvfr: #265ba8;
+  --metar-ifr: #a32837;
+  --metar-lifr: #723c87;
 }
 
 :root.dark {
@@ -68,6 +89,10 @@
   --ring: #94b9ff;
   --toolbar: #243246;
   --route: #274779;
+  --route-banner: #3a4d98;
+  --route-footer: #2e3e82;
+  --route-rule: #6f80c9;
+  --brand-red: #b01c27;
   --route-muted: #d8e7ff;
   --data-accent: #c3daff;
   --dock-active: #ffb44e;
@@ -87,6 +112,23 @@
   --selection: #36598b;
   --selection-foreground: #f0f6ff;
   --dock-shadow: 0 3px 12px #070c1573;
+  --briefing-surface: #29364e;
+  --briefing-hover: #354565;
+  --briefing-outline: #4a5b7c;
+  --briefing-ink: #e6edff;
+  --status-success: #73d6a0;
+  --status-success-bg: #203b30;
+  --status-warning: #ffcf75;
+  --status-warning-bg: #45381a;
+  --status-danger: #ffacb9;
+  --status-danger-bg: #4a2630;
+  --status-info: #a6c6ff;
+  --status-info-bg: #233a5c;
+  --read-bg: #203b30;
+  --metar-vfr: #16753c;
+  --metar-mvfr: #265ba8;
+  --metar-ifr: #a32837;
+  --metar-lifr: #723c87;
 }
 
 @theme inline {
@@ -114,6 +156,19 @@
   --color-route-foreground: var(--route-foreground);
   --color-route-muted: var(--route-muted);
   --color-data-accent: var(--data-accent);
+  --color-status-success: var(--status-success);
+  --color-status-success-bg: var(--status-success-bg);
+  --color-status-warning: var(--status-warning);
+  --color-status-warning-bg: var(--status-warning-bg);
+  --color-status-danger: var(--status-danger);
+  --color-status-danger-bg: var(--status-danger-bg);
+  --color-status-info: var(--status-info);
+  --color-status-info-bg: var(--status-info-bg);
+  --color-read-bg: var(--read-bg);
+  --color-metar-vfr: var(--metar-vfr);
+  --color-metar-mvfr: var(--metar-mvfr);
+  --color-metar-ifr: var(--metar-ifr);
+  --color-metar-lifr: var(--metar-lifr);
 }
 
 @layer base {
@@ -200,7 +255,7 @@ body:has(.home-workspace) { background: var(--home-background); }
 .toolbar-account { @apply flex min-w-0 items-center gap-2; }
 .home-toolbar .account-trigger { @apply max-w-[15rem]; }
 .account-name { @apply font-semibold; }
-.account-callsign { @apply shrink-0 rounded-[3px] bg-[#b01c27] px-2 py-0.5 text-[0.6875rem] leading-none font-semibold text-white; }
+.account-callsign { @apply shrink-0 rounded-[3px] px-2 py-0.5 text-xs leading-none font-semibold text-white; background: var(--brand-red); }
 .home-connection { @apply grid w-[2.625rem] shrink-0 place-items-center; }
 .home-connection svg { @apply size-5; }
 .home-connection[data-online="true"] { color: var(--online); }
@@ -209,8 +264,7 @@ body:has(.home-workspace) { background: var(--home-background); }
 .flight-status h2 { @apply mt-0.5 text-lg leading-tight font-semibold; color: var(--home-ink); }
 .status-icon { @apply grid size-10 shrink-0 place-items-center rounded-full text-primary-foreground; background: var(--home-ink); }
 .status-icon svg { @apply size-[1.125rem] -rotate-45; }
-.status-action { @apply min-h-11 px-0 font-semibold whitespace-normal text-muted-foreground; }
-.status-action:hover { color: var(--home-ink); }
+.status-actions { @apply flex flex-wrap items-center gap-2; }
 .status-label, .launcher-group h2 { @apply text-xs font-semibold tracking-wide text-muted-foreground uppercase; }
 .launcher-group { @apply p-4 sm:p-6; }
 .launcher-group h2 { @apply mb-4 border-b pb-2; }
@@ -222,13 +276,16 @@ body:has(.home-workspace) { background: var(--home-background); }
   border-color: var(--home-outline);
 }
 .launcher-tile svg { width: 1.5rem !important; height: 1.5rem !important; color: var(--home-ink); }
-.launcher-tile:not(:disabled):hover { background: var(--home-tile-hover); }
-.launcher-tile:disabled {
-  @apply border-transparent opacity-100;
+.launcher-tile { @apply relative; }
+.launcher-tile:not(:disabled):not([aria-disabled="true"]):hover { background: var(--home-tile-hover); }
+.launcher-tile:disabled, .launcher-tile[aria-disabled="true"] {
+  @apply opacity-100;
   background: var(--home-tile-disabled);
   color: var(--home-tile-disabled-ink);
 }
-.launcher-tile:disabled svg { color: currentColor; }
+.launcher-tile:disabled svg, .launcher-tile[aria-disabled="true"] svg { color: currentColor; }
+.launcher-note { @apply block text-xs font-normal; }
+.launcher-tile svg.launcher-external { @apply absolute top-2 right-2 opacity-70; width: 0.75rem !important; height: 0.75rem !important; }
 .home-footer { @apply pt-4 text-center; }
 .home-footer p { @apply flex items-center justify-center gap-1.5 text-xs font-semibold sm:text-sm; color: var(--home-red); }
 .home-footer p svg { @apply size-4 shrink-0; }
@@ -306,8 +363,8 @@ body:has(.home-workspace) { background: var(--home-background); }
   .route-banner {
     @apply overflow-hidden rounded-[4px] border text-route-foreground;
     --route-muted: #e4eaff;
-    --briefing-route-rule: #899ae0;
-    background: #4155a6;
+    --briefing-route-rule: var(--route-rule);
+    background: var(--route-banner);
     border-color: var(--briefing-route-rule);
     box-shadow: var(--home-shadow);
   }
@@ -330,7 +387,7 @@ body:has(.home-workspace) { background: var(--home-background); }
   .route-plane { @apply absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rotate-45 fill-route-foreground text-route-foreground; }
   .route-footer {
     @apply flex flex-wrap items-center justify-between gap-x-4 border-t py-1 pr-2 pl-4 sm:pl-5;
-    background: #33458f;
+    background: var(--route-footer);
     border-color: var(--briefing-route-rule);
   }
   .route-footer dl { @apply flex flex-wrap gap-x-5 gap-y-1 py-2; }

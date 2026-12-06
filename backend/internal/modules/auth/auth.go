@@ -71,6 +71,8 @@ type Module struct {
 	OpsClientID string
 	OpsSecret   string
 	refreshMu   sync.Mutex
+	airportsMu  sync.Mutex
+	airports    map[int64]vamsys.Airport // resolved airports never change
 }
 
 // Pilot is the signed-in session of the current request.
@@ -226,7 +228,7 @@ func (module *Module) login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if post {
-		http.Redirect(w, r, module.authorizeURL(state, verifier, simbriefID == ""), http.StatusSeeOther)
+		http.Redirect(w, r, module.authorizeURL(state, verifier), http.StatusSeeOther)
 		return
 	}
 	if entry, ok := vite.MainEntry(module.Root); ok {
@@ -258,9 +260,7 @@ func (module *Module) signIn(w http.ResponseWriter, r *http.Request, id, code, v
 		s.VamsysUserID = profile.VamsysUserID
 		s.VamsysPilotID = profile.VamsysPilotID
 		s.VamsysAirlineID = profile.VamsysAirlineID
-		if s.SimbriefID == "" {
-			s.FlightToken, s.FlightTokenAt = &token, time.Now().Unix()
-		}
+		s.FlightToken, s.FlightTokenAt = &token, time.Now().Unix()
 		s.Authenticated = true
 		s.FreshLogin = true
 	})
@@ -301,12 +301,9 @@ func jsonInt(raw json.RawMessage) (int64, bool) {
 	return value, err == nil
 }
 
-func (module *Module) authorizeURL(state, verifier string, readFlights bool) string {
+func (module *Module) authorizeURL(state, verifier string) string {
 	challenge := sha256.Sum256([]byte(verifier))
-	scope := "identity:basic pilot:read"
-	if readFlights {
-		scope += " flights:read"
-	}
+	const scope = "identity:basic pilot:read flights:read activities:read"
 	params := [][2]string{
 		{"client_id", module.ClientID},
 		{"redirect_uri", module.RedirectURI},

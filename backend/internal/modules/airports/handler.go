@@ -13,6 +13,7 @@ func RegisterRoutes(mux *http.ServeMux, client ourairports.Client) {
 	catalog := newCatalog(client, time.Now)
 	mux.HandleFunc("GET /airport", catalog.lookup)
 	mux.HandleFunc("GET /diversion", catalog.diversion)
+	mux.HandleFunc("GET /runways", catalog.runwaysByAirport)
 }
 
 func (catalog *catalog) lookup(w http.ResponseWriter, r *http.Request) {

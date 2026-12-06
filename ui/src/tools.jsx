@@ -66,6 +66,7 @@ function notamTime(iso) {
 
 export function Notams({ flight, embedded = false, read = {}, markRead }) {
   const groups = flightNotams(flight)
+  const [expanded, setExpanded] = useState({})
   return <div className="space-y-5">
     {!embedded && <PageBanner icon={TriangleAlert} title="NOTAMs" detail={flightNumber(flight)} />}
     {!groups.length ? <p className="panel secondary-copy p-5">Load a dispatch to view airport NOTAMs.</p> :
@@ -81,18 +82,25 @@ export function Notams({ flight, embedded = false, read = {}, markRead }) {
             const from = notamTime(notam.date_effective), to = notamTime(notam.date_expire)
             const key = JSON.stringify([group.code, notam.notam_id, notam.date_effective, notam.date_expire, notam.text])
             const isRead = read[key] === true
-            return <article key={notam.notam_id || index} className={`panel space-y-2 p-4${isRead ? " bg-[#dcf5e5] dark:bg-[#203b30]" : ""}`}>
+            const collapsed = isRead && !expanded[key]
+            const textId = `notam-${tab}-${index}`
+            return <article key={notam.notam_id || index} className={`panel p-4${collapsed ? "" : " space-y-2"}${isRead ? " bg-read-bg" : ""}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-sm font-semibold">{notam.notam_id}</span>
                 {notam.score > 0 && <Badge variant="destructive">Priority</Badge>}
                 {notam.notam_qcode_subject && <Badge variant="outline">{[notam.notam_qcode_subject, notam.notam_qcode_status].filter(Boolean).join(" · ")}</Badge>}
                 {(from || to) && <span className="secondary-copy ml-auto">{from} – {to}</span>}
                 {isRead && <Badge variant="outline">Read</Badge>}
-                <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => markRead(key, !isRead)}>
+                {isRead && <Button type="button" variant="ghost" size="sm" className="min-h-11" aria-expanded={!collapsed} aria-controls={textId}
+                  onClick={() => setExpanded({ ...expanded, [key]: collapsed })}>{collapsed ? "Show" : "Hide"}</Button>}
+                <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => {
+                  setExpanded({ ...expanded, [key]: false })
+                  markRead(key, !isRead)
+                }}>
                   {isRead ? "Mark unread" : "Mark as read"}
                 </Button>
               </div>
-              <pre className={`report${isRead ? " bg-transparent" : ""}`}>{notam.text}</pre>
+              <pre id={textId} hidden={collapsed} className={`report${isRead ? " bg-transparent" : ""}`}>{notam.text}</pre>
             </article>
           })}
         </TabsContent>)}

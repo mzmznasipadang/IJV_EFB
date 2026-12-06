@@ -23,6 +23,7 @@ services:
     volumes:
       - sessions:/var/lib/efb/sessions
       - acars:/var/lib/ijv-acars
+      - taxi:/var/lib/efb/taxi
     healthcheck:
       test: ["CMD", "wget", "-q", "-T", "3", "-O", "-", "http://127.0.0.1:8080/healthz"]
       interval: 15s
@@ -63,3 +64,4 @@ services:
 volumes:
   sessions:
   acars:
+  taxi:
