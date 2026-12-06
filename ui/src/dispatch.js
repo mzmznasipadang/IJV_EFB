@@ -400,10 +400,15 @@ export function withFooName(flight, custom = "") {
   return { ...flight, crew: { ...flight.crew, dx: name } }
 }
 
-// The signed-in pilot flies as captain; SimBrief's cpt is often a masked placeholder ("...... ......").
-export function withCaptain(flight, pilotName = "") {
-  const name = String(pilotName).replace(/^Capt\.\s+/i, "").trim().toUpperCase()
-  return name ? { ...flight, crew: { ...flight.crew, cpt: name } } : flight
+// The signed-in pilot flies as captain (SimBrief often masks cpt as "...... ......"); the first officer gets an
+// Indonesian name, stable per dispatch and never the same person as the FOO.
+export function withCrew(flight, pilotName = "") {
+  const captain = String(pilotName).replace(/^Capt\.\s+/i, "").trim().toUpperCase()
+  const seed = dispatchId(flight) || flightNumber(flight)
+  const foo = String(field(flight?.crew, "dx") ?? "").toUpperCase()
+  let fo = indonesianName(`${seed}:fo`).toUpperCase()
+  for (let n = 2; fo === foo || fo === captain; n++) fo = indonesianName(`${seed}:fo${n}`).toUpperCase()
+  return { ...flight, crew: { ...flight.crew, ...(captain && { cpt: captain }), fo } }
 }
 
 export function dispatchFuelUnit(flight) {

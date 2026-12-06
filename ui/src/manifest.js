@@ -3,7 +3,7 @@ const indoFemaleFirst = ["Siti", "Sri", "Dian", "Putri", "Sari", "Kartika", "Dew
 const indoLastNames = ["Wijaya", "Kusuma", "Santoso", "Siregar", "Nasution", "Hutapea", "Prakasa", "Gunawan", "Sutrisno", "Wibowo", "Budiman", "Setiawan", "Utami", "Lestari", "Mulyono", "Suhendra", "Zulkarnain", "Tanjung", "Pane", "Siddiq", "Habibie", "Yudhoyono", "Simanjuntak", "Pangaribuan", "Lubis", "Pasaribu", "Ginting", "Sembiring", "Tarigan", "Prasetyo", "Nugroho", "Pramono", "Haryanto", "Sudarsono", "Wicaksono", "Saputro", "Kurniawan", "Saraswati", "Palupi", "Hartono", "Salim", "Widjaja", "Riady", "Makarim", "Thohir", "Sadikin", "Purnama", "Subagyo", "Pradipta", "Suwondo", "Wahyudi", "Laksana"];
 const foreignNamesDatabase = [{ name: "John Smith", nat: "United States" }, { name: "Hans Müller", nat: "Germany" }, { name: "Takashi Tanaka", nat: "Japan" }, { name: "David Campbell", nat: "United Kingdom" }, { name: "Chloe Laurent", nat: "France" }, { name: "Zhang Wei", nat: "China" }];
 
-export function generateManifest(commanderName, activePassengerCount, activeEquipCategory) {
+export function generateManifest(commanderName, activePassengerCount, activeEquipCategory, firstOfficerName = getRandomIndoName('M')) {
     const rows = []
     const appendManifestRow = (id, name, role, nationality) => rows.push({ id, name, role, nationality })
     let idCounter = 1;
@@ -25,7 +25,7 @@ export function generateManifest(commanderName, activePassengerCount, activeEqui
     }
 
     appendManifestRow(idCounter++, commanderName, "Captain (PIC)", "Indonesia");
-    appendManifestRow(idCounter++, "F/O " + getRandomIndoName('M'), "First Officer (SIC)", "Indonesia");
+    appendManifestRow(idCounter++, "F/O " + firstOfficerName, "First Officer (SIC)", "Indonesia");
     
     if (pilotCount === 3) {
         appendManifestRow(idCounter++, "SFO " + getRandomIndoName('M'), "Second First Officer (Relief)", "Indonesia");
@@ -51,10 +51,14 @@ function getRandomIndoName(gender = null) {
     return firstPool[Math.floor(Math.random() * firstPool.length)] + " " + indoLastNames[Math.floor(Math.random() * indoLastNames.length)];
 }
 
-// Same seed (the dispatch ID), same name: the FOO stays put across reloads and on the PDF.
+// Thanks to the people who helped build this EFB: they turn up as crew on about one dispatch in eight.
+const tributeNames = ["Zulfachri Harahap", "Tristan Kenneth Liu", "Muhammad Rafif Fauzan"]
+
+// Same seed, same name: the FOO and first officer stay put across reloads and on the PDF.
 export function indonesianName(seed) {
     let hash = 2166136261
     for (const char of String(seed)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0
+    if ((hash >>> 20) % 8 === 0) return tributeNames[(hash >>> 23) % tributeNames.length]
     const first = hash % 2 ? indoFemaleFirst : indoMaleFirst
     return `${first[(hash >>> 1) % first.length]} ${indoLastNames[(hash >>> 9) % indoLastNames.length]}`
 }

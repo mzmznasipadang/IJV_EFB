@@ -331,13 +331,23 @@ test("FOO name is the pilot's custom name, else a stable Indonesian name per dis
   assert.equal(briefingSummary(withFooName(flight, "Budi Santoso")).dispatcher, "Budi Santoso")
 })
 
-test("captain is the signed-in pilot, replacing SimBrief's placeholder", async () => {
-  const { withCaptain, briefingSummary } = await import("./dispatch.js")
-  const flight = { crew: { cpt: "...... ......", fo: "LEO SUAREZ" } }
-  assert.equal(briefingSummary(withCaptain(flight, "Capt. Andi Pratama")).crew[0].name, "ANDI PRATAMA")
-  assert.equal(withCaptain(flight, "Capt. Andi Pratama").crew.fo, "LEO SUAREZ")
-  assert.equal(withCaptain(flight, "").crew.cpt, "...... ......")
-  assert.equal(flight.crew.cpt, "...... ......")
+test("crew: the signed-in pilot is captain, the first officer an Indonesian name apart from the FOO", async () => {
+  const { withCrew, withFooName, briefingSummary } = await import("./dispatch.js")
+  const flight = withFooName({ params: { request_id: "123456" }, crew: { cpt: "...... ......", fo: "LEO SUAREZ" } })
+  const crewed = withCrew(flight, "Capt. Andi Pratama")
+  assert.equal(briefingSummary(crewed).crew[0].name, "ANDI PRATAMA")
+  assert.notEqual(crewed.crew.fo, "LEO SUAREZ")
+  assert.match(crewed.crew.fo, /^[A-Z]+( [A-Z]+)+$/)
+  assert.equal(withCrew(flight, "Capt. Andi Pratama").crew.fo, crewed.crew.fo)
+  assert.notEqual(crewed.crew.fo, crewed.crew.dx.toUpperCase())
+  assert.equal(withCrew(flight, "").crew.cpt, "...... ......")
+  assert.equal(flight.crew.fo, "LEO SUAREZ")
+})
+
+test("generated crew names include the tribute names", async () => {
+  const { indonesianName } = await import("./manifest.js")
+  const names = new Set(Array.from({ length: 2000 }, (_, i) => indonesianName(`seed-${i}`)))
+  for (const tribute of ["Zulfachri Harahap", "Tristan Kenneth Liu", "Muhammad Rafif Fauzan"]) assert.ok(names.has(tribute), tribute)
 })
 
 test("weights and fuel strip derives MDF and its margin, keeping missing figures null", async () => {
