@@ -53,3 +53,24 @@ test('gives live flights to staff with a read only key', async t => {
   assert.equal(j.data.length, 1); assert.equal(j.names.IJV0008, 'Test Pilot'); assert.equal(scope, 'ops:read');
   who = 'IJV9999'; assert.equal((await live('pilot-token-2')).status, 403);
 });
+test('lets any number of staff use the telex of OCC', async t => {
+  const online = { ivao: ['GIA714', 'GIA1'], vatsim: ['GIA1'] }, sent = []; let polls = 0;
+  t.mock.method(globalThis, 'fetch', async (u, o) => {
+    if (u.endsWith('/pilot/profile')) return Response.json({ data: { username: o.headers.Authorization.split('-')[1] } });
+    assert.ok(u.includes('hoppie')); const b = Object.fromEntries(o.body); assert.equal(b.from, 'OCC');
+    if (b.type === 'ping') return new Response(`ok {${online[b.logon].filter(c => c === b.packet).join(' ')}}`);
+    if (b.type === 'poll') { polls++; return new Response(b.logon === 'ivao' ? 'ok {GIA714 telex {HELLO OCC}} {GIA714 cpdlc {/data2/1//Y/X}}' : 'ok'); }
+    sent.push([b.logon, b.to, b.packet]); return new Response('ok');
+  });
+  const env = { HOPPIE_LOGON: 'ivao', HOPPIE_LOGON_VATSIM: 'vatsim', ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001', 'IJV0002'];") } };
+  const ask = (id, q = '', body, e = env) => worker.fetch(new Request('http://efb/api/telex' + q, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer telextest-' + id }, body: body && JSON.stringify(body) }), e);
+  assert.equal((await ask('IJV0001', '', undefined, { ...env, HOPPIE_LOGON: '', HOPPIE_LOGON_VATSIM: '' })).status, 503);
+  assert.equal((await ask('IJV0009')).status, 403); assert.equal((await ask('IJV0009', '', { to: 'GIA714', text: 'X' })).status, 403);
+  const [a, b] = await Promise.all(['IJV0001', 'IJV0002'].map(id => ask(id, '', { to: 'GIA714', text: 'Safe flight\n' + id }))); assert.deepEqual([a.status, b.status], [200, 200]);
+  const [x, y] = await Promise.all(['IJV0001', 'IJV0002'].map(async id => (await ask(id)).json())); assert.deepEqual(x.data, y.data); assert.equal(polls, 2); // once for each network
+  assert.deepEqual(x.data.map(m => [m.out, m.text, m.net, m.by]).sort(), [[false, 'HELLO OCC', 'IVAO', undefined], [true, 'SAFE FLIGHT IJV0001', 'IVAO', 'IJV0001'], [true, 'SAFE FLIGHT IJV0002', 'IVAO', 'IJV0002']]);
+  assert.equal((await ask('IJV0001', '', { to: 'GIA9', text: 'X' })).status, 409); // not online
+  assert.equal((await ask('IJV0001', '', { to: 'GIA1', text: 'X' })).status, 409); // on both networks
+  assert.equal((await ask('IJV0001', '', { to: 'GIA1', text: 'X', net: 'VATSIM' })).status, 200); assert.deepEqual(sent.at(-1), ['vatsim', 'GIA1', 'X']); assert.equal(sent.length, 3);
+  assert.equal((await ask('IJV0001', '', { to: 'gia 1', text: 'X' })).status, 400);
+});
