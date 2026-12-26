@@ -100,7 +100,7 @@ const G = { // icon drawings, 100 x 100
   charts: '<path class="s" d="M80 20L22 46l24 7 8 25z"/>',
   occ: '<g fill="none" stroke="#fff" stroke-width="7.500" stroke-linecap="round"><ellipse cx="16" cy="47" rx="11.500" ry="16"/><path d="M57.600 34.900A11.500 16 0 1 0 57.600 59.100M91.600 34.900A11.500 16 0 1 0 91.600 59.100"/><path stroke="#7ff0dc" stroke-width="4" d="M8 79h55"/></g><path fill="#7ff0dc" transform="translate(65 68) scale(.92)" d="M22 12c0-1-1-1.700-2.200-1.700H15L10 3H8l2.300 7.300H5.500L3.800 8H2.300l1 4-1 4h1.500l1.700-2.300h4.800L8 21h2l5-7.300h4.800C21 13.700 22 13 22 12z"/>',
   mcc: '<g transform="translate(-5 -6.300) scale(.42)">' + SKYMARK + '</g>',
-  safety: '<path class="l" d="M50 15l28 10v22c0 18-12 31-28 38-16-7-28-20-28-38V25z"/><path class="l" d="M37 50l9 10 18-20"/>',
+  safety: '<g transform="translate(10.500 9.500) scale(.23)">' + FOQADOTS + '</g>',
   gear: '<path class="s" fill-rule="evenodd" d="M44 16h12l2 9 7 3 8-5 8 8-5 8 3 7 9 2v12l-9 2-3 7 5 8-8 8-8-5-7 3-2 9H44l-2-9-7-3-8 5-8-8 5-8-3-7-9-2V48l9-2 3-7-5-8 8-8 8 5 7-3zM50 38a16 16 0 100 32 16 16 0 000-32z"/>'
 };
 function apps() { // key, name, colours, drawing or logo, link or action
@@ -111,7 +111,7 @@ function apps() { // key, name, colours, drawing or logo, link or action
     { t: 'Charts', c: ['#6db4ff', '#0c62dd'], g: G.charts, href: CHARTS, out: 1 }, { t: 'Settings', c: ['#66718c', '#20283f'], g: G.gear, a: 'settings' }];
 }
 // Staff icons: only pilots on the staff list see them (occ.js)
-const staffApps = () => isStaff() ? [{ t: 'OCC', n: 'Operational Control Center', c: ['#22a6b3', '#0b4a63'], g: G.occ, a: 'occ' }, { t: 'MCC', n: 'Maintenance Control Center', c: ['#001233', '#001233'], g: G.mcc, a: 'mcc', bd: mcBy('review').length }, { t: 'FOQA', n: 'Flight Operations Quality Assurance', c: ['#1f86e6', '#0a4590'], g: G.safety, a: 'safety' }] : [];
+const staffApps = () => isStaff() ? [{ t: 'OCC', n: 'Operational Control Center', c: ['#22a6b3', '#0b4a63'], g: G.occ, a: 'occ' }, { t: 'MCC', n: 'Maintenance Control Center', c: ['#001233', '#001233'], g: G.mcc, a: 'mcc', bd: mcBy('review').length }, { t: 'FOQA', n: 'Flight Operations Quality Assurance', c: ['#ffffff', '#ffffff'], g: G.safety, a: 'safety' }] : [];
 const appBtn = x => { const s = `<i style="background:linear-gradient(160deg,${x.c[0]},${x.c[1]})">${x.logo || (x.w ? `<em>${esc(x.w)}</em>` : `<svg viewBox="0 0 100 100" aria-hidden="true">${x.g}</svg>`)}</i>${x.bd ? `<span class="bdg mcn" aria-label="${x.bd} to review">${x.bd}</span>` : ''}<span>${esc(x.t)}</span>`; return x.href ? `<a class="app" href="${x.href}"${x.out ? ' target="_blank" rel="noopener" aria-label="Charts, opens Navigraph Charts"' : ''}>${s}</a>` : `<button class="app${x.soon ? ' soon' : ''}" data-a="${x.a || 'soon'}" data-n="${esc(x.soon || '')}"${x.n ? ` title="${x.n}"` : ''}>${s}</button>`; };
 function draw() { tick(); widget(); $('#apps').innerHTML = apps().map(appBtn).join(''); const st = staffApps(); $('#staff').innerHTML = st.map(appBtn).join(''); $('#staff').hidden = !st.length; txShow(); if (!$('#settings').hidden) state(); }
 

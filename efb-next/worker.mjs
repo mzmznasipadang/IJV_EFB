@@ -292,7 +292,7 @@ async function logbook(req, env, url) {
 }
 // FOQA, first called Safety Suite (user, 2026-12-27): one record per PIREP, worked out here from the ACARS data in vAMSYS (position reports, touchdowns, events), for staff only (OM-A 25.4). vAMSYS gives the data, not the verdict.
 // env.SAFETY keeps { r: { PIREP: record }, w: { PIREP: { finding: { by, at, note } } }, done }; w = findings taken back by staff, they do not count for the grade. SAFV goes up when the rules change: all records are then worked out again.
-const SAFV = 2, SAF0 = Date.UTC(2026, 9, 1), FTM = .3048, HARDG = 1.8; // HARDG = AMLHARD in gia/js/amldb.js
+const SAFV = 3, SAF0 = Date.UTC(2026, 9, 1), FTM = .3048, HARDG = 1.8; // HARDG = AMLHARD in gia/js/amldb.js
 export const AP = { sink: 1000, tol: 100, ias: 20, spd: 25, lo: 2.2, hi: 4, trk: 5 }; // OM-A 11.6.1 as far as the data shows it. tol = accuracy of the position reports, ias = VREF to VREF + 20 as change of airspeed, spd = the same for ground speed with 5 kt for wind when there is no airspeed, lo to hi = descent angle
 const SQ = new Map(); let safJob = Promise.resolve(), safBusy = false, safBack = { c: '', end: false }, safErr = '';
 const arr = x => Array.isArray(x) ? x : x && typeof x === 'object' ? Object.values(x) : [], numOf = x => x === null || x === '' || x === undefined || !Number.isFinite(+x) ? null : +x;
@@ -314,8 +314,9 @@ export function safApproach(pos, d = {}) { // position reports together with the
   }
   const [k, f] = o.c; o.s = !f ? 'na' : f.bad.length ? 'un' : !k ? 'na' : k.bad.length ? 'vmc' : 'ok'; return o; // vmc = stable at 500 ft only
 }
+const safPos = pos => arr(pos).map(x => ({ t: msOf(x.created_at), a: +x.altitude, la: +x.latitude, lo: +x.longitude, gs: +x.groundspeed, ph: +x.phase })).filter(x => x.t && Number.isFinite(x.a) && Number.isFinite(x.la) && Number.isFinite(x.lo)).sort((a, b) => a.t - b.t);
 function safTrack(pos, d) { // final approach to the last touchdown; null = the reports do not show it
-  const p = arr(pos).map(x => ({ t: msOf(x.created_at), a: +x.altitude, la: +x.latitude, lo: +x.longitude, gs: +x.groundspeed, ph: +x.phase })).filter(x => x.t && Number.isFinite(x.a) && Number.isFinite(x.la) && Number.isFinite(x.lo)).sort((a, b) => a.t - b.t);
+  const p = safPos(pos);
   let td = -1; for (let i = 1; i < p.length; i++) if (p[i].ph >= 9 && p[i - 1].ph < 9) td = i; if (td < 1) return null; // phase 9 = touchdown and roll-out
   const el = p.slice(td, td + 5).map(x => x.a).sort((a, b) => a - b), field = el[el.length >> 1], T = p[td], h = x => x.a - field; let i0 = td; while (i0 > 0 && h(p[i0 - 1]) < 2000 && T.t - p[i0 - 1].t < 6e5) i0--;
   const tr = p.slice(Math.max(0, i0 - 1), td + 1), i100 = tr.findLastIndex(x => h(x) >= 100), low = tr[i100], ev = { flaps: safEvents(d, T.t, /flap/i), gear: safEvents(d, T.t, /gear/i) }, out = { field, p: [], c: [] };
@@ -341,6 +342,30 @@ export function safFind(d, ap, plan) { // findings { k: key, n: 2 major or 1 min
   for (const [n, p] of [...o.sc, ...o.bo]) if (p < 0 && !/^(TDZ|CDA):/.test(n)) add('sc:' + n, !/taxi/i.test(n) && /strike|crash|stall|over-?\s?weight|\bMLW\b|over-?\s?speed|lift-?\s?off pitch|terrain|gpws/i.test(n) ? 2 : 1, n); // events that ACARS has recorded; the number of points does not count here
   return { ...o, fi };
 }
+// Classic FOQA events in three levels (user, 2026-12-27): statistics only, they do not count for the grade. Limits [low, medium, high] are our own, set after a look at real PIREPs; the same for all types.
+export const EVL = { rto: [60, 80, 100], top: [9, 10, 11], tob: [4, 6, 8], gup: [400, 700, 1000], fup: [800, 600, 400], s10: [280, 295, 310], rod: [1500, 1800, 2200], gdn: [1500, 1200, 1000], fdn: [1200, 1000, 500], stp: [3.7, 4.1, 4.6], shl: [2.5, 2.2, 1.9], spd: [15, 20, 30], bnk: [8, 12, 16], hgs: [1.5, 1.65, 1.8], ptd: [8, 9, 10], btd: [3, 5, 8], bnc: [2, 3, 4] };
+const evLv = (v, [a, b, c]) => a < c ? (v >= c) + (v >= b) + (v >= a) : (v <= c) + (v <= b) + (v <= a);
+export function safEvt(pos, d, ap, f) { // [key, level 1 to 3, value]; ga = go-around, level 0, is only counted. Heights in ft above the aerodrome, from the position reports at the time of the event
+  const ev = [], pd = d.pirep_data || {}, add = (k, v, lv = evLv(v, EVL[k])) => { if (v !== null && Number.isFinite(v) && lv > 0) ev.push([k, lv, +v.toFixed(2)]); }, t = e => utcOf(e?.time), p = safPos(pos), td = arr(pd.touchdowns).at(-1), lo = arr(pd.liftoff)[0];
+  const T = p.length ? p.find((x, i) => i && x.ph >= 9 && p[i - 1].ph < 9 && !p.slice(i).some((y, k, q) => k && y.ph >= 9 && q[k - 1].ph < 9)) : null, L = t(lo), air = p.filter(x => x.t >= L && (!T || x.t <= T.t)), at = ms => { const i = p.findIndex(x => x.t >= ms); if (i < 1 || p[i].t - p[i - 1].t > 3e4) return null; return p[i - 1].a + (p[i].a - p[i - 1].a) * (ms - p[i - 1].t) / (p[i].t - p[i - 1].t || 1); };
+  if (L && air.length > 20) {
+    const gnd = p.filter(x => x.t < L), dep = gnd.at(-1)?.a, gear = arr(pd.gear_changes), flap = arr(pd.flaps_air).filter(e => t(e) > L), h = (e, z) => { const a = e && at(t(e)); return a === null || a === undefined ? null : Math.round(a - z); };
+    add('top', numOf(lo.max_pitch ?? lo.pitch)); add('tob', numOf(lo.roll)); let r = 0; for (let i = 0, m = 0; i < gnd.length; i++) { m = Math.max(m, gnd[i].gs); if (gnd[i].gs < 40) { if (m >= 60) r = Math.max(r, m); m = 0; } } add('rto', r);
+    if (dep !== undefined) { const g = gear.find(e => /rais|up/i.test(e.change) && t(e) >= L), x = flap[0]; if (g && t(g) - L < 6e5) add('gup', h(g, dep)); if (x && t(x) - L < 6e5) add('fup', Math.max(0, h(x, dep) ?? 9999)); }
+    let s = 0; for (let i = 0; i < air.length; i++) { let m = 999, k = i; for (; k < air.length && air[k].a < 9800 && air[k].gs > 100; k++) { m = Math.min(m, air[k].gs * (1 - 6.8756e-6 * air[k].a) ** 2.128); if (air[k].t - air[i].t >= 2e4) { s = Math.max(s, m); break; } } } add('s10', Math.round(s)); // ground speed as airspeed, held for 20 s, no wind
+    if (T) {
+      const z = ap?.field ?? T.a, H = x => x.a - z, low = air.filter(x => H(x) < 2500 && T.t - x.t < 4e5); let q = 0; for (let i = 0; i < low.length; i++) { const y = low.find(x => x.t - low[i].t >= 15000); if (y && H(y) > 900 && y.t - low[i].t < 3e4) q = Math.max(q, (low[i].a - y.a) / (y.t - low[i].t) * 6e4); } add('rod', Math.round(q));
+      const g = gear.filter(e => /low|down/i.test(e.change) && t(e) < T.t).at(-1), x = flap.filter(e => t(e) < T.t - 1000).at(-1); if (g && t(g) > L) add('gdn', h(g, z)); if (x && T.t - t(x) < 9e5) add('fdn', h(x, z));
+      let n = 0, top = -1e9, min = 1e9, down = false; for (const y of air) { if (!down) { top = Math.max(top, y.a); if (top - y.a > 700) { down = true; min = y.a; } } else { min = Math.min(min, y.a); if (y.a - min > 700) { if (min - z < 1500) n++; down = false; top = y.a; } } } if (n) ev.push(['ga', 0, n]);
+    }
+  }
+  const c = ap?.c[0] || ap?.c[1]; if (ap?.s === 'vmc') ev.push(['uns', 1, 1]); else if (ap?.s === 'un') ev.push(['uns', ap.c[1].bad.length > 1 ? 3 : 2, ap.c[1].bad.length]);
+  if (c) { if (c.ang !== null) { add('stp', c.ang); add('shl', c.ang); } if (c.ias !== undefined) add('spd', c.ias); }
+  add('bnk', Math.max(0, ...arr(pd.landing_report).flatMap(e => Object.values(e || {})).filter(x => +x?.altitude <= 510 && +x.altitude >= 45).map(x => Math.abs(+x.roll) || 0))); add('hgs', numOf(d.landing_g ?? td?.rate_g));
+  if (td) { add('ptd', numOf(td.pitch)); add('btd', numOf(td.roll)); const l = arr(pd.touchdowns).map(t).filter(Boolean).sort((a, b) => a - b); add('bnc', l.filter(x => l.at(-1) - x < 3e4).length); }
+  if (f.l > 0 && f.d !== undefined) { const z = Math.min(900, f.l / 3); if (f.d >= 0) add('dep', f.d, evLv(f.d, [z * .9, z, z * 1.35])); else add('sho', f.d, 3); if (f.d >= 0 && f.d < 150) add('sho', f.d, f.d < 75 ? 2 : 1); }
+  return ev;
+}
 async function safUse(env, fn) { const r = safJob.then(async () => { const d = await env.SAFETY.get() || { r: {}, w: {} }; let save = false; try { save = fn(d); } finally { await env.SAFETY.put(d, !!save); } return save; }); safJob = r.catch(() => { }); return r; }
 export async function safStep(env, rows, n = 24) { // the newest PIREPs first, then page by page back to SAF0. Two requests per PIREP, because vAMSYS allows 100 a minute for the whole airline
   if (!env.SAFETY || !P.ok || safBusy) return; safBusy = true; const out = [], keep = async () => { const x = out.splice(0); if (x.length) await safUse(env, d => { for (const q of x) d.r[q.id] = q; return true; }); }, now = Date.now(), take = l => safUse(env, d => {
@@ -355,7 +380,7 @@ export async function safStep(env, rows, n = 24) { // the newest PIREPs first, t
     const one = async r => {
       let d = r, pos = []; try { d = { ...r, ...(await opsGet(env, '/pireps/' + r.id)).data }; const j = await opsGet(env, `/pireps/${r.id}/position-reports`); pos = Array.isArray(j) ? j : j.data; } catch (e) { if (e.message !== 'status 404' && !(/^status 5/.test(e.message) && (r.no = (r.no || 0) + 1) > 4)) throw e; } // after five tries without the details
       const ap = safApproach(pos, d), plan = env.LOGBOOK && await env.LOGBOOK.has(r.id) ? (await env.LOGBOOK.get(r.id))?.o : null, a = i => P.ap.get(i)?.icao || '', ac = P.ac.get(r.aircraft_id);
-      out.push({ v: SAFV, id: r.id, by: users.get(r.pilot_id) || '', cs: r.callsign || r.flight_number || '', reg: ac?.reg || '', ty: ac?.type || '', from: a(r.departure_airport_id), to: a(r.arrival_airport_id), out: msOf(r.off_blocks_time || r.departure_time || r.created_at), off: msOf(r.departure_time), on: msOf(r.landing_time), in: msOf(r.on_blocks_time || r.landing_time || r.created_at), air: r.flight_length || 0, fu: r.fuel_used || 0, fpm: r.landing_rate ?? null, g: r.landing_g ?? null, st: d.status || '', pts: d.points || 0, bon: d.bonus_sum || 0, net: r.network || '', ap: ap || { s: 'na', p: [], c: [] }, ...safFind(d, ap, plan) }); SQ.delete(r.id);
+      const f = safFind(d, ap, plan); out.push({ v: SAFV, id: r.id, by: users.get(r.pilot_id) || '', cs: r.callsign || r.flight_number || '', reg: ac?.reg || '', ty: ac?.type || '', from: a(r.departure_airport_id), to: a(r.arrival_airport_id), out: msOf(r.off_blocks_time || r.departure_time || r.created_at), off: msOf(r.departure_time), on: msOf(r.landing_time), in: msOf(r.on_blocks_time || r.landing_time || r.created_at), air: r.flight_length || 0, fu: r.fuel_used || 0, fpm: r.landing_rate ?? null, g: r.landing_g ?? null, st: d.status || '', pts: d.points || 0, bon: d.bonus_sum || 0, net: r.network || '', ap: ap || { s: 'na', p: [], c: [] }, ...f, ev: safEvt(pos, d, ap, f) }); SQ.delete(r.id);
     };
     for (let i = 0; i < l.length; i += 3) { const x = await Promise.allSettled(l.slice(i, i + 3).map(one)), bad = x.find(q => q.status === 'rejected'); if (bad) throw bad.reason; if (out.length >= 8) await keep(); } // three at a time
     safErr = '';
@@ -378,7 +403,7 @@ async function safety(req, env, url) {
     if (!names.size) await usersNeed(env, [0]); const name = r => ({ name: names.get(r.by) || '' });
     if (id) { await safUse(env, d => { const r = d.r[id]; if (r) out = { ...structuredClone(r), ...name(r), w: { ...d.w[id] } }; return false; }); if (!out) return stop(404, 'unknown'); return send({ ...out, kept: !!env.LOGBOOK && await env.LOGBOOK.has(+id) }); }
     const q = url.searchParams.get('q') || safQ(Date.now()), kept = new Set(await env.LOGBOOK?.ids?.() || []);
-    await safUse(env, d => { const l = Object.values(d.r); out = { q, qs: [...new Set([safQ(Date.now()), ...l.map(r => safQ(r.in))])].sort().reverse(), left: SQ.size, end: safBack.end, err: safErr, rows: l.filter(r => safQ(r.in) === q).sort((a, b) => b.in - a.in).map(({ ap, sc, bo, v, ...r }) => ({ ...r, ...name(r), kept: kept.has(r.id), ap: ap.s, w: Object.keys(d.w[r.id] || {}) })) }; return false; });
+    await safUse(env, d => { const l = Object.values(d.r); out = { q, qs: [...new Set([safQ(Date.now()), ...l.map(r => safQ(r.in))])].sort().reverse(), lim: EVL, left: SQ.size, end: safBack.end, err: safErr, rows: l.filter(r => safQ(r.in) === q).sort((a, b) => b.in - a.in).map(({ ap, sc, bo, v, ...r }) => ({ ...r, ...name(r), kept: kept.has(r.id), ap: ap.s, w: Object.keys(d.w[r.id] || {}) })) }; return false; });
     return send(out);
   } catch (e) { console.error('safety', e.message); return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
 }

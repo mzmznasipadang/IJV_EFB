@@ -324,3 +324,16 @@ test('keeps a safety record of every PIREP for staff', async t => {
   assert.equal((await ask('IJV0001', '', { id: 8, k: 'hard', note: ' Simulator  fault ' }))[1].w.hard.note, 'Simulator fault'); const one = (await ask('IJV0001', '?id=8'))[1]; assert.deepEqual([one.w.hard.by, one.ap.s, one.sc, one.name], ['IJV0001', 'ok', [['Smooth', 5]], 'A']); assert.deepEqual((await ask('IJV0001'))[1].rows.map(r => r.w), [[], ['hard'], []]); await ask('IJV0001', '', { id: 8, k: 'hard' }); assert.deepEqual(file.w, {});
   assert.deepEqual([(await ask('IJV0001', '?raw=8'))[1].log.length, (await ask('IJV0001', '?raw=x'))[0], (await ask('IJV0001', '?id=99'))[0], (await ask('IJV0001', '?q=2026-3'))[1].rows.length], [1, 400, 404, 0]);
 });
+
+test('finds the FOQA events in three levels', async () => {
+  const { safEvt } = await import('./worker.mjs'), t0 = Date.UTC(2026, 11, 26, 5), z = s => new Date(t0 + s * 1000).toISOString().replace('T', ' ').replace('Z', '123');
+  const fly = (alt, gs = () => 200) => Array.from({ length: 451 }, (_, i) => ({ created_at: new Date(t0 + (i - 10) * 4000).toISOString(), altitude: 50 + (i < 10 ? 0 : alt((i - 10) * 4)), groundspeed: i < 10 ? 15 : gs((i - 10) * 4), latitude: 0, longitude: i / 100, phase: i < 10 ? 3 : i < 450 ? 6 : 9 }));
+  const alt = s => Math.max(0, Math.min(s * 40, 9000, (1760 - s) * 12)), d = (x = {}) => ({ landing_g: 1.2, pirep_data: { liftoff: [{ time: z(0), max_pitch: 7, roll: 1 }], gear_changes: [{ time: z(3), change: 'raised' }, { time: z(1560), change: 'lowered' }], flaps_air: [{ time: z(40) }, { time: z(1600) }], touchdowns: [{ time: z(1760), pitch: '4', roll: '1' }], ...x } }), f = { d: 450, l: 3600 }, ev = (p, x, g = f) => safEvt(p, d(x), null, g).map(e => e.slice(0, 2).join(' '));
+  assert.deepEqual(ev(fly(alt)), []);
+  assert.deepEqual(ev(fly(alt), { liftoff: [{ time: z(0), max_pitch: 10.4, roll: 8 }], gear_changes: [{ time: z(20), change: 'raised' }, { time: z(1670), change: 'lowered' }], flaps_air: [{ time: z(8) }, { time: z(1722) }] }), ['top 2', 'tob 3', 'gup 2', 'fup 3', 'gdn 2', 'fdn 3']);
+  assert.deepEqual(ev(fly(alt, () => 300)), ['s10 2']); assert.deepEqual(ev(fly(s => s < 1500 ? alt(s) : Math.max(0, (1650 - s) * 40))).filter(k => /rod/.test(k)), ['rod 3']);
+  assert.deepEqual(ev(fly(s => s < 1000 || s > 1300 ? alt(s) : 9000 - 30 * Math.min(s - 1000, 1300 - s))), []); // a dip far above the ground is no go-around
+  assert.deepEqual(ev(fly(s => s < 900 || s > 1300 ? alt(s) : Math.max(800, 9000 - 60 * Math.min(s - 900, 1300 - s)))).filter(k => /ga/.test(k)), ['ga 0']);
+  assert.deepEqual([ev([], {}, { d: 1300, l: 3600 }), ev([], {}, { d: -20, l: 3600 }), ev([], { touchdowns: [{ time: z(0) }, { time: z(3) }] })], [['dep 3'], ['sho 3'], ['bnc 1']]);
+  assert.deepEqual(safEvt([], { landing_g: 1.9 }, { s: 'un', c: [null, { ang: 4.7, bad: ['sink', 'ang'] }] }, {}).map(e => e.join(' ')), ['uns 3 2', 'stp 3 4.7', 'hgs 3 1.9']);
+});
