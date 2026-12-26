@@ -25,6 +25,14 @@ compose() {
     --env-file "$app/.env" --project-directory "$release" -f "$release/compose.yaml" "$@"
 }
 
+# The new EFB: its own project, with the settings of the current EFB.
+compose_next() {
+  local release=$1
+  shift
+  docker compose --project-name ijv-efb-next --env-file "$app/.env" \
+    --project-directory "$release/efb-next" -f "$release/efb-next/compose.yaml" "$@"
+}
+
 # Own line so set -e aborts if the repository can't be read (inside [[ ]] a failure is ignored).
 head=$(repository rev-parse --verify refs/heads/main)
 if [[ $head != "$revision" ]]; then
@@ -61,6 +69,13 @@ fi
 ln -sfn "$release" "$app/current.next"
 mv -Tf "$app/current.next" "$app/current"
 
+# After the current EFB, so a fault in the new one never stops or undoes that deploy.
+if ! { compose_next "$release" build && compose_next "$release" up -d --no-build --wait --wait-timeout 120; }; then
+  echo "The new EFB failed to deploy. Restoring $previous_tag." >&2
+  compose_next "$previous" up -d --build --wait --wait-timeout 120
+  exit 1
+fi
+
 # Keep only the new release and the rollback target; pruning must never fail a good deploy.
 prune_releases() {
   local dir sha failed=0
@@ -74,4 +89,4 @@ prune_releases() {
   return "$failed"
 }
 prune_releases || echo "Warning: failed to prune some old releases in $app/releases." >&2
-echo "Deployed $revision to ijv-efb."
+echo "Deployed $revision to ijv-efb and ijv-efb-next."
