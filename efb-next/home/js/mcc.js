@@ -6,7 +6,7 @@ const MC = { q: '', id: '', st: '', back: 'mcc', ac: '', sub: '', live: 0, y: 0,
 const MC_NAV = [['mcc', 'Maintenance', [['', 'Operability'], ['review', 'Review'], ['hil', 'Hold Item List'], ['hangar', 'AOG'], ['serv', 'Serviceability']]], ['mcc/pages', 'Tech Records', [['pages', 'AML Pages']]]];
 const SKYMARK = '<path fill="#fff" d="M204 72C180 54 155 47 127 47 85 47 57 72 57 108c0 37 33 47 63 56 28 8 41 20 41 53h45c0-52-18-74-66-88-24-7-37-13-37-25s10-18 25-18c20 0 36 8 53 21z"/><circle fill="#e82a87" cx="85" cy="194" r="28.500"/>';
 const mcBy = (...st) => amlDb().pages.filter(p => st.includes(p.st));
-const mcAir = r => /^PK-G[LQT]/.test(r) ? 'CTV' : /^PK-PW/.test(r) ? 'PAS' : /^PK-(C[LMR]|NA)/.test(r) ? 'SJY' : /^PK-G/.test(r) ? 'GIA' : ''; // vAMSYS does not say the airline
+const mcAir = r => { const f = amlVa(r)?.f || ''; return /citilink/i.test(f) ? 'CTV' : /pelita/i.test(f) ? 'PAS' : /sriwijaya|nam air/i.test(f) ? 'SJY' : /^PK-G[LQT]/.test(r) ? 'CTV' : /^PK-PW/.test(r) ? 'PAS' : /^PK-(C[LMR]|NA)/.test(r) ? 'SJY' : /^PK-G/.test(r) ? 'GIA' : ''; }; // airline: name of the fleet in vAMSYS, otherwise the registration
 const mcType = r => acDb().find(a => a.reg === r)?.type || amlVa(r)?.t || amlDb().pages.findLast(p => p.reg === r)?.type || '';
 const mcWhen = ms => new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' }) + ' ' + hm(ms) + 'Z';
 const mcMark = n => n ? ` <span class="bdg" aria-label="${n} to review">${n}</span>` : '';
