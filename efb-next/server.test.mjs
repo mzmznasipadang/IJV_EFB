@@ -54,13 +54,14 @@ test('gives live flights to staff with a read only key', async t => {
   who = 'IJV9999'; assert.equal((await live('pilot-token-2')).status, 403);
 });
 test('lets any number of staff use the telex of OCC', async t => {
-  const online = { ivao: ['GIA714', 'GIA1'], vatsim: ['GIA1'] }, sent = [], now = Math.floor(Date.now() / 1000); let refuse = false;
+  const online = { ivao: ['GIA714', 'GIA1'], vatsim: ['GIA1'] }, sent = [], now = Math.floor(Date.now() / 1000); const polls = []; let refuse = false;
   t.mock.method(globalThis, 'fetch', async (u, o) => {
     if (u.endsWith('/pilot/profile')) return Response.json({ data: { username: o.headers.Authorization.split('-')[1] } });
-    assert.ok(u.includes('hoppie')); const b = Object.fromEntries(o.body); assert.equal(b.from, 'IJVOPS'); assert.notEqual(b.type, 'poll'); // a poll would take messages from the current EFB
+    assert.ok(u.includes('hoppie')); const b = Object.fromEntries(o.body); assert.ok(b.type !== 'poll' || b.from !== 'IJVOPS'); if (b.type === 'ping') assert.equal(b.from, 'IJVOPS'); // a poll of IJVOPS would take messages from the current EFB
+    if (b.type === 'poll') { polls.push([b.logon, b.from]); return new Response('ok {GIA1 telex {FOR DISPATCH}} {GIA1 cpdlc {/data2/1//Y/X}}'); }
     if (b.type === 'ping') return new Response(`ok {${online[b.logon].filter(c => c === b.packet).join(' ')}}`);
     if (refuse) return new Response('error {callsign already in use}');
-    sent.push([b.logon, b.to, b.packet]); return new Response('ok');
+    sent.push([b.logon, b.from, b.to, b.packet]); return new Response('ok');
   });
   const inbox = [{ time: now - 9e4, from: 'GIA714', text: 'YESTERDAY', network: 'ivao' }, { time: now - 60, from: 'GIA714', text: 'HELLO OCC', network: 'ivao' }, { time: now - 30, from: 'GIA1', text: 'HI', network: 'vatsim' }];
   const env = { HOPPIE_LOGON: 'ivao', HOPPIE_LOGON_VATSIM: 'vatsim', INBOX: async () => JSON.stringify(inbox), ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001', 'IJV0002'];") } };
@@ -72,7 +73,12 @@ test('lets any number of staff use the telex of OCC', async t => {
   assert.deepEqual(x.data.map(m => [m.out, m.text, m.net, m.by]).sort(), [[false, 'HELLO OCC', 'IVAO', undefined], [false, 'HI', 'VATSIM', undefined], [true, 'SAFE FLIGHT IJV0001', 'IVAO', 'IJV0001'], [true, 'SAFE FLIGHT IJV0002', 'IVAO', 'IJV0002']]);
   assert.equal((await ask('IJV0001', '', { to: 'GIA9', text: 'X' })).status, 409); // not online
   assert.equal((await ask('IJV0001', '', { to: 'GIA1', text: 'X' })).status, 409); // on both networks
-  assert.equal((await ask('IJV0001', '', { to: 'GIA1', text: 'X', net: 'VATSIM' })).status, 200); assert.deepEqual(sent.at(-1), ['vatsim', 'GIA1', 'X']); assert.equal(sent.length, 3);
+  assert.equal((await ask('IJV0001', '', { to: 'GIA1', text: 'X', net: 'VATSIM' })).status, 200); assert.deepEqual(sent.at(-1), ['vatsim', 'IJVOPS', 'GIA1', 'X']); assert.equal(sent.length, 3);
   assert.equal((await ask('IJV0001', '', { to: 'gia 1', text: 'X' })).status, 400);
-  refuse = true; const r = await ask('IJV0001', '', { to: 'GIA714', text: 'X' }); assert.equal(r.status, 500); assert.equal((await r.json()).error, 'Hoppie: callsign already in use');
+  for (const st of ['GIA714', 'IJV0002', 'AB']) assert.equal((await ask('IJV0001', '', { to: 'GIA1', text: 'X', net: 'VATSIM', st })).status, 400); // a flight, the ID of another, too short
+  assert.deepEqual(polls, []); assert.equal((await ask('IJV0001', '', { to: 'GIA1', text: 'X', net: 'VATSIM', st: 'DISPATCH' })).status, 200); assert.deepEqual(sent.at(-1), ['vatsim', 'DISPATCH', 'GIA1', 'X']);
+  assert.equal((await ask('IJV0001', '', { to: 'GIA714', text: 'X', st: 'IJV0001' })).status, 200);
+  const now2 = Date.now(); t.mock.method(Date, 'now', () => now2 + 8e4); const all = await (await ask('IJV0002', '?st=IJVOPS')).json(); // after the last answer
+  assert.deepEqual(polls, [['vatsim', 'DISPATCH'], ['ivao', 'IJV0001']]); assert.ok(all.data.some(m => !m.out && m.text === 'FOR DISPATCH' && m.st === 'DISPATCH' && m.net === 'VATSIM'));
+  refuse = true; const r = await ask('IJV0001', '', { to: 'GIA714', text: 'X' }); assert.equal(r.status, 500); assert.equal((await r.json()).error, 'The name IJVOPS is in use with another logon code. Choose another name');
 });
