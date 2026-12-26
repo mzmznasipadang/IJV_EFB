@@ -10,12 +10,18 @@ docker compose up -d --build   # http://127.0.0.1:8082
 node --test                    # also runs while the image is built
 ```
 
+To use the Operations client of the current EFB, start it with that `.env`:
+
+```bash
+docker compose --env-file /opt/ijv-efb/.env up -d --build
+```
+
 `server.mjs` serves the files and hands every request to `worker.mjs`, which relays public weather data and, with a key, reads vAMSYS.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `EFB_NEXT_PORT` | `8082` | Local port, put a reverse proxy with TLS in front |
-| `VAMSYS_OPS_ID`, `VAMSYS_OPS_SECRET` | empty | vAMSYS Operations client for the live map, positions and aircraft log |
-| `VAMSYS_WRITE` | empty | `on` lets MCC staff set an aircraft in or out of service in vAMSYS |
+| `VAMSYS_OPS_ID`, `VAMSYS_OPS_SECRET` | empty | vAMSYS Operations client for the live map, positions and aircraft log; `ops:read` is enough. Without them the names of the current EFB, `VAMSYS_OPS_CLIENT_ID` and `VAMSYS_OPS_CLIENT_SECRET`, are used |
+| `VAMSYS_WRITE` | empty | `on` lets MCC staff set an aircraft in or out of service in vAMSYS; the client then needs write access too |
 
 Pilot sign-in uses `VAMSYS_CLIENT` in `home/js/config.js`, the same vAMSYS client as the current EFB. The HTTPS address, with the slash at the end, must be registered there as redirect URI. Until then only the test mode on localhost can sign in.
