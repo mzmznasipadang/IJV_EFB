@@ -112,7 +112,7 @@ test('sends a signed load sheet by ACARS before the pushback', async t => {
     if (u.endsWith('/pilot/profile')) return Response.json({ data: { username: o.headers.Authorization.split('-')[1] } });
     if (u.endsWith('/oauth/token')) return Response.json({ access_token: 'k', expires_in: 3600 });
     if (u.endsWith('/flight-map')) return map ? Response.json({ data: map }) : new Response('', { status: 500 });
-    const b = Object.fromEntries(o.body); assert.notEqual(b.type, 'poll'); if (b.type === 'ping') return new Response(`ok {${online.includes(b.logon) ? b.packet : ''}}`);
+    const b = Object.fromEntries(o.body); if (b.type === 'poll') { assert.equal(b.from, 'QUCGKXGGA'); return new Response('ok'); } if (b.type === 'ping') return new Response(`ok {${online.includes(b.logon) ? b.packet : ''}}`);
     if (fail) return new Response('error {down}'); sent.push([b.logon, b.from, b.to, b.packet]); return new Response('ok');
   });
   t.mock.method(console, 'log', () => {});
@@ -124,6 +124,7 @@ test('sends a signed load sheet by ACARS before the pushback', async t => {
   for (const bad of [{ flt: 'HELLO' }, { zfw: '59035' }, { mt: null }, { cs: 'GIA 420' }, { sig: 1 }]) assert.equal((await ask('IJV0100', '', sheet('a', bad))).code, 400);
   online = ['ivao', 'vatsim']; map = [flight(0)]; assert.equal((await ask('IJV0100', '', sheet('a'))).st, 'wait'); await wait(29000); assert.equal(sent.length, 0); await wait(21000); // 30 to 50 s; both networks: the one of the booking
   assert.deepEqual(sent, [['vatsim', 'QUCGKXGGA', 'GIA420', 'LOADSHEET 25JAN27 0945 E1\nGA420/26 CGK DPS\nTOB 165\nZFW 59035\nMACZFW 21.4\nMACTOW 23.6\nSTAB:26K FLAP 1/5 5.1 UP']]);
+  const log = async () => (await (await worker.fetch(new Request('http://efb/api/telex', { headers: { Authorization: 'Bearer loadsheet-IJV0001' } }), { ...env, INBOX: async () => '[]', ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } })).json()).ls;
   assert.equal((await ask('IJV0100', 'a')).st, 'sent'); assert.equal((await ask('IJV0101', 'a')).st, 'none'); await wait(3e5); assert.equal(sent.length, 1); // once only, own flights only
   await ask('IJV0100', '', sheet('a', { ed: 2 })); await ask('IJV0100', '', { id: 'a', off: true }); await wait(12e4); assert.equal(sent.length, 1); // opened again before it was sent
   online = []; await ask('IJV0100', '', sheet('a', { ed: 3, mz: null, stab: '' })); await wait(5e4); assert.match((await ask('IJV0100', 'a')).why, /not online/);
@@ -131,4 +132,6 @@ test('sends a signed load sheet by ACARS before the pushback', async t => {
   map = null; fail = true; await wait(6e4); assert.match((await ask('IJV0100', 'a')).why, /down/); fail = false; await wait(6e4); assert.equal(sent.at(-1)[3].split('\n').slice(3).join(), 'ZFW 59035,MACTOW 23.6'); assert.equal(sent.length, 2); // no vAMSYS data: Hoppie is enough
   map = [flight(4)]; await wait(6e4); await ask('IJV0100', '', sheet('b')); await wait(5e4); assert.equal((await ask('IJV0100', 'b')).st, 'late'); // pushback has begun
   map = [flight(0)]; await wait(6e4); await ask('IJV0200', '', sheet('c')); await wait(5e4); assert.match((await ask('IJV0200', 'c')).why, /another pilot/); assert.equal(sent.length, 2);
+  await ask('IJV0100', '', sheet('d')); await ask('IJV0100', '', { id: 'd', off: true, out: true }); const l = await log(); assert.deepEqual(l.map(m => m.st), ['sent', 'off', 'sent', 'late', 'err', 'late']); // the log of OCC
+  assert.deepEqual([l[0].cs, l[0].by, l[0].net, l[0].text === sent[0][3], l[0].sent > l[0].made, l[1].sent], ['GIA420', 'IJV0100', 'VATSIM', true, true, 0]);
 });

@@ -228,13 +228,15 @@ async function telex(req, env, url) {
       await hop(hopNets(env).find(n => n[0] === net)[1], st, 'telex', to, text); if (st !== STATION) TX.names.set(name, Date.now()); return send({ m: txKeep({ out: true, cs: to, text, net, st, by: who.id }) });
     }
     const cs = url.searchParams.get('ping'); if (cs != null) return okCs(cs) ? send({ nets: await hopOnline(env, cs) }) : stop(400, 'Check the call sign');
-    await txPoll(env); const now = Date.now(), day = m => now - m.at < 864e5; TX.l = TX.l.filter(day); return send({ at: now, err: TX.err[url.searchParams.get('st')] || '', data: [...(await received(env)).filter(day), ...TX.l].sort((a, b) => a.at - b.at).slice(-200) });
+    await txPoll(env); const now = Date.now(), day = m => now - m.at < 864e5; TX.l = TX.l.filter(day); return send({ at: now, err: TX.err[url.searchParams.get('st')] || '', data: [...(await received(env)).filter(day), ...TX.l].sort((a, b) => a.at - b.at).slice(-200), ls: lsLog() });
   } catch (e) { return stop(500, e.message); } // not 502: Cloudflare replaces the text of a 502 with its own page
 }
 // Load sheet by ACARS (user, 2026-12-26): the pilot signs it in vGIA, this server sends it 30 to 50 s later through Hoppie, before the pushback, under the name of the real load control.
 // The flight must be online on Hoppie and, when vAMSYS shows it, stand still at the departure aerodrome; otherwise it is checked again every minute.
-// shortcut: jobs are in memory; after a restart vGIA sends a waiting load sheet again. The names of the phases before the pushback are not documented by vAMSYS, so the speed decides and the phase is logged
-const LS = new Map(), LSFROM = 'QUCGKXGGA';
+// OCC reads the log of the last 24 h (LSLOG) in the tab Telex, Loadsheet.
+// shortcut: jobs and log are in memory; after a restart vGIA sends a waiting load sheet again. The names of the phases before the pushback are not documented by vAMSYS, so the speed decides and the phase is logged
+const LS = new Map(), LSFROM = 'QUCGKXGGA', LSLOG = [];
+const lsLog = () => { while (LSLOG.length > 500 || LSLOG[0] && Date.now() - LSLOG[0].made > 864e5) LSLOG.shift(); return LSLOG.map(j => ({ id: j.no, cs: j.cs, by: j.by, text: j.text, st: j.st === 'send' ? 'wait' : j.st, why: j.why, made: j.made, sent: j.sent || 0, net: j.net || '' })); };
 const lsOut = j => json(JSON.stringify(j ? { st: j.st, why: j.why, at: j.sent || 0, net: j.net || '' } : { st: 'none' }), 200, 'no-store');
 function lsText(b) { // built here from checked values, so that nobody can send another text
   const ok = (v, re) => re.test(String(v ?? '')) ? String(v) : null, n = (v, a, z) => Number.isFinite(v) && v >= a && v <= z ? v : null, d = new Date(+b.sig || NaN), p = v => String(v).padStart(2, '0');
@@ -254,7 +256,7 @@ async function lsStep(j, env) {
     else {
       const on = await hopOnline(env, j.cs), net = on.length > 1 ? on.find(n => n === String(f?.booking?.network || '').toUpperCase()) : on[0]; if (!open()) return;
       if (!net) j.why = on.length ? `${j.cs} is online on both networks` : `${j.cs} is not online on Hoppie yet`;
-      else { j.st = 'send'; await hop(hopNets(env).find(n => n[0] === net)[1], LSFROM, 'telex', j.cs, j.text); end('sent', ''); j.sent = Date.now(); j.net = net; TX.names.set(`${net} ${LSFROM}`, j.sent); txKeep({ out: true, cs: j.cs, text: j.text, net, st: LSFROM, by: j.by }); return; }
+      else { j.st = 'send'; await hop(hopNets(env).find(n => n[0] === net)[1], LSFROM, 'telex', j.cs, j.text); end('sent', ''); j.sent = Date.now(); j.net = net; TX.names.set(`${net} ${LSFROM}`, j.sent); return; }
     }
   } catch (e) { if (j.st === 'send') j.st = 'wait'; j.why = e.message; }
   if (!open()) return; if (Date.now() > j.until) return end('late', 'Not sent within 12 hours'); setTimeout(lsStep, 60000, j, env);
@@ -263,12 +265,13 @@ async function loadsheet(req, env, url) { // body: the values of the load sheet,
   if (!hopNets(env).length) return stop(503, 'not set up'); let who; try { who = await pilot(req, env); } catch (e) { return stop(500, 'No connection to vAMSYS'); } if (!who.id) return stop(403, 'Sign in with vAMSYS first');
   const b = req.method === 'POST' ? await req.json().catch(() => null) : { id: url.searchParams.get('id') }, key = `${who.id} ${b?.id}`, old = LS.get(key); if (!/^[\w-]{1,40}$/.test(b?.id || '')) return stop(400, 'bad request');
   if (req.method === 'GET') return lsOut(old);
-  if (b.off) { if (old?.st === 'wait') LS.delete(key); return lsOut(old?.st === 'wait' ? null : old); }
+  const drop = (st, why) => { if (old?.st !== 'wait') return false; old.st = st; old.why = why; LS.delete(key); return true; };
+  if (b.off) return lsOut((b.out ? drop('late', 'The pilot had left the block') : drop('off', 'The pilot opened the load sheet again')) ? null : old);
   const text = lsText(b), cs = String(b.cs || ''), dep = String(b.dep || ''); if (!text || !/^[A-Z0-9]{3,10}$/.test(cs) || !/^[A-Z]{4}$/.test(dep)) return stop(400, 'Check the call sign and the load sheet');
   if (old && old.text === text && old.cs === cs && /wait|send|sent/.test(old.st)) return lsOut(old); // the same edition goes out once
   const now = Date.now(); for (const [k, x] of LS) if (now - x.made > 864e5) LS.delete(k);
   if ([...LS.values()].filter(x => x.by === who.id && x.st === 'wait' && x.key !== key).length >= 5) return stop(409, 'Too many load sheets are waiting');
-  const j = { key, by: who.id, cs, dep, text, st: 'wait', why: 'OCC prepares the message', made: now, until: now + 432e5 }; LS.set(key, j); setTimeout(lsStep, 30000 + Math.random() * 20000, j, env); return lsOut(j);
+  drop('off', 'Replaced by a newer load sheet'); const j = { key, no: crypto.randomUUID(), by: who.id, cs, dep, text, st: 'wait', why: 'OCC prepares the message', made: now, until: now + 432e5 }; LS.set(key, j); LSLOG.push(j); setTimeout(lsStep, 30000 + Math.random() * 20000, j, env); return lsOut(j);
 }
 // Aircraft database of OCC, the only one for OCC, MCC and vGIA. env.AIRCRAFT keeps it: get() gives the list, put(list) saves it. Staff change it, pilots read what vGIA needs
 const AC_TXT = 'airline name eng thr sfp msn tab hex selcal status sbId biasOn clb crz des wake eq xpdr pbn rmk'.split(' '), AC_NUM = 'sf sc sw sy dow mzfw mtow mlw fuel bias ci ceil etops wpax wbag'.split(' ');

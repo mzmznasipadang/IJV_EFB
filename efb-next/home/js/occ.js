@@ -89,7 +89,7 @@ function occ(p) {
   const e = $('#occ'), [, mod, id] = p.split('/');
   if (!isStaff()) { e.innerHTML = stDeny('Operational Control Center'); return; }
   txListen();
-  if (mod === 'telex') { ED.id = ''; OM.telex = true; e.innerHTML = `${occTop('telex', '', '<button class="btn p s" data-a="txNew">New telex</button>')}<div class="stm">${txPage()}</div>`; txThread(); return; } // occmap.js
+  if (mod === 'telex') { ED.id = ''; OM.telex = true; OM.tab = id === 'loadsheet' ? '/loadsheet' : ''; if (OM.tab && txOn()) { clearTimeout(OM.poll); OM.poll = setTimeout(omPoll, 300); } e.innerHTML = `${occTop('telex', '', OM.tab ? '' : '<button class="btn p s" data-a="txNew">New telex</button>')}<div class="stm">${txPage()}</div>`; txThread(); return; } // occmap.js
   if (mod !== 'aircraft') { ED.id = ''; e.innerHTML = `${occTop('')}<div class="stm">${omPage()}</div>`; omMount(); omPanel(); acSync(); return; } // map and flights: occmap.js
   if (id) return acEdit(id);
   ED.id = ''; e.innerHTML = `${occTop('aircraft', '', '<button class="btn s" data-a="acImport">Import</button><button class="btn s" data-a="acExport">Export</button><button class="btn p s" data-a="stGo" data-k="occ/aircraft/new">Add aircraft</button><input type="file" id="acf" accept=".json,application/json" hidden>')}<div class="stm">

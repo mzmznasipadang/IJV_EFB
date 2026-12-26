@@ -198,7 +198,7 @@ const standby = () => H.standby !== false; // on = telexes are received on every
 const txOn = () => H.how === 'va' && !!H.src && isStaff() && (standby() || !$('#occ').hidden || TX.some(m => m.out && Date.now() - m.at < 72e5));
 async function omPoll() { // telexes of the pilots; the server decides when Hoppie is asked
   clearTimeout(OM.poll); if (!txOn()) { OM.poll = 0; txState(); return; }
-  try { const j = await txApi('?st=' + encodeURIComponent(station())); if (!OM.poll) return; txMerge(j.data); OM.polled = j.at; OM.perr = j.err; } catch (e) { OM.perr = e.message; }
+  try { const j = await txApi('?st=' + encodeURIComponent(station())); if (!OM.poll) return; txMerge(j.data); OM.ls = j.ls || []; lsLog(); OM.polled = j.at; OM.perr = j.err; } catch (e) { OM.perr = e.message; }
   txState(); if (OM.poll) OM.poll = setTimeout(omPoll, 30000); // 0 = signed out while waiting for the answer
 }
 function txAlert(m) { // sound, and a notification of the computer when the page is not in front
@@ -214,13 +214,20 @@ const txSettings = () => !isStaff() ? '' : `<button class="row lk" data-a="stand
 
 // ---- telex page: all conversations of the last 24 hours. A new telex shows on every page: banner, number on the tab, on the OCC icon and in the title of the window
 const txUn = cs => TX.filter(m => !m.out && !m.seen && (!cs || m.cs === cs)).length, txMark = n => n ? `<span class="bdg" title="New telex">${n}</span>` : '';
-const txPage = () => '<div class="txw"><section class="card"><h2>Messages</h2><div id="txl"></div><p id="txs" role="status"></p></section><section class="card" id="txt"></section></div>';
+// tabs of the page: ACARS = conversations, Loadsheet = log of the load sheets that the server sends by itself (user, 2026-12-26)
+const txTabs = () => `<nav class="txn" aria-label="Telex">${[['', 'ACARS'], ['/loadsheet', 'Loadsheet']].map(([k, t]) => `<button class="${k === (OM.tab || '') ? 'on' : ''}" data-a="stGo" data-k="occ/telex${k}"${k === (OM.tab || '') ? ' aria-current="page"' : ''}>${t}</button>`).join('')}</nav>`;
+const LSST = { wait: 'Waiting', sent: 'Sent', late: 'Not sent', err: 'Not sent', off: 'Cancelled' };
+function lsLog() {
+  const e = $('#lsl'); if (!e) return; const l = [...OM.ls || []].reverse();
+  e.innerHTML = l.length ? `<div class="lsw"><table><thead><tr><th>Status</th><th>Call sign</th><th>Signed</th><th>Sent</th><th>Message</th></tr></thead><tbody>${l.map(m => `<tr><td><b class="ls-${esc(m.st)}">${LSST[m.st] || ''}</b>${m.why ? `<small>${esc(m.why)}</small>` : ''}</td><td><b>${esc(m.cs)}</b><small>${esc(m.by)}</small></td><td>${hm(m.made)} UTC</td><td>${m.sent ? `${hm(m.sent)} UTC<small>${esc(m.net)}</small>` : '–'}</td><td><pre>${esc(m.text)}</pre></td></tr>`).join('')}</tbody></table></div>` : `<p>${H.how !== 'va' ? 'The log works in the online EFB only.' : OM.polled ? 'No load sheets in the last 24 hours. A load sheet appears here when a pilot has signed it in vGIA.' : 'Loading…'}</p>`;
+}
+const txPage = () => OM.tab ? txTabs() + '<section class="card"><h2>Loadsheets</h2><div id="lsl"></div><p>Load sheets of the last 24 hours. The server sends them 30 to 50 seconds after the pilot has signed.</p></section>' : txTabs() + '<div class="txw"><section class="card"><h2>Messages</h2><div id="txl"></div><p id="txs" role="status"></p></section><section class="card" id="txt"></section></div>';
 function txList() {
   const e = $('#txl'); if (!e) return; const l = new Map(); for (const m of TX) l.set(m.cs, m);
   e.innerHTML = l.size ? [...l].sort((a, b) => b[1].at - a[1].at).map(([cs, m]) => `<button data-a="txPick" data-k="${esc(cs)}"${cs === OM.to ? ' class="on" aria-current="true"' : ''}><b>${esc(cs)}${txMark(txUn(cs))}</b><small>${hm(m.at)} UTC</small><span>${m.out ? (m.by && m.by !== ijvId() ? esc(m.by) : 'You') + ': ' : ''}${esc(m.text)}</span></button>`).join('') : '<p>No messages in the last 24 hours. Use New telex, or select a flight on the Live Map.</p>';
 }
 function txThread() { // the same form as in the panel of the map
-  const e = $('#txt'); txList(); txState(); if (!e) return; const f = OM.l.find(x => x.cs === OM.to);
+  const e = $('#txt'); txList(); lsLog(); txState(); if (!e) return; const f = OM.l.find(x => x.cs === OM.to);
   e.innerHTML = OM.to || OM.fresh ? `<h2>${esc(OM.to) || 'New telex'}${f ? `<em>${esc(f.from.icao)} → ${esc(f.to.icao)} · ${omPilot(f)}</em>` : ''}</h2>${omForm()}` : '<div class="none"><b>No conversation selected</b><span>Select one on the left, or write a new telex.</span></div>'; omMsgs(); omState(); if (OM.to && !OM.on) omPing();
 }
 function txState() { txHome(); const e = $('#txs'); if (e) e.textContent = H.how !== 'va' ? 'Telex works in the online EFB only.' : OM.perr ? 'Not receiving. ' + OM.perr : `Receiving as ${station()}${OM.polled ? ', last check ' + hm(OM.polled) + ' UTC' : ''}. Hoppie is checked about once a minute.`; }
