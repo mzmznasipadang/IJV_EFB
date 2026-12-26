@@ -6,7 +6,7 @@
 'use strict';
 const TXKEY = 'ijv-telex-1';
 const OM = { x: .82, y: .5, z: 4, fit: false, l: [], at: 0, sample: false, err: '', sel: 0, hov: 0, telex: false, to: '', text: '', on: '', busy: false, poll: 0, polled: 0, perr: '', hid: 0, timer: 0, wt: false, sqs: {}, sqe: '', em: '' }; // centre in world units 0..1, zoom, flights
-const TX = (() => { const l = read0(TXKEY); return Array.isArray(l) ? l.filter(m => Date.now() - m.at < 864e5) : []; })(); // messages of the last 24 hours: { id, at, out, cs, text, net, by, seen }
+const TX = (() => { const l = read0(TXKEY); return Array.isArray(l) ? l.filter(m => Date.now() - m.at < 864e5) : []; })(); // messages of the last 24 hours: { id, at, out, cs, text, net, st, by, seen }
 function read0(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 
 // ---- flights ----
@@ -163,7 +163,7 @@ function omShow() { // everything that follows the flights; the text being typed
 }
 
 // ---- selected flight and telex ----
-const station = () => 'IJVOPS'; // the one call sign of all staff, the same as in worker.mjs and in the current EFB
+const station = () => H.station || 'IJVOPS'; // sender name, chosen by the staff member; the default is the same as in worker.mjs and in the current EFB
 const omClean = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 .,:/()?+'-]+/g, ' ').replace(/ +/g, ' ').trim();
 function omPanel() { // builds the panel for another flight or another view
   const f = omSel(), e = $('#omp'); if (!e) return; e.hidden = !f; if (!f) return omDraw();
@@ -171,12 +171,12 @@ function omPanel() { // builds the panel for another flight or another view
   omInfo(); omMsgs(); omState();
 }
 const omCs = () => OM.l.map(f => `<option value="${esc(f.cs)}">${esc(f.from.icao)} → ${esc(f.to.icao)}</option>`).join(''); // active flights offered in the field To
-const omForm = () => `<form id="omx" novalidate><div class="two"><label>From<input id="omfr" value="${esc(station())}" readonly></label><label>To<input id="omto" value="${esc(OM.to)}" maxlength="10" autocomplete="off" spellcheck="false" list="omcs" placeholder="Call sign"></label></div><datalist id="omcs">${omCs()}</datalist><p id="omst" role="status"></p><div id="omm" role="log" aria-label="Messages"></div><label>Message<textarea id="omtx" rows="3" maxlength="220" placeholder="Type the telex">${esc(OM.text)}</textarea></label><button class="btn p">Send telex</button></form>`;
+const omForm = () => `<form id="omx" novalidate><div class="two"><label>From<input id="omfr" value="${esc(station())}" maxlength="10" autocomplete="off" spellcheck="false" placeholder="IJVOPS"></label><label>To<input id="omto" value="${esc(OM.to)}" maxlength="10" autocomplete="off" spellcheck="false" list="omcs" placeholder="Call sign"></label></div><datalist id="omcs">${omCs()}</datalist><p id="omst" role="status"></p><div id="omm" role="log" aria-label="Messages"></div><label>Message<textarea id="omtx" rows="3" maxlength="220" placeholder="Type the telex">${esc(OM.text)}</textarea></label><button class="btn p">Send telex</button></form>`;
 function omInfo() {
   const f = omSel(), b = $('#omi'); if (!b || !f) return; const r = (a, v) => `<div><span>${a}</span><b>${v}</b></div>`;
   b.innerHTML = r('Route', `${esc(f.from.icao)} → ${esc(f.to.icao)}`) + r('Pilot', omPilot(f)) + (OM.telex ? '' : r('IJV ID', esc(f.user)) + r('Aircraft', `${esc(f.type)}<br>${esc(f.reg)}`) + r('Status', esc(f.phase) || '–') + r('Altitude', omLevel(f)) + r('Ground speed', f.gs == null ? '–' : f.gs + ' kt') + r('Time left', esc(f.ete) || '–') + r('Distance left', f.rem == null ? '–' : omNum(f.rem) + ' NM') + r('Squawk', omEm(f) ? `<span class="emt">${f.sq} · ${omEm(f)}</span>` : esc(f.sq) || '–') + r('Network', esc(f.net) || 'Offline'));
 }
-function omMsgs() { const b = $('#omm'); if (!b) return; const l = TX.filter(m => m.cs === OM.to); b.innerHTML = l.map(m => `<div class="${m.out ? 'ot' : 'in'}"><small>${m.out ? 'Sent' + (m.by ? ' by ' + esc(m.by) : '') : 'Received'} ${hm(m.at)} UTC</small>${esc(m.text)}</div>`).join(''); b.hidden = !l.length; b.scrollTop = b.scrollHeight; txSeen(); }
+function omMsgs() { const b = $('#omm'); if (!b) return; const l = TX.filter(m => m.cs === OM.to); b.innerHTML = l.map(m => `<div class="${m.out ? 'ot' : 'in'}"><small>${m.out ? 'Sent' + (m.by ? ' by ' + esc(m.by) : '') + (m.st ? ' as ' + esc(m.st) : '') : 'Received' + (m.st ? ' for ' + esc(m.st) : '')} ${hm(m.at)} UTC</small>${esc(m.text)}</div>`).join(''); b.hidden = !l.length; b.scrollTop = b.scrollHeight; txSeen(); }
 const omFake = () => OM.sample && OM.l.some(f => f.cs === OM.to);
 function omState(t) { const b = $('#omst'); if (!b) return; b.textContent = t || (omFake() ? 'Sample flight: nothing can be sent.' : OM.on === 'yes' ? OM.to + ' is online on Hoppie.' : OM.on === 'no' ? OM.to + ' is not online on Hoppie. Sending is possible when the pilot logs on.' : OM.on === 'wait' ? 'Checking Hoppie…' : OM.on); $('#omx .btn').disabled = omFake() || OM.on === 'no' || OM.on === 'wait' || OM.on === 'send'; }
 async function txApi(q = '', body) { // staff only, checked by the server with the vAMSYS key
@@ -198,7 +198,7 @@ const standby = () => H.standby !== false; // on = telexes are received on every
 const txOn = () => H.how === 'va' && !!H.src && isStaff() && (standby() || !$('#occ').hidden || TX.some(m => m.out && Date.now() - m.at < 72e5));
 async function omPoll() { // telexes of the pilots; the server decides when Hoppie is asked
   clearTimeout(OM.poll); if (!txOn()) { OM.poll = 0; txState(); return; }
-  try { const j = await txApi(); if (!OM.poll) return; txMerge(j.data); OM.polled = j.at; OM.perr = j.err; } catch (e) { OM.perr = e.message; }
+  try { const j = await txApi('?st=' + encodeURIComponent(station())); if (!OM.poll) return; txMerge(j.data); OM.polled = j.at; OM.perr = j.err; } catch (e) { OM.perr = e.message; }
   txState(); if (OM.poll) OM.poll = setTimeout(omPoll, 30000); // 0 = signed out while waiting for the answer
 }
 function txAlert(m) { // sound, and a notification of the computer when the page is not in front
@@ -242,11 +242,16 @@ document.addEventListener('submit', async ev => {
   if (!/^[A-Z0-9]{3,10}$/.test(from) || !/^[A-Z0-9]{3,10}$/.test(to)) return omState('Call signs have 3 to 10 letters and numbers.'); if (!text) { omState('Type a message first.'); return $('#omtx').focus(); }
   OM.on = 'send'; omState('Sending…');
   const net = (OM.l.find(f => f.cs === to)?.net || TX.findLast(m => m.cs === to)?.net || '').toUpperCase(); // for a call sign that is on both networks
-  try { txMerge([(await txApi('', { to, text, net })).m]); OM.text = ''; const t = $('#omtx'); if (t && to === OM.to) t.value = ''; OM.on = 'Sent to Hoppie. The pilot sees it at the next check of the aircraft.'; txListen(); } catch (e) { OM.on = 'Not sent. ' + e.message; }
+  try { txMerge([(await txApi('', { to, text, net, st: from })).m]); OM.text = ''; const t = $('#omtx'); if (t && to === OM.to) t.value = ''; OM.on = 'Sent to Hoppie. The pilot sees it at the next check of the aircraft.'; txListen(); } catch (e) { OM.on = 'Not sent. ' + e.message; }
   omState();
 });
 document.addEventListener('input', ev => { const t = ev.target; if (t.id === 'omtx') OM.text = t.value; });
-document.addEventListener('change', ev => { if (ev.target.id === 'omto') { OM.to = omClean(ev.target.value).replace(/[^A-Z0-9]/g, ''); ev.target.value = OM.to; OM.on = ''; omMsgs(); txList(); omPing(); } });
+document.addEventListener('change', ev => {
+  if (ev.target.id === 'omfr') { // empty = IJVOPS again
+    const v = cleanId(ev.target.value); if (v && v !== ijvId() && !/^[A-Z]{3,10}$/.test(v)) { ev.target.value = station(); return omState('The sender name has 3 to 10 letters, or is your IJV ID.'); }
+    H.station = v === 'IJVOPS' ? '' : v; save(); ev.target.value = station(); OM.perr = ''; clearTimeout(OM.poll); OM.poll = 0; omState(); txState(); txListen(); return;
+  }
+  if (ev.target.id === 'omto') { OM.to = omClean(ev.target.value).replace(/[^A-Z0-9]/g, ''); ev.target.value = OM.to; OM.on = ''; omMsgs(); txList(); omPing(); } });
 Object.assign(STAFF_ACT, {
   standby: () => { H.standby = !standby(); save(); OM.perr = ''; clearTimeout(OM.poll); OM.poll = 0; txListen(); SHEETS.settings(); $('[data-a=standby]').focus(); },
   txAsk: async () => { if (Notification.permission === 'denied') return toast('Allow notifications for this page in the browser first'); if (Notification.permission === 'default') await Notification.requestPermission(); if (!$('#settings').hidden) SHEETS.settings(); },
