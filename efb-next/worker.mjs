@@ -154,7 +154,7 @@ async function aircraftState(req, env, url) {
     if (sb) {
       const path = await vaPath(env, reg), a = P.occ?.get(reg); if (!a) return stop(404, 'unknown'); const d = await vaSb(env, path, a); if (!post) return json(JSON.stringify({ now: d.now, next: d.next, write }), 200, 'no-store');
       if (JSON.stringify(b.now) !== JSON.stringify(d.now) || JSON.stringify(b.next) !== JSON.stringify(d.next)) return stop(409, 'changed'); // not what the staff member has seen
-      await opsGet(env, path, { weight_unit: 'kg', simbrief_overrides: d.all }); console.log('fleet: SimBrief values', reg, who.id); return json(JSON.stringify({ now: (await vaSb(env, path, a)).now, next: d.next, write }), 200, 'no-store');
+      await opsGet(env, path, d.body); console.log('fleet: SimBrief values', reg, who.id); return json(JSON.stringify({ now: (await vaSb(env, path, a)).now, next: d.next, write }), 200, 'no-store');
     }
     const path = await vaPath(env, reg), get = async () => (await opsGet(env, path)).data; let a = await get(); if (post) { await vaSet(env, path, a, b.out, b.out ? b.note || 'Out of service' : '', who.id); a = await get(); }
     const l = vaLines(a); return json(JSON.stringify({ out: !!a.hide_in_phoenix, mcc: l.find(x => x.startsWith(MCCTAG)) || '', held: l.filter(vaHeld), write }), 200, 'no-store');
@@ -168,12 +168,20 @@ async function vaNew(env, reg) {
   const id = top(like.filter(x => seats(x.o) === seats(a)).map(x => P.fleet.get(x.id))) ?? top(like.map(x => P.fleet.get(x.id))); if (!id) throw new Error('no fleet'); const same = like.filter(x => P.fleet.get(x.id) === id);
   return { id, fleet: P.ac.get(same[0].id).fn, ac: { name: top(same.filter(x => x.o.name === a.name).map(x => P.ac.get(x.id).name)) || a.name || a.type, registration: a.reg, selcal: String(a.selcal || '').replace(/[^A-Z]/g, '') || null, hexcode: a.hex || null, passengers: seats(a) || null, hide_in_phoenix: false } };
 }
-// Weights and fuel factor of OCC as SimBrief override of the aircraft (user, 2026-12-26). now = values in vAMSYS, next = those of OCC (empty fields are left out), all = the overrides as they are there with next put in
+// Data of OCC as SimBrief override of the aircraft (user, 2026-12-26). now = values in vAMSYS, next = those of OCC (empty fields are left out), body = what is sent: the overrides as they are there with next put in.
+// The cost index is not sent, it depends on the route. vAMSYS has no field for the taxi fuel: it stands in the SimBrief profile.
 async function vaSb(env, path, a) {
-  const o = (await opsGet(env, path + '?weight_unit=kg')).data.simbrief_overrides || {}; if (o.weight_unit && o.weight_unit !== 'kg') throw new Error('unit'); const n = v => v == null || v === '' ? null : +v, next = {}, now = {}, acdata = { ...o.acdata }, dispatch = { ...o.dispatch };
-  for (const [k, f] of [['oew', 'dow'], ['mzfw', 'mzfw'], ['mtow', 'mtow'], ['mlw', 'mlw']]) if (+a[f] > 0) { now[k] = n(o.acdata?.[k]); acdata[k] = next[k] = +a[f]; }
-  if (typeof a.bias === 'number') { now.fuelfactor = n(o.dispatch?.fuelfactor); next.fuelfactor = Math.round(1000 + a.bias * 10) / 1000; dispatch.fuelfactor = next.fuelfactor.toFixed(3); }
-  return { now, next, all: { ...o, acdata, dispatch, weight_unit: 'kg' } };
+  const v = (await opsGet(env, path + '?weight_unit=kg')).data, o = v.simbrief_overrides || {}; if (o.weight_unit && o.weight_unit !== 'kg') throw new Error('unit');
+  const all = { ...o, acdata: { ...o.acdata }, dispatch: { ...o.dispatch }, weight_unit: 'kg' }, body = { weight_unit: 'kg', simbrief_overrides: all }, now = {}, next = {}, code = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const put = (to, k, val, read = x => x) => { if (val == null || val === '' || Number.isNaN(val)) return; const old = (to === body ? v : to)[k]; now[k] = old == null || old === '' ? null : read(typeof val === 'number' ? +old : String(old)); next[k] = to[k] = val; }, num = x => +x > 0 ? +x : null;
+  const i18 = String(a.rmk || '').match(/FPL item 18: *([^\n]*?)\.?(?:\n|$)/)?.[1].split(/, */) || [], ac = all.acdata, d = all.dispatch; // "FPL item 18: NAV/RNP2, PER/C." in the remarks of OCC
+  put(body, 'selcal', code(a.selcal), code); put(body, 'hexcode', code(a.hex), code);
+  for (const [k, f] of [['oew', 'dow'], ['mzfw', 'mzfw'], ['mtow', 'mtow'], ['mlw', 'mlw'], ['maxfuel', 'fuel'], ['ceiling', 'ceil']]) put(ac, k, num(a[f]));
+  put(all, 'paxwgt', num(a.wpax)); put(all, 'bagwgt', num(a.wbag));
+  put(ac, 'cat', a.wake); put(ac, 'engines', a.eng); put(ac, 'equip', a.eq); put(ac, 'transponder', a.xpdr); put(ac, 'pbn', a.pbn && 'PBN/' + a.pbn); put(ac, 'per', i18.find(x => /^PER\/[A-E]$/.test(x))?.slice(4)); put(ac, 'extrarmk', i18.filter(x => !x.startsWith('PER/')).join(' '));
+  if (typeof a.bias === 'number') put(d, 'fuelfactor', (1 + a.bias / 100).toFixed(3), x => (+x).toFixed(3));
+  put(d, 'climb', a.clb); put(d, 'descent', a.des); put(d, 'etopsruleselector', a.etops ? String(a.etops) : ''); put(d, 'contpct', '0.05/15'); put(d, 'resvrule', '30'); // fuel policy: 5 % or 15 minutes, final reserve 30 minutes
+  return { now, next, body };
 }
 const vaLines = a => String(a.internal_remarks || '').split('\n').filter(Boolean), vaHeld = l => /^\[(MX|AOG)-AUTO\]/.test(l);
 async function vaPath(env, reg) { // address of an aircraft in vAMSYS

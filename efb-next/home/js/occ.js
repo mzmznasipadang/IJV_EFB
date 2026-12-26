@@ -16,7 +16,7 @@ const AC_FORM = [
   ['Weights in kg', [['dow', 'Dry operating weight', 'n', ''], ['mzfw', 'Max zero fuel weight', 'n', ''], ['mtow', 'Max take-off weight', 'n', ''], ['mlw', 'Max landing weight', 'n', ''], ['fuel', 'Fuel capacity', 'n', '']]],
   ['Flight planning profile', [['sbId', 'SimBrief airframe ID', 't', 'Internal ID of the saved airframe'], ['bias', 'Fuel bias', 'b', 'P02.7 or M01.0'], ['biasOn', 'Fuel bias valid from', 'd', ''], ['ci', 'Cost index', 'n', ''], ['clb', 'Climb profile', 't', '250/300/78'], ['crz', 'Cruise profile', 't', 'CI'], ['des', 'Descent profile', 't', '84/300/250'], ['ceil', 'Max altitude in ft', 'n', '43100'], ['etops', 'ETOPS in minutes', 'n', '180'], ['wpax', 'Passenger weight in kg', 'n', ''], ['wbag', 'Bag weight in kg', 'n', '']]],
   ['ATC flight plan', [['wake', 'Wake category', 's', '', () => ['', 'L', 'M', 'H', 'J'].map(v => [v, v || 'Not set'])], ['eq', 'Equipment (item 10a)', 'u', ''], ['xpdr', 'Surveillance (item 10b)', 'u', ''], ['pbn', 'PBN', 'u', '']]],
-  ['Remarks', [['rmk', 'Remarks', 'a', '']]]
+  ['Remarks', [['rmk', 'Remarks', 'a', 'FPL item 18: NAV/RNP2, PER/C.']]]
 ];
 const AC_KEYS = AC_FORM.flatMap(([, l]) => l);
 // The database is on the server; acDb, acFind and acFetch are in gia/js/data.js, shared with vGIA
@@ -173,14 +173,14 @@ function acSeats() { const e = $('#acs'); if (e) e.textContent = 'Total ' + seat
 // Leaving a changed aircraft asks first; false keeps the page
 function occLeave(p) { if (!ED.dirty || p === 'occ/aircraft/' + ED.id) return true; if (!confirm('Leave without saving the changes to this aircraft?')) { location.hash = 'occ/aircraft/' + ED.id; return false; } ED.dirty = false; ED.id = ''; return true; }
 
-const VS_NAMES = { oew: 'DOW', mzfw: 'MZFW', mtow: 'MTOW', mlw: 'MLW', fuelfactor: 'Fuel factor' };
-async function vaSend(reg) { // weights and fuel factor of the saved aircraft to vAMSYS; SimBrief plans made from a vAMSYS booking use them
+const VS_NAMES = { oew: 'DOW', mzfw: 'MZFW', mtow: 'MTOW', mlw: 'MLW', maxfuel: 'Fuel capacity', paxwgt: 'Passenger weight', bagwgt: 'Bag weight', fuelfactor: 'Fuel factor', contpct: 'Contingency', resvrule: 'Final reserve', climb: 'Climb', descent: 'Descent', ceiling: 'Max altitude', etopsruleselector: 'ETOPS', selcal: 'SELCAL', hexcode: 'Mode S', cat: 'Wake category', engines: 'Engines', equip: 'Equipment', transponder: 'Surveillance', pbn: 'PBN', per: 'Performance category', extrarmk: 'Item 18' };
+async function vaSend(reg) { // data of the saved aircraft to vAMSYS; SimBrief plans made from a vAMSYS booking use them
   if (ED.dirty) return toast('Save the aircraft first'); if (!VA.linked()) return toast('This works in the online EFB only'); if (ED.busy) return; ED.busy = true;
   const ask = async body => { const r = await fetch('api/aircraft-state' + (body ? '' : `?sb&reg=${encodeURIComponent(reg)}`), { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key(), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }), j = await r.json().catch(() => null); if (!r.ok || !j?.next) throw new Error({ unknown: 'the aircraft is not in vAMSYS', loading: 'the fleet is loading, try again in a minute', unit: 'vAMSYS holds the values of this aircraft in pounds', changed: 'the values have changed in the meantime, try again', 'read only': 'changes are switched off on the server' }[j?.error] || (body ? 'vAMSYS did not accept the values' : 'no answer from vAMSYS')); return j; };
-  const t = (k, v) => v == null ? 'not set' : k === 'fuelfactor' ? `${v.toFixed(3)} (${biasText(Math.round((v - 1) * 1000) / 10)})` : `${String(v).replace(/\B(?=(\d{3})+$)/g, ' ')} kg`, left = j => Object.keys(j.next).filter(k => j.now[k] !== j.next[k]);
+  const t = (k, v) => v == null ? 'not set' : k === 'fuelfactor' ? `${v} (${biasText(Math.round((v - 1) * 1000) / 10)})` : k === 'contpct' && v === '0.05/15' ? '5 % or 15 min' : /^(resvrule|etopsruleselector)$/.test(k) ? v + ' min' : typeof v === 'number' ? `${String(v).replace(/\B(?=(\d{3})+$)/g, ' ')} ${k === 'ceiling' ? 'ft' : 'kg'}` : v, left = j => Object.keys(j.next).filter(k => j.now[k] !== j.next[k]);
   try {
     const j = await ask(), l = left(j); if (!l.length) return toast(`vAMSYS already has the values of ${reg}`); if (!j.write) throw new Error('changes are switched off on the server');
-    if (!confirm(`Send ${reg} to vAMSYS?\n\n${Object.keys(j.next).map(k => `${VS_NAMES[k]}: ${l.includes(k) ? `${t(k, j.now[k])}  →  ${t(k, j.next[k])}` : `${t(k, j.now[k])}, no change`}`).join('\n')}\n\nNew SimBrief plans from a vAMSYS booking of this aircraft use these values.`)) return;
+    if (!confirm(`Send ${reg} to vAMSYS?\n\n${Object.keys(VS_NAMES).filter(k => l.includes(k)).map(k => `${VS_NAMES[k]}: ${j.now[k] == null ? '' : t(k, j.now[k]) + '  →  '}${t(k, j.next[k])}`).join('\n')}${l.length < Object.keys(j.next).length ? `\n\n${Object.keys(j.next).length - l.length} other values stay the same.` : ''}\n\nNew SimBrief plans from a vAMSYS booking of this aircraft use these values.`)) return;
     const bad = left(await ask({ reg, sb: true, now: j.now, next: j.next })); toast(bad.length ? `Check ${reg} in vAMSYS. Not taken over: ${bad.map(k => VS_NAMES[k]).join(', ')}` : `${reg}: vAMSYS has the values of OCC`);
   } catch (e) { toast('Not sent: ' + e.message); } finally { ED.busy = false; }
 }
