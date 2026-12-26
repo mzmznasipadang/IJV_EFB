@@ -67,7 +67,7 @@ const MC_SORT = { prio: (a, b) => 'HMLN'.indexOf(a.prio) - 'HMLN'.indexOf(b.prio
 const mcPut = (e, h) => { if (e && e._h !== h) { e._h = h; e.innerHTML = h; } }; // drawn again only when something has changed
 function mcBoard() { // cards, numbers and panel; the filters stay as they are
   if (!$('#mcb')) return; const F = MC.f, all = mcFleet(), q = mcKey(F.reg), l = all.filter(i => (!F.air || i.a.airline === F.air) && (!F.type || i.a.type === F.type) && mcKey(i.reg).includes(q) && (!F.prio || i.prio === F.prio) && (!F.mov || i.fl?.live)), s = l.filter(i => !F.disp || i.disp === F.disp).sort(MC_SORT[F.sort]);
-  const n = k => l.filter(i => i.disp === k).length; $('#mcn').textContent = `${s.length} aircraft`; mcPut($('#mcv'), mcMark(mcBy('review').length)); $('#mcu').textContent = `Updated ${hm(Date.now())} UTC`;
+  const n = k => l.filter(i => i.disp === k).length; $('#mcn').textContent = `${s.length} aircraft`; mcPut($('#mcv'), mcMark(mcBy('review').length)); $('#mcu').textContent = !AMLNET.me() ? 'AML of this browser only' : AMLNET.ok ? `AML updated ${hm(AMLNET.ok)} UTC` : 'AML not loaded from the server yet';
   mcPut($('#mcs'), Object.entries(MC_DISP).map(([k, t]) => `<button data-a="mcDispBy" data-k="${k}" aria-pressed="${F.disp === k}"><b>${n(k)}</b>${t}</button>`).join(''));
   $('#mcb').className = 'mcs' + (F.view === 'list' && !MC.ac ? ' list' : ''); const h = document.activeElement?.dataset?.a === 'mcAc' && document.activeElement.dataset.k;
   mcPut($('#mcb'), s.map(mcCard).join('') || '<div class="pne"><b>No aircraft</b>No aircraft matches these filters.</div>'); if (h) $(`#mcb [data-k="${CSS.escape(h)}"]`)?.focus({ preventScroll: true });
@@ -123,7 +123,7 @@ function mcc(path = location.hash.slice(1)) {
   const e = $('#mcc'), t = 'Maintenance Control Center', [, k0 = '', id = '', sub = ''] = path.split('/'); if (!isStaff()) { e.innerHTML = stDeny(t); return; } const k = k0 === 'ac' || !MC_NAV.some(n => n[2].some(x => x[0] === k0)) && !['p', 'new'].includes(k0) ? '' : k0;
   const was = MC.ac, wasB = $('#mcb') && !e.hidden, y = wasB ? (was ? $('#mcb') : $('#mcc .stm')).scrollTop : 0; if (wasB && !was) MC.y = y; MC.id = ''; MC.ac = '';
   if (k0 === 'new') { e.innerHTML = `${mcHead('', MC.back)}<div class="stm"><div class="ttl"><h2>New finding</h2></div>${mcAdd(id)}</div>`; return; }
-  if (k0 === 'p' && id) { const p = amlDb().pages.find(x => x.id === id), b = MC.back.split('/')[1] || ''; MC.id = p ? id : ''; MC.st = p?.st; e.innerHTML = `${mcHead(b === 'ac' ? '' : b, MC.back)}<div class="stm">${p ? `<div class="ttl"><h2>AML page</h2><button class="btn" data-a="stGo" data-k="mcc/ac/${esc(p.reg)}">Open ${esc(p.reg)}</button></div>` + mcPage(p) : '<div class="card none"><b>Page not found</b><span>It is not in the database of this browser.</span></div>'}</div>`; return; }
+  if (k0 === 'p' && id) { const p = amlDb().pages.find(x => x.id === id), b = MC.back.split('/')[1] || ''; MC.id = p ? id : ''; MC.st = p?.st; e.innerHTML = `${mcHead(b === 'ac' ? '' : b, MC.back)}<div class="stm">${p ? `<div class="ttl"><h2>AML page</h2><button class="btn" data-a="stGo" data-k="mcc/ac/${esc(p.reg)}">Open ${esc(p.reg)}</button></div>` + mcPage(p) : '<div class="card none"><b>Page not found</b><span>It is not in the AML database.</span></div>'}</div>`; return; }
   MC.back = path || 'mcc'; mcLive();
   if (k === 'serv') { e.innerHTML = `${mcHead(k, 'mcc')}<div class="stm" id="mcsv"></div>`; svShow(); return; } // mccserv.js
   if (k) { e.innerHTML = `${mcHead(k, 'mcc')}<div class="stm"><div class="ttl"><h2>${MC_NAV.flatMap(n => n[2]).find(x => x[0] === k)[1]}</h2><button class="btn p" data-a="stGo" data-k="mcc/new">New finding</button></div>${mcList(k)}</div>`; return; }
@@ -191,4 +191,5 @@ document.addEventListener('input', ev => { const mf = ev.target.dataset.mf; if (
 // New pages of pilots in another window, and the running time: only the lists are drawn again, never a page with a form
 function mcFresh() { if (!isStaff()) return; if (!$('#mcc').hidden) { mcLive(); if ($('#mcb')) return mcBoard(); if ($('#mcsv')) return svFresh(); if (!MC.id && !/^#mcc\/(new|serv)/.test(location.hash) && document.activeElement?.id !== 'mcq') { const y = $('#mcc .stm')?.scrollTop || 0; mcc(); $('#mcc .stm').scrollTop = y; } } else if (!$('#home').inert) draw(); }
 window.addEventListener('storage', ev => { if (ev.key === AMLKEY) mcFresh(); });
+AMLNET.on = isStaff; AMLNET.load = mcFresh; // pages of all pilots from the server (gia/js/amlsync.js)
 setInterval(() => { if (!document.hidden) mcFresh(); }, 60000);

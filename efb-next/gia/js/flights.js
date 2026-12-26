@@ -104,9 +104,9 @@ SYNC.load = () => {
   for (const f of l) { const k = [f.callsign, f.std, sbKey(f.o)].join(); if (!seen.has(k)) { seen.add(k); continue; } delete S.flights[f.id]; for (const x of ['cur', 'view']) if (S[x] === f.id) S[x] = l.find(q => S.flights[q.id] && [q.callsign, q.std, sbKey(q.o)].join() === k)?.id || null; save(); }
   if ($('#imenu') && anyOpen()) closeDialog(); render();
 };
-window.addEventListener('storage', ev => { if (ev.key === KEY && ev.newValue && !typing()) { S = blank(); readS(); render(); } }); // another window of this browser
+window.addEventListener('storage', ev => { if (ev.key === AMLKEY) AMLNET.load(); if (ev.key === KEY && ev.newValue && !typing()) { S = blank(); readS(); render(); } }); // another window of this browser
 async function autoStart() {
-  acLoad(); await SYNC.first();
+  acLoad(); await SYNC.first(); AMLNET.run();
   const run = () => { autoSb(15000); acLoad(); }; document.addEventListener('visibilitychange', run); window.addEventListener('focus', run); window.addEventListener('online', run);
   setInterval(() => { autoSb(hasVa() ? 3e5 : 12e4); acLoad(); }, 30000); await autoSb();
   if (!anyOpen() && !dlg) location.hash === '#flights/pdf' && pdfMay() ? pdfDialog() : act.importFlight(); // nothing to fly yet

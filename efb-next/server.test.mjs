@@ -148,6 +148,27 @@ test('keeps the data of a pilot for all own devices', async t => {
   await ask('IJV0008', { e, k: { 'f:x': 2 }, put: { 'f:x': null } }); assert.deepEqual((await ask('IJV0008', { e, k: { g: 2, 'f:x': 2 }, put: {} })).get, { 'f:x': [3, null] });
   assert.deepEqual((await ask('IJV0300', { e, k: {}, put: { g: 'no' } })).get, {}); assert.equal(db.get('IJV0008').k.g[1], '2'); // another pilot
 });
+test('shares the AML of an aircraft between pilots and MCC', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 26, 9) }); t.mock.method(globalThis, 'fetch', async (u, o) => Response.json({ data: { username: o.headers.Authorization.split('-')[1] } }));
+  let file = null; const late = p => { if (p.st === 'review' && Date.now() >= p.at + 864e5) p.st = 'shop'; }, env = { AML: { get: async () => structuredClone(file), put: async (d, save) => { if (save) file = structuredClone(d); }, late }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001', 'IJV0002'];") } };
+  const ask = async (id, b = {}) => { const r = await worker.fetch(new Request('http://efb/api/aml', { method: 'POST', headers: id ? { Authorization: 'Bearer amlkeys-' + id } : {}, body: JSON.stringify({ e: file?.e || '', n: 0, all: id < 'IJV0100', regs: [], put: [], ...b }) }), env); return { ...await r.json(), code: r.status }; };
+  const page = (id, by, x) => ({ id, reg: 'PK-GUC', src: 'pilot', by: 'NAME', byId: by, at: Date.now(), text: 'PACK', st: 'review', seq: 55, ...x });
+  assert.equal((await ask('')).code, 403); await ask('IJV0300', { put: [[[0, page('lost', 'IJV0300')]]] }); assert.deepEqual(file.p, {}); // the first answer only gives the mark
+  const a = await ask('IJV0300', { put: [[[0, page('a', 'IJV0300')]], [[0, page('x', 'IJV0400')]], [[0, page('y', 'IJV0300', { dec: { by: 'IJV0001' } })]], [[0, page('z', 'IJV0300', { act: { by: 'IJV0001' } })]], [[0, page('__proto__', 'IJV0300')]]] });
+  assert.deepEqual([a.no, a.seq, a.pages.map(x => [x[0], x[1].id, x[1].seq, x[1].by])], [[1, 2, 3, 4], { 'PK-GUC': 1 }, [[1, 'a', 0, 'NAME']]]); // only own pages without a decision; the server gives the number
+  assert.equal((await ask('IJV0400')).pages[0][1].by, ''); assert.equal((await ask('IJV0001')).pages[0][1].by, 'NAME'); // names only for staff
+  const p = file.p.a[1], q = page('b', 'IJV0001', { src: 'mcc', st: 'closed' }), m = await ask('IJV0001', { n: 1, put: [[[1, { ...p, st: 'closed', dec: { by: 'IJV0001' }, cl: { id: 'b', seq: 9 } }], [0, q]]] }); assert.deepEqual([m.no, file.p.a[1].cl.seq, file.p.b[1].seq], [[], 1, 1]);
+  const s = await ask('IJV0002', { n: 1, put: [[[1, { ...p, st: 'hil' }], [0, page('c', 'IJV0002')]]] }); assert.deepEqual([s.no, s.pages.length, 'c' in file.p, file.p.a[1].st], [[0], 2, false, 'closed']); // the first decision stays, the group is refused as a whole
+  assert.deepEqual((await ask('IJV0300', { n: 3, put: [[[2, { ...file.p.a[1], text: 'NO' }]]] })).no, [0]); assert.deepEqual((await ask('IJV0400')).pages, []); assert.equal((await ask('IJV0400', { n: 3, regs: ['PK-GUC'] })).pages.length, 2); // decided; closed pages only for the own aircraft
+  await ask('IJV0300', { n: 3, put: [[[0, page('d', 'IJV0300')]]] }); t.mock.timers.setTime(Date.UTC(2026, 11, 27, 10)); const e = await ask('IJV0400', { n: 4 }); assert.deepEqual([e.n, e.pages[0][1].st], [5, 'shop']); // 24 hours without MCC
+});
+test('runs the AML rules of the browser on the server', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'aml-')), real = globalThis.fetch; process.env.DATA_DIR = dir; t.after(() => { delete process.env.DATA_DIR; rmSync(dir, { recursive: true, force: true }); });
+  t.mock.method(globalThis, 'fetch', async (u, o) => String(u).startsWith(at) ? real(u, o) : Response.json({ data: { username: 'IJV0300' } }));
+  const ask = async b => (await fetch(at + '/api/aml', { method: 'POST', headers: { Authorization: 'Bearer amlrules-IJV0300' }, body: JSON.stringify({ n: 0, all: false, regs: ['PK-GUC'], put: [], ...b }) })).json(), { e } = await ask({ e: '' });
+  const p = { reg: 'PK-GUC', src: 'pilot', byId: 'IJV0300', text: 'PACK', st: 'review' }; await ask({ e, put: [[[0, { ...p, id: 'one', at: Date.now() - 30 * 36e5 }]], [[0, { ...p, id: 'two', at: Date.now() - 50 * 36e5 }]]] });
+  const r = await ask({ e }); assert.deepEqual(r.pages.map(x => [x[1].id, x[1].st]).sort(), [['one', 'shop'], ['two', 'closed']]); assert.equal(JSON.parse(readFileSync(join(dir, 'aml.json'), 'utf8')).p.two[1].rel.by, 'AUTO');
+});
 test('keeps the parking stands of each day for OCC', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 26, 9) }); const db = new Map(), day = (d, l) => l.map(([f, o, s]) => `<tr valign="top"><td>${[d, f, o, '', '', '', s, '', '', '', ''].join('</td><td>')}</td></tr>`).join(''); let page = '', reads = 0;
   t.mock.method(globalThis, 'fetch', async (u, o) => {

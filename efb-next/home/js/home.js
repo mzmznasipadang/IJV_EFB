@@ -210,7 +210,7 @@ SYNC.load = () => { const old = H.src + H.sb; Object.assign(H, read(HKEY)); them
     save(); if (id) SYNC.again();
   }
   if (H.how === 'va' && signedIn(H) && !H.src) await SYNC.first(); // the last choice of the pilot, also from another device
-  askLogin(err); $('#login').hidden = true; show(location.hash.slice(1)); acSync(); setInterval(tick, 10000);
+  askLogin(err); $('#login').hidden = true; show(location.hash.slice(1)); acSync(); AMLNET.run(); setInterval(tick, 10000);
   const again = () => { if (!signedIn(H)) { if (H.how) signOut(ENDED); return; } checkId(); if (useVa()) loadVa(); else if (H.src && H.sb) loadOfp(true); }; again(); let at = Date.now(); setInterval(() => { if (!document.hidden) { at = Date.now(); again(); } }, 3e5);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - at > 15000) { at = Date.now(); again(); } }); // a plan may have been made in another tab
 })();

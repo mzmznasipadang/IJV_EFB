@@ -6,6 +6,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { runInNewContext } from 'node:vm';
 import worker from './worker.mjs';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.pdf': 'application/pdf' };
@@ -49,7 +50,15 @@ const PILOTS = {
   get: async id => JSON.parse(await readFile(piFile(id), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })),
   put: async (id, d) => { const f = piFile(id); await mkdir(join(f, '..'), { recursive: true }); await writeFile(f + '.tmp', JSON.stringify(d), { mode: 0o600 }); await rename(f + '.tmp', f); }
 };
-const env = { ...process.env, INBOX, AIRCRAFT, PILOTS, ASSETS: { fetch: async r => asset(r) }, STANDS };
+// AML of all aircraft in one file, kept in memory. get hands it over and put gives it back, so after an error the file is read again
+// shortcut: the whole file is written after each change; split it by aircraft when it grows beyond some 10 MB
+const amFile = () => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'aml.json'), { amlLate } = runInNewContext(readFileSync(join(import.meta.dirname, 'gia/js/amldb.js'), 'utf8') + ';({ amlLate })'); let aml = null;
+const AML = {
+  get: async () => { const d = aml ?? JSON.parse(await readFile(amFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })); aml = null; return d; },
+  put: async (d, save) => { if (save) { await writeFile(amFile() + '.tmp', JSON.stringify(d), { mode: 0o600 }); await rename(amFile() + '.tmp', amFile()); } aml = d; },
+  late: p => amlLate({ pages: [p] })
+};
+const env = { ...process.env, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
 
 const wx = new Map(); // Node ignores the Cloudflare cache options of worker.mjs, so the weather answers are kept here
 async function weather(req) {
@@ -65,7 +74,7 @@ async function weather(req) {
 
 export const server = createServer(async (req, res) => {
   try {
-    const read = req.method === 'GET' || req.method === 'HEAD', most = req.url === '/api/state' ? 4e6 : 65536, chunks = []; let size = 0;
+    const read = req.method === 'GET' || req.method === 'HEAD', most = /^\/api\/(state|aml)$/.test(req.url) ? 4e6 : 65536, chunks = []; let size = 0;
     if (!read && req.method !== 'POST') { res.writeHead(405).end(); return; }
     for await (const c of req) { if ((size += c.length) > most) { res.writeHead(413, { Connection: 'close' }).end(); return; } chunks.push(c); }
     const url = 'http://efb/' + req.url.replace(/^\/+/, ''), headers = Object.entries(req.headers).filter(([, v]) => typeof v === 'string');

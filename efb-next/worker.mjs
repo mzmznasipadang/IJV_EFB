@@ -320,7 +320,7 @@ async function aircraft(req, env) {
   }).catch(e => { console.error(e); return stop(500, 'The server could not save the database'); });
   acJob = job; return job;
 }
-// Data of one pilot for all own devices (js/sync.js). Only the pilot can reach them: the ID comes from the own vAMSYS key. env.PILOTS keeps { e, k: { part: [number, text or null] } } per ID.
+// Data of one pilot for all own devices (js/sync.js), without the AML: parts with a are left from v167 and no longer sent. Only the pilot can reach them: the ID comes from the own vAMSYS key. env.PILOTS keeps { e, k: { part: [number, text or null] } } per ID.
 // body: e = mark of the record, k = numbers that the device knows, put = its changes. A change of an older number is refused and the newer part is sent instead
 const stJobs = new Map();
 async function state(req, env) {
@@ -329,11 +329,40 @@ async function state(req, env) {
   const job = (stJobs.get(who.id) || Promise.resolve()).then(async () => { // one change after the other
     let d = await env.PILOTS.get(who.id), save = !d; d ||= { e: crypto.randomUUID(), k: {} }; const same = b.e === d.e, k = {}, get = {}, no = x => d.k[x]?.[0] || 0, knows = x => Number(b.k[x]) || 0;
     if (same) for (const [x, v] of Object.entries(b.put)) if (no(x) === knows(x)) { d.k[x] = [no(x) + 1, v]; k[x] = no(x); save = true; }
-    for (const x in d.k) if (!(x in k) && (!same || no(x) !== knows(x))) get[x] = d.k[x];
+    for (const x in d.k) if (x[0] !== 'a' && !(x in k) && (!same || no(x) !== knows(x))) get[x] = d.k[x];
     if (save) { if (Object.keys(d.k).length > 10000 || Object.values(d.k).reduce((s, x) => s + (x[1]?.length || 0), 0) > 12e6) return stop(413, 'too much data'); await env.PILOTS.put(who.id, d); }
     return json(JSON.stringify({ id: who.id, e: d.e, k, get }), 200, 'no-store');
   }).catch(e => { console.error('state', e.message); return stop(500, 'The server could not save the data'); });
   stJobs.set(who.id, job); job.then(() => { if (stJobs.get(who.id) === job) stJobs.delete(who.id); }); return job;
+}
+// Shared AML of all aircraft (gia/js/amlsync.js). env.AML keeps { e, n, seq: { reg: next number }, p: { id: [number of the change, page] } }; env.AML.late = the 24-hour rules of gia/js/amldb.js.
+// Pilots may add their own pages and change them until MCC has decided; staff may do everything. put = groups of [number that the device knows, page], a group is taken as a whole or not at all. redo = the device knows another or a newer database (new server, backup): nothing was taken, it sends again.
+let amlJob = Promise.resolve();
+async function amlShared(req, env) {
+  if (!env.AML) return stop(503, 'not set up'); let who; try { who = await pilot(req, env); } catch (e) { return stop(500, 'No connection to vAMSYS'); } if (!/^[A-Z]{3}\d{1,6}$/.test(who.id)) return stop(403, 'Sign in with vAMSYS first');
+  const b = await req.json().catch(() => null), str = JSON.stringify; if (!b || !Array.isArray(b.put) || !Array.isArray(b.regs) || b.put.length > 2000 || b.regs.length > 10 || !Number.isInteger(b.n)) return stop(400, 'bad request');
+  const own = p => String(p.byId || '').toUpperCase().replace(/\s/g, '') === who.id && p.src === 'pilot', open = p => ['review', 'shop', 'hil'].includes(p.st);
+  return amlJob = amlJob.then(async () => { // one after the other
+    let d = await env.AML.get(), save = !d; d ||= { e: crypto.randomUUID(), n: 0, seq: {}, p: {} }; const mark = p => { d.p[p.id] = [++d.n, p]; save = true; }, cur = id => Object.hasOwn(d.p, id) ? d.p[id] : null;
+    for (const [, p] of Object.values(d.p)) if (p.st === 'review' || p.st === 'shop') { const st = p.st; env.AML.late(p); if (p.st !== st) mark(p); }
+    const may = x => {
+      const [n, p] = Array.isArray(x) ? x : []; if (!p || typeof p !== 'object' || !/^[a-z0-9][\w.-]{0,59}$/i.test(p.id) || !/^[A-Z0-9-]{3,8}$/.test(p.reg) || !['nil', 'review', 'hil', 'shop', 'closed', 'void'].includes(p.st) || !Number.isFinite(p.at) || str(p).length > 20000) return false;
+      const c = cur(p.id), o = c?.[1]; if ((c?.[0] || 0) !== n) return false; if (who.ok) return true; if (!own(p) || p.act && p.act.by !== 'AUTO' && str(p.act) !== str(o?.act)) return false;
+      return o ? own(o) && o.reg === p.reg && str(o.dec) === str(p.dec) && p.st !== 'closed' && (o.pre && !o.wr || !o.dec && !['closed', 'void'].includes(o.st)) : !p.dec && (p.st !== 'closed' || p.rel?.by === 'AUTO');
+    };
+    const same = b.e === d.e && b.n <= d.n, no = [], back = new Set(), num = new Map(), took = [];
+    if (same) b.put.forEach((g, i) => {
+      if (!Array.isArray(g) || !g.every(may) || new Set(g.map(x => x[1].id)).size < g.length) { no.push(i); for (const x of Array.isArray(g) ? g : []) if (cur(x?.[1]?.id)) back.add(x[1].id); return; }
+      for (const [, p] of g) { if (!cur(p.id)) { p.seq = d.seq[p.reg] || 0; d.seq[p.reg] = (p.seq + 1) % 100; num.set(p.id, p.seq); } mark(p); took.push(p); back.add(p.id); }
+    });
+    for (const p of took) if (num.has(p.cl?.id)) p.cl.seq = num.get(p.cl.id); // the server gives the numbers of the pages
+    // answer: what has changed since n. Without n: all open items, for staff also the closed pages of 100 days. regs = aircraft of the pilot's flights, with their last closed pages
+    const n0 = same && b.all === who.ok ? b.n : 0, l = Object.values(d.p), last = (x, n) => x.sort((a, z) => z[1].at - a[1].at).slice(0, n), get = new Set(l.filter(([n, p]) => back.has(p.id) || (n0 ? n > n0 : open(p))));
+    if (!n0 && who.ok) for (const x of last(l.filter(([, p]) => !open(p) && p.at > Date.now() - 864e7), 1500)) get.add(x);
+    if (!who.ok) for (const r of b.regs) for (const x of last(l.filter(([, p]) => p.reg === r && !open(p)), 60)) get.add(x);
+    const pages = [...get].map(([n, p]) => { if (who.ok || own(p)) return [n, p]; const { pre0, ...q } = p; return [n, { ...q, by: p.src === 'mcc' ? 'MCC' : '' }]; }), res = json(str({ id: who.id, e: d.e, n: d.n, all: who.ok, fresh: !n0, redo: !same, seq: d.seq, no, pages }), 200, 'no-store'); // other pilots see the IJV ID, never the name
+    await env.AML.put(d, save); return res;
+  }).catch(e => { console.error('aml', e.message); return stop(500, 'The server could not save the AML'); });
 }
 export default {
   async fetch(req, env) {
@@ -345,6 +374,7 @@ export default {
     if (url.pathname === '/api/aircraft-log') return req.method === 'GET' ? aircraftLog(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/aircraft-state') return req.method === 'GET' || req.method === 'POST' ? aircraftState(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/aircraft') return req.method === 'GET' || req.method === 'POST' ? aircraft(req, env) : stop(405, 'bad request');
+    if (url.pathname === '/api/aml') return req.method === 'POST' ? amlShared(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/state') return req.method === 'POST' ? state(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/telex') return req.method === 'GET' || req.method === 'POST' ? telex(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/loadsheet') return req.method === 'GET' || req.method === 'POST' ? loadsheet(req, env, url) : stop(405, 'bad request');

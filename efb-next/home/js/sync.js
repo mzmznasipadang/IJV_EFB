@@ -1,5 +1,5 @@
-// Flights, AML, roster and settings of the pilot on the server (/api/state), so that every device shows the same after the sign-in with vAMSYS.
-// Used by the home page and by vGIA. The browser keeps its copy and works offline. Each part (settings, one flight, one AML page ...) has a number on the
+// Flights, roster and settings of the pilot on the server (/api/state), so that every device shows the same after the sign-in with vAMSYS.
+// Used by the home page and by vGIA. The browser keeps its copy and works offline. The AML is shared by all: gia/js/amlsync.js. Each part (settings, one flight ...) has a number on the
 // server that grows with every change: only changed parts travel, and when two devices have changed the same part, the first one that was saved stays.
 'use strict';
 const SYNC = (() => {
@@ -7,13 +7,12 @@ const SYNC = (() => {
   const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, write = (k, v) => localStorage.setItem(k, JSON.stringify(v)), str = JSON.stringify;
   const hash = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36); };
   const me = () => { const h = read(HK); return h?.how === 'va' && VA.linked() ? String(h.code || '').toUpperCase().replace(/\s/g, '') : ''; };
-  // h preferences, g vGIA without flights, f:id flight, o:id its flight plan, a AML numbers, a:id AML page, r roster
+  // h preferences, g vGIA without flights, f:id flight, o:id its flight plan, r roster
   function parts(id) {
-    const p = {}, h = read(HK), g = read(GK), a = read(AK), r = read(RK)?.[id];
+    const p = {}, h = read(HK), g = read(GK), r = read(RK)?.[id];
     if (h?.src) p.h = str(Object.fromEntries(PREF.filter(k => h[k] != null).map(k => [k, h[k]])));
     if (g?.flights) { const { flights, view, ...rest } = g; p.g = str(rest); for (const [i, f] of Object.entries(flights)) { const { o, ...x } = f; p['f:' + i] = str(x); p['o:' + i] = str(o); } }
-    if (a?.pages) { const { pages, ...rest } = a; p.a = str(rest); for (const x of pages) p['a:' + x.id] = str(x); }
-    if (r) p.r = str(r); return [p, { f: !!g?.flights, o: !!g?.flights, a: !!a?.pages }];
+    if (r) p.r = str(r); return [p, { f: !!g?.flights, o: !!g?.flights }];
   }
   function apply(id, get, known) {
     const has = k => Object.keys(get).some(x => k.includes(x[0])), val = k => get[k]?.[1] ? JSON.parse(get[k][1]) : null;
@@ -24,7 +23,6 @@ const SYNC = (() => {
       for (const k in get) if (/^[fo]:/.test(k)) { const i = k.slice(2), v = val(k); if (!v) { if (k[0] === 'f') delete g.flights[i]; } else if (k[0] === 'f') g.flights[i] = { ...v, o: g.flights[i]?.o }; else if (g.flights[i] || val('f:' + i)) g.flights[i] = { ...g.flights[i], o: v }; }
       for (const i in g.flights) if (!g.flights[i].o || !g.flights[i].id) delete g.flights[i]; write(GK, g);
     }
-    if (has('a')) { const a = read(AK) || { v: 1, pages: [], seq: {} }, m = new Map(a.pages.map(x => [x.id, x])); for (const k in get) if (k.startsWith('a:')) { const v = val(k); if (v) m.set(v.id, v); else for (const x of m.keys()) if (String(x) === k.slice(2)) m.delete(x); } write(AK, { ...a, ...val('a'), pages: [...m.values()].sort((x, y) => (x.at || 0) - (y.at || 0)) }); }
     if (val('r')) write(RK, { ...read(RK), [id]: val('r') });
   }
   async function step(force, ask) {
@@ -57,7 +55,7 @@ const SYNC = (() => {
     return job = navigator.locks.request(META, () => step(force, ask)).catch(e => { console.warn('sync', e.message); }).finally(() => { job = null; if (next) { next = false; api.touch(); } });
   }
   const api = {
-    cleaned, ok: 0, busy: () => false, load() { }, // set by the page: is the pilot typing, and new data has come
+    cleaned, me, ok: 0, busy: () => false, load() { }, // set by the page: is the pilot typing, and new data has come
     touch() { clearTimeout(timer); timer = setTimeout(() => run(false, false), 2500); }, // after every change
     first: () => Promise.race([run(true, true), new Promise(r => setTimeout(r, 10000))]), // before the page asks the pilot for anything
     again() { const m = read(META); if (m?.k) { delete m.k.h; write(META, m); } } // new sign-in: the last preferences are read again

@@ -1,5 +1,5 @@
 // Aircraft Maintenance Log (AML) per aircraft: overview, log page of the flight, signed pages, MEL. The overview holds the open items, the HIL and the flight history.
-// The pages are in the shared database (amldb.js). Pilots write and sign; the decision and the release are made by MCC on the IJV home page.
+// The pages are in the shared database (amldb.js, on the server amlsync.js). Pilots write and sign; the decision and the release are made by MCC on the IJV home page.
 'use strict';
 function ac(reg, type) { const a = S.ac[reg] ??= { type, legs: [], next: '' }; if (type) a.type = type; return a; }
 // Up to v119 the defects were kept in the state of vGIA: moved once to the shared database
@@ -17,6 +17,8 @@ function amlMove() {
   for (const a of Object.values(S.ac)) { delete a.def; delete a.maint; } if (old.length) save();
 }
 amlMove();
+AMLNET.regs = () => [F()?.reg, ...Object.values(S.flights).filter(f => !f.closed).map(f => f.reg)]; // aircraft whose closed pages are loaded too
+AMLNET.load = async () => { while (typing()) await new Promise(r => setTimeout(r, 1500)); render(); };
 const acName = t => FLEET[t]?.name || TYPENAME[t] || t;
 const acStatus = reg => { const s = amlStatus(reg), o = acFind(reg)?.status; return s.k !== 'bad' && o && o !== 'Active' ? { k: 'bad', t: `Not in service · ${o}` } : s; }; // AML, then the status in OCC
 function removeLeg(f) { const a = S.ac[f.reg]; if (a) a.legs = a.legs.filter(l => l.id !== f.id); }
@@ -27,6 +29,7 @@ const tlReg = () => { const f = F(); if (f?.reg && !S.ac[f.reg]) ac(f.reg, f.typ
 // Flights of this aircraft by all pilots: PIREPs in vAMSYS through the own server (api/aircraft-log), and the flights closed in this browser that are not there yet
 const AL = { reg: '', at: 0, st: '', d: null, busy: false }, csKey = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function alLoad(reg) {
+  if (AL.reg !== reg) AMLNET.touch();
   if (AL.reg !== reg) Object.assign(AL, { reg, at: 0, st: '', d: null }); if (AL.busy || Date.now() - AL.at < (AL.st === 'bad' ? 12e4 : 6e5)) return; AL.busy = true;
   let st = 'off', d = null; const old = !!AL.d;
   try {
@@ -84,7 +87,7 @@ function amlLog(f, reg) {
   const a = amlOf(f), t = amlTimes(f), db = amlDb();
   if (a.sign) {
     const l = db.pages.filter(p => p.fid === f.id && p.st !== 'void'), free = !f.closed && l.every(p => !p.dec && p.st !== 'closed');
-    return `<div class="card"><div class="row sb"><p class="ok" style="margin:0">Signed by ${esc(a.sign.name)}, ${dmy(a.sign.at)} ${hm(a.sign.at)} UTC</p><div class="row">${free ? '<button class="btn" data-a="amlUndo">Withdraw signature</button>' : ''}</div></div></div><div class="grid">${repCards(f)}${closeCard(f)}</div>${l.map(p => amlHead(p) + amlSlip(p)).join('')}`;
+    return `<div class="card"><div class="row sb"><p class="ok" style="margin:0">Signed by ${esc(a.sign.name)}, ${dmy(a.sign.at)} ${hm(a.sign.at)} UTC${AMLNET.wait(l.map(p => p.id)) ? ' <span class="warn">· not sent to MCC yet, sent by itself as soon as there is a connection</span>' : ''}</p><div class="row">${free ? '<button class="btn" data-a="amlUndo">Withdraw signature</button>' : ''}</div></div></div><div class="grid">${repCards(f)}${closeCard(f)}</div>${l.map(p => amlHead(p) + amlSlip(p)).join('')}`;
   }
   const tm = (k, l) => `<label class="f">${l}<input data-c="oooi" data-k="${k}" value="${f.t[k] ? hm(f.t[k]) : ''}" placeholder="HHMM" inputmode="numeric" ${f.closed ? 'disabled' : ''}></label>`, n = db.seq[reg] || 0, l = a.def.length ? a.def : [null], todo = a.def.some(d => !d.text), pp = d => d?.pid && db.pages.find(p => p.id === d.pid); let nn = n;
   return `<div class="card"><h2>Times in UTC</h2><div class="form">${tm('out', 'Block off')}${tm('off', 'Take-off')}${tm('on', 'Landing')}${tm('in', 'Block on')}</div><div class="tiles" style="margin-top:12px">${tile('Block time', t.block ? dur(t.block) : '–')}${tile('Flight time', t.ft ? dur(t.ft) : '–')}${tile('Departure delay', f.t.out ? delay(f) + ' min' : '–', delay(f) > 15 ? 'warn' : '')}</div>${t.all && !t.ok ? '<p class="bad sm" style="margin:10px 0 0">The times are not in order.</p>' : amlOdd(t) ? `<p class="warn sm" style="margin:10px 0 0">${amlOdd(t)}</p>` : ''}</div>

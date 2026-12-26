@@ -1,7 +1,7 @@
 // Database of the Aircraft Maintenance Log (AML): pages, Hold Item List (HIL) and hangar. Used by vGIA (techlog.js) and by the MCC page of the IJV home page (mcc.js).
 // One page = one slip = one discrepancy, numbered 00 to 99 for each aircraft. States: nil, review (category A, B or not in the MEL, MCC decides),
 // hil (deferred), shop (troubleshooting, aircraft in the hangar; with aog = waiting for a spare part), closed, void (withdrawn by the pilot).
-// Kept in this browser until the EFB has a server; then only amlDb and amlEdit have to change.
+// amlDb reads the copy in this browser, amlEdit changes it; amlsync.js shares it with the server. The server runs amlLate of this file too, so nothing here may need the browser when it is loaded.
 'use strict';
 const AMLKEY = 'ijv-aml-1', AMLWAIT = 864e5, AMLHANG = 864e5; // MCC has 24 hours to review; the hangar stay ends by itself after 24 hours
 const amlC = { s: null, d: null };
@@ -25,7 +25,7 @@ const amoOf = i => /^W[AIR]/.test(i || '') ? { amo: 'GMF AEROASIA', co: 'PT GAPU
 const amlNew = () => ({ v: 1, pages: [], seq: {} });
 function amlParse(s) { let d = null; try { d = JSON.parse(s); } catch (e) { /* damaged: start again */ } if (!Array.isArray(d?.pages)) d = amlNew(); d.seq ??= {}; return d; }
 // Nobody reviewed within 24 hours: troubleshooting. Nobody released within 24 hours in the hangar: rectified and released.
-// Done by whoever opens the EFB next; the result does not depend on when it is opened.
+// Done by the server, and by each browser for its own copy; the result does not depend on when it is done.
 const amlOut = p => p.aog ? p.aog.until : (p.inAt || p.at) + AMLHANG, amlDl = p => (p.rv || p.at) + AMLWAIT; // rv: an item found before the flight is reviewed from the signature after the flight
 const amlLate = d => {
   for (const p of d.pages) {
@@ -36,8 +36,9 @@ const amlLate = d => {
 };
 function amlDb() { const s = localStorage.getItem(AMLKEY); if (s !== amlC.s || !amlC.d) { amlC.d = amlParse(s); amlC.s = s; } return amlLate(amlC.d); }
 function amlEdit(fn) { // reads the newest state, changes it and saves it; false = not saved
-  const d = amlLate(amlParse(localStorage.getItem(AMLKEY))), r = fn(d);
-  try { localStorage.setItem(AMLKEY, JSON.stringify(d)); if (typeof SYNC !== 'undefined') SYNC.touch(); return r ?? true; } catch (e) { toast('Data could not be saved in this browser'); return false; }
+  const d = amlLate(amlParse(localStorage.getItem(AMLKEY))), net = typeof AMLNET !== 'undefined' && !!AMLNET.me(), old = new Map(net ? d.pages.map(p => [p.id, JSON.stringify(p)]) : []), r = fn(d);
+  if (net) { const l = d.pages.filter(p => old.get(p.id) !== JSON.stringify(p)).map(p => p.id); if (l.length && d.q) AMLNET.note(d, l); }
+  try { localStorage.setItem(AMLKEY, JSON.stringify(d)); if (net) AMLNET.touch(); return r ?? true; } catch (e) { toast('Data could not be saved in this browser'); return false; }
 }
 const amlPages = (reg, ...st) => amlDb().pages.filter(p => p.reg === reg && (!st.length || st.includes(p.st)));
 const amlSeq = n => n == null ? '--' : String(n % 100).padStart(2, '0');
