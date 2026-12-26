@@ -3,7 +3,7 @@
 // server that grows with every change: only changed parts travel, and when two devices have changed the same part, the first one that was saved stays. A flight is joined field by field, so that PC and tablet can be used side by side.
 'use strict';
 const SYNC = (() => {
-  const META = 'ijv-sync-1', HK = 'ijv-home-1', GK = 'vgia-efb-1', AK = 'ijv-aml-1', RK = 'ijv-roster-1', PREF = ['src', 'sb', 'theme', 'occTheme', 'mccTheme'], url = /\/gia\//.test(location.pathname) ? '../api/state' : 'api/state';
+  const META = 'ijv-sync-1', HK = 'ijv-home-1', GK = 'vgia-efb-1', AK = 'ijv-aml-1', RK = 'ijv-roster-1', PREF = ['src', 'sb', 'theme', 'mccTheme'], url = /\/gia\//.test(location.pathname) ? '../api/state' : 'api/state';
   const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, write = (k, v) => localStorage.setItem(k, JSON.stringify(v)), str = JSON.stringify;
   const hash = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36); };
   const obj = x => x && typeof x === 'object' && !Array.isArray(x);

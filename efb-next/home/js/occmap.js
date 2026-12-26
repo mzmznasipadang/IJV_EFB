@@ -63,7 +63,7 @@ function omLine(a, b, n = 48) { // great circle
 
 // ---- layers ---- the same as on the map of vGIA, without the ones that need the flight plan
 const WXURL = 'gia/wx.php', near180 = (lon, ref) => { while (lon - ref > 180) lon -= 360; while (lon - ref < -180) lon += 360; return lon; };
-const OM_LAYERS = [['dir', 'Direct'], ['apt', 'Airports'], ...WXLAYERS], layerOn = k => !!H.map?.[k], sigOn = k => H.map?.['s' + k] ?? ['CB', 'TURB', 'JET'].includes(k), omLight = () => H.map?.light ?? occTheme() === 'light';
+const OM_LAYERS = [['dir', 'Direct'], ['apt', 'Airports'], ...WXLAYERS], layerOn = k => !!H.map?.[k], sigOn = k => H.map?.['s' + k] ?? ['CB', 'TURB', 'JET'].includes(k), omLight = () => H.map?.light ?? mcTheme() === 'light';
 const sigNow = () => Math.round(Date.now() / (3 * HR)) * 3 * HR, mapDraw = () => omDraw(), omUnY = y => omD(Math.atan(Math.sinh(Math.PI * (1 - 2 * y))));
 
 // ---- page ----

@@ -10,7 +10,7 @@ const mcAir = r => { const f = amlVa(r)?.f || ''; return /citilink/i.test(f) ? '
 const mcType = r => acDb().find(a => a.reg === r)?.type || amlVa(r)?.t || amlDb().pages.findLast(p => p.reg === r)?.type || '';
 const mcWhen = ms => new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' }) + ' ' + hm(ms) + 'Z';
 const mcMark = n => n ? ` <span class="bdg" aria-label="${n} to review">${n}</span>` : '';
-const mcTheme = () => H.mccTheme || 'light'; // Skywise is light; own choice of MCC and FOQA, separate from OCC
+const mcTheme = () => H.mccTheme || 'light'; // Skywise is light; one choice for MCC, FOQA and OCC
 const mcPill = p => { const [k, t] = amlState(p); return `<span class="pill ${k}">${esc(t)}</span>`; };
 const mcTable = (heads, rows, none) => rows.length ? `<div class="card tw"><table><thead><tr>${['Aircraft', 'Entry', ...heads].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(([p, ...c]) => `<tr data-a="stGo" data-k="mcc/p/${esc(p.id)}"><td><a href="#mcc/p/${esc(p.id)}">${esc(p.reg)}</a><small>Seq ${amlSeq(p.seq)}</small></td><td>${esc(p.text || 'NIL')}<small>${esc([p.mel ? 'MEL ' + p.mel : p.ata && 'ATA ' + p.ata, p.eq].filter(Boolean).join(' · '))}</small></td>${c.map(x => `<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : `<div class="card none"><b>${none[0]}</b><span>${none[1]}</span></div>`;
 function mcVaList() { // out of service in vAMSYS for another reason than the AML

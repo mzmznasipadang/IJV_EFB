@@ -65,9 +65,8 @@ function acShown() { mcShown(); if ($('#acl') && !$('#occ').hidden) acList(); }
 
 // ---- pages ----
 const ED = { id: '', d: null, dirty: false, at: '' }, LS = { q: '', type: '', k: 'reg', d: 1 };
-// Same bars, type and colours as vGIA (css/occ.css). Theme: own choice, otherwise that of vGIA
-const occTheme = () => H.occTheme || (t => t === 'light' || t === 'auto' && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')(read(AIRLINES.GIA.store)?.set?.theme);
-const stTheme = () => document.querySelectorAll('.staff').forEach(e => { e.dataset.theme = e.id === 'mcc' || e.id === 'safety' ? mcTheme() : occTheme(); });
+// Type, sizes and colours as in FOQA (css/mcc.css)
+const stTheme = () => document.querySelectorAll('.staff').forEach(e => { e.dataset.theme = mcTheme(); }); // one choice for OCC, MCC and FOQA, light at first (user, 2026-12-27)
 const stTime = () => { const d = new Date(); return `<i class="${navigator.onLine ? 'ok' : ''}" title="${navigator.onLine ? 'Network available' : 'Offline'}"></i>${hm(+d)} UTC · ${d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })}`; };
 setInterval(() => document.querySelectorAll('.stt').forEach(e => { e.innerHTML = stTime(); }), 10000);
 const stHead = (t, up = '', right = '', area = 'Operational Control Center') => `<div class="sst"><div><b>${esc(ijvId())}</b> · Staff</div><b>${area}</b><div class="stt">${stTime()}</div></div><header class="shd"><button class="ib back" data-a="stUp" data-k="${up}" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${t}</h1>${right}<button class="ib" data-a="stLight" aria-label="Switch between dark and light" title="Dark or light"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 100 16 8 8 0 000-16z"/><path fill="currentColor" d="M12 4a8 8 0 010 16z"/></svg></button></header>`;
@@ -197,7 +196,7 @@ const STAFF_ACT = {
   vaAdd: b => vaAdd(b.dataset.k), txSend: () => txSend(),
   vaSend: () => { const a = acDb().find(x => x.id === ED.id); if (isStaff() && a) vaSend(a.reg); },
   psDir: b => { PS.dir = b.dataset.k; document.querySelectorAll('.psb button').forEach(x => x.setAttribute('aria-pressed', x === b)); psLoad(); },
-  stLight: () => { if (!$('#mcc').hidden || !$('#safety').hidden) { H.mccTheme = mcTheme() === 'light' ? 'dark' : 'light'; save(); return stTheme(); } H.occTheme = occTheme() === 'light' ? 'dark' : 'light'; if (H.map) delete H.map.light; save(); stTheme(); omDraw(); },
+  stLight: () => { H.mccTheme = mcTheme() === 'light' ? 'dark' : 'light'; if (H.map) delete H.map.light; save(); stTheme(); if (!$('#occ').hidden) omDraw(); },
   stGo: e => { location.hash = e.dataset.k; },
   stUp: e => { if (e.dataset.k) location.hash = e.dataset.k; else act.back(); },
   acSortBy: e => { const k = e.dataset.k; LS.d = LS.k === k ? -LS.d : 1; LS.k = k; acList(); $(`#acl button[data-k="${k}"]`)?.focus({ preventScroll: true }); },
