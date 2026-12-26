@@ -2,7 +2,7 @@
 
 The new IJV EFB: the home page of all airlines (`home/`) and the vGIA app (`gia/`, served as `/gia/`). Static HTML, CSS and JavaScript without a build step or dependencies. For flight simulation only.
 
-It is separate from the current EFB in this repository: own image, own compose project. Nothing in the root `compose.yaml` starts it.
+It is separate from the current EFB in this repository: own image, own compose project. Nothing in the root `compose.yaml` starts it; a push to `main` deploys it through `docker/deploy.sh`.
 
 ```bash
 cd efb-next

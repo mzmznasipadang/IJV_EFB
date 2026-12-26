@@ -76,7 +76,7 @@ The optional Navlog overlay uses the [OpenAIP Tiles API](https://docs.openaip.ne
 
 Pushes to `main` on Gitea deploy to `naspad-server` through the repository runner labeled `ijv-efb-production`. The workflow passes the commit SHA to `/usr/local/sbin/deploy-ijv-efb`, installed from `docker/deploy.sh` by the server administrator. If that script changes, update the installed copy on the server before relying on the new behavior.
 
-The script reads the local Gitea repository, builds the revision, and waits for Compose to report the services ready. It keeps using `/opt/ijv-efb/.env` and the existing `ijv-efb` project volumes and network. The last successful release is at `/opt/ijv-efb/current`.
+The script reads the local Gitea repository, builds the revision, and waits for Compose to report the services ready. It keeps using `/opt/ijv-efb/.env` and the existing `ijv-efb` project volumes and network. The last successful release is at `/opt/ijv-efb/current`. It then deploys the new EFB from `efb-next/` as the project `ijv-efb-next`, with the same `.env`; if that fails, the current EFB keeps the new revision and the new EFB goes back to the previous one.
 
 ## Development
 
