@@ -172,12 +172,20 @@ const standLog = (env, k, e) => standLogJob = standLogJob.then(async () => {
   const log = await env.STANDS.get('log', 'json') || {}, d = log[k] ??= {}, d0 = new Date(Date.parse(e.day) - 864e5).toISOString().slice(0, 10), old = new Date(Date.parse(e.day) - 90 * 864e5).toISOString().slice(0, 10);
   if (e.before.length) d[d0] = e.before; if (e.today.length) d[e.day] = e.today; for (const x of Object.keys(d)) if (x < old) delete d[x]; await env.STANDS.put('log', JSON.stringify(log));
 }).catch(x => console.error('stand log', x));
-async function standTable(req, env, url) { // for staff: rows [date, station, departure or arrival, flight, other aerodrome, stand], newest first; reads what is stored, never Gapura
-  if (!env.STANDS) return stop(503, 'not set up'); const q = k => url.searchParams.get(k) || '', ap = q('ap'), day = q('day'), flt = q('flt'); if (!/^([A-Z]{3})?$/.test(ap) || !/^(\d{4}-\d\d-\d\d)?$/.test(day) || !/^\d{0,4}$/.test(flt)) return stop(400, 'bad request');
+// Garuda destinations in Indonesia (movement plans and the schedule of 26 Dec 2026). Gapura publishes no stands for GTO KDI PKY SOQ TIM TTE, so they are not in STN
+const GADEST = 'AAP AMQ BDJ BDO BPN BTH BTJ CGK DJB DJJ DPS GTO KDI KNO KOE LOP MDC PDG PGK PKU PKY PLM PLW PNK SOC SOQ SRG SUB TIM TKG TTE UPG YIA'.split(' ');
+const stnOff = ap => +Object.keys(STN).find(k => STN[k].split(' ').includes(ap)) || 0, stnDay = ap => new Date(Date.now() + stnOff(ap) * 36e5).toISOString().slice(0, 10);
+function standToday(env, dir, ap) { const day = stnDay(ap), k = dir + ap + day; if (!standJobs.has(k)) standJobs.set(k, standDay(env, dir, ap, day).finally(() => standJobs.delete(k))); return standJobs.get(k); } // who asks at the same moment shares one reading
+// for staff: rows [date, station, departure or arrival, flight, other aerodrome, stand], newest first. day "last" = the newest day. Staff who choose a station make the server read its list, once a day like for the pilots
+async function standTable(req, env, url) {
+  if (!env.STANDS) return stop(503, 'not set up'); const q = k => url.searchParams.get(k) || '', ap = q('ap'), flt = q('flt'), way = q('dir'); let day = q('day'), miss = false; if (!/^([A-Z]{3})?$/.test(ap) || !/^(\d{4}-\d\d-\d\d|last)?$/.test(day) || !/^(departure|arrival)?$/.test(way) || !/^\d{0,4}$/.test(flt)) return stop(400, 'bad request');
   try {
-    if (!await isStaff(req, env)) return stop(403, 'staff only'); const log = await env.STANDS.get('log', 'json') || {}, aps = new Set(), days = new Set(), rows = [];
-    for (const [k, l] of Object.entries(log)) { const [dir, a] = k.split('-'); aps.add(a); for (const [d, r] of Object.entries(l)) { days.add(d); if (ap && a !== ap || day && d !== day) continue; for (const x of r) { const [n, o, s] = x.split('|'); if (!flt || n === String(+flt)) rows.push([d, a, dir, n, o, s]); } } }
-    rows.sort((a, b) => b[0].localeCompare(a[0]) || a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]) || a[3] - b[3]); return json(JSON.stringify({ aps: [...aps].sort(), days: [...days].sort().reverse(), n: rows.length, rows: rows.slice(0, 1000) }), 200, 'no-store');
+    if (!await isStaff(req, env)) return stop(403, 'staff only'); const none = !!ap && !stnOff(ap);
+    if (ap && !none && (!day || day === 'last' || day === stnDay(ap))) for (const d of ['departure', 'arrival']) await standToday(env, d, ap).catch(() => { miss = true; });
+    await standLogJob; const log = await env.STANDS.get('log', 'json') || {}, aps = new Set(GADEST), days = new Set(), rows = [];
+    if (day === 'last') day = Object.entries(log).filter(([k]) => !ap || k.endsWith('-' + ap)).flatMap(([, l]) => Object.keys(l)).sort().pop() || '';
+    for (const [k, l] of Object.entries(log)) { const [dir, a] = k.split('-'); aps.add(a); for (const [d, r] of Object.entries(l)) { days.add(d); if (ap && a !== ap || way && dir !== way || day && d !== day) continue; for (const x of r) { const [n, o, s] = x.split('|'); if (!flt || n === String(+flt)) rows.push([d, a, dir, n, o, s]); } } }
+    rows.sort((a, b) => b[0].localeCompare(a[0]) || a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]) || a[3] - b[3]); return json(JSON.stringify({ aps: [...aps].sort(), days: [...days].sort().reverse(), day, none, miss, n: rows.length, rows: rows.slice(0, 1000) }), 200, 'no-store');
   } catch (e) { console.error(e); return stop(500, 'The table cannot be read'); }
 }
 async function standDay(env, dir, ap, day) {
@@ -194,9 +202,9 @@ async function stand(req, env, url) {
   const q = k => url.searchParams.get(k) || '', dir = q('dir'), ap = q('ap'), via = q('via');
   if (!/^(departure|arrival)$/.test(dir) || !/^[A-Z]{3}$/.test(ap) || !/^[A-Z]{0,3}$/.test(via) || !/^\d{1,4}$/.test(q('flt'))) return stop(400, 'bad request');
   try {
-    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); const off = +Object.keys(STN).find(k => STN[k].split(' ').includes(ap)); let hit = '';
-    if (off) {
-      const day = new Date(Date.now() + off * 36e5).toISOString().slice(0, 10), k = dir + ap + day; if (!standJobs.has(k)) standJobs.set(k, standDay(env, dir, ap, day).finally(() => standJobs.delete(k))); const e = await standJobs.get(k); // pilots who ask at the same moment share one reading
+    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); let hit = '';
+    if (stnOff(ap)) {
+      const e = await standToday(env, dir, ap);
       for (const l of [e.today, e.before]) { const m = l.filter(r => r.startsWith(+q('flt') + '|')); hit ||= m.find(r => r.split('|')[1] === via) || m[0] || ''; }
     }
     return json(JSON.stringify({ stand: hit.split('|')[2] || '' }), 200, 'no-store');

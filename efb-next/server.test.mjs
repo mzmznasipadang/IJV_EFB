@@ -159,6 +159,8 @@ test('keeps the parking stands of each day for OCC', async t => {
   assert.deepEqual((await ask('IJV0001', 'stands')).rows, []); assert.equal((await ask('IJV0300', 'stands')).code, 403); assert.equal((await ask('IJV0001', 'stands?day=x')).code, 400);
   page = day('25-12-2026', [['GA420', 'DPS', 'G41']]) + day('26-12-2026', [['GA420', 'DPS', 'G43']]); assert.equal((await ask('IJV0300', 'stand?dir=departure&ap=SUB&flt=420&via=DPS')).stand, 'G43');
   t.mock.timers.setTime(Date.UTC(2026, 11, 27, 9)); page = day('26-12-2026', [['GA420', 'DPS', 'G44'], ['GA42', 'UPG', '7']]) + day('27-12-2026', [['GA420', 'DPS', 'G45']]); await ask('IJV0300', 'stand?dir=departure&ap=SUB&flt=420&via=DPS'); assert.equal(reads, 2);
-  const a = await ask('IJV0001', 'stands'); assert.deepEqual([a.aps, a.days, a.n], [['SUB'], ['2026-12-27', '2026-12-26', '2026-12-25'], 4]);
-  assert.deepEqual((await ask('IJV0001', 'stands?flt=0420&day=2026-12-26&ap=SUB')).rows, [['2026-12-26', 'SUB', 'departure', '420', 'DPS', 'G44']]); assert.equal((await ask('IJV0001', 'stands?ap=CGK')).n, 0); assert.equal(reads, 2);
+  const a = await ask('IJV0001', 'stands'); assert.deepEqual([a.aps.length, a.days, a.n], [33, ['2026-12-27', '2026-12-26', '2026-12-25'], 4]);
+  assert.deepEqual((await ask('IJV0001', 'stands?flt=0420&day=2026-12-26&ap=SUB')).rows, [['2026-12-26', 'SUB', 'departure', '420', 'DPS', 'G44']]); assert.equal((await ask('IJV0001', 'stands?ap=CGK&day=2026-12-25')).n, 0); assert.equal(reads, 2);
+  assert.deepEqual([(await ask('IJV0001', 'stands?day=last&dir=departure')).rows.length, (await ask('IJV0001', 'stands?dir=arrival')).n, (await ask('IJV0001', 'stands?ap=SOQ')).none, reads], [1, 0, true, 2]);
+  const c = await ask('IJV0001', 'stands?ap=MDC&day=last'); assert.deepEqual([c.day, c.n, reads], ['2026-12-27', 1, 4]); await ask('IJV0001', 'stands?ap=MDC'); assert.equal(reads, 4); // staff choose a station: departures and arrivals, once a day
 });
