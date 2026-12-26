@@ -120,5 +120,5 @@ act.opHand = () => {
 };
 const takeoffRest = PAGES.takeoff;
 // The B737 shows the performance page and the take-off data card side by side, one below the other on narrow screens
-PAGES.takeoff = f => isB738(f) ? `<div class="tk2"><section>${opPage(f)}</section><section>${cardPage(f)}</section></div>` : takeoffRest(f);
+PAGES.takeoff = f => isB738(f) ? `<div class="tk2 c37"><section>${opPage(f)}</section><section>${cardPage(f)}</section></div>` : takeoffRest(f);
 document.addEventListener('focusin', ev => { if (ev.target.matches?.('.op input')) ev.target.select(); }); // typing replaces the old value

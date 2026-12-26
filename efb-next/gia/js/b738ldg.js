@@ -139,4 +139,4 @@ act.ldEdit = () => {
     [['Cancel'], ['Save', 'p', v => { for (const n in v) v[n] = v[n].toUpperCase(); f.lcard = v; }]]);
 };
 const landingRest = PAGES.landing;
-PAGES.landing = f => isB738(f) ? `<div class="tk2"><section>${ldPage(f)}</section><section>${ldCardPage(f)}</section></div>` : landingRest(f);
+PAGES.landing = f => isB738(f) ? `<div class="tk2 c37"><section>${ldPage(f)}</section><section>${ldCardPage(f)}</section></div>` : landingRest(f);
