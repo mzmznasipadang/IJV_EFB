@@ -290,6 +290,84 @@ async function logbook(req, env, url) {
     return send({ more: miss.length > 0, rows: await Promise.all(rows.map(async r => { const by = users.get(r.pilot_id) || ''; return { id: r.id, by, name: names.get(by) || '', cs: r.callsign || r.flight_number || '', from: ap(r.departure_airport_id), to: ap(r.arrival_airport_id), reg: P.ac.get(r.aircraft_id)?.reg || '', off: msOf(r.off_blocks_time || r.departure_time || r.created_at), block: r.block_length || 0, air: r.flight_length || 0, fuel: r.fuel_used || 0, fpm: r.landing_rate, g: r.landing_g, st: r.status || '', kept: await env.LOGBOOK.has(r.id) }; })) });
   } catch (e) { console.error('logbook', e.message); return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
 }
+// Safety Suite (user, 2026-12-27): one record per PIREP, worked out here from the ACARS data in vAMSYS (position reports, touchdowns, events), for staff only (OM-A 25.4). vAMSYS gives the data, not the verdict.
+// env.SAFETY keeps { r: { PIREP: record }, w: { PIREP: { finding: { by, at, note } } }, done }; w = findings taken back by staff, they do not count for the grade. SAFV goes up when the rules change: all records are then worked out again.
+const SAFV = 1, SAF0 = Date.UTC(2026, 9, 1), FTM = .3048, HARDG = 1.8; // HARDG = AMLHARD in gia/js/amldb.js
+export const AP = { sink: 1000, tol: 100, spd: 25, lo: 2.2, hi: 4, trk: 5 }; // OM-A 11.6.1 as far as the reports show it. tol = accuracy of the 4 s reports, spd = 20 kt of VREF to VREF + 20 and 5 kt for the wind, lo to hi = descent angle
+const SQ = new Map(); let safJob = Promise.resolve(), safBusy = false, safBack = { c: '', end: false }, safErr = '';
+const arr = x => Array.isArray(x) ? x : x && typeof x === 'object' ? Object.values(x) : [], numOf = x => x === null || x === '' || x === undefined || !Number.isFinite(+x) ? null : +x;
+const mDist = (a, b) => { const k = Math.PI / 180, y = (b.la - a.la) * k, x = (b.lo - a.lo) * k * Math.cos((a.la + b.la) / 2 * k); return Math.hypot(x, y) * 6371000; }, mBrg = (a, b) => Math.atan2((b.lo - a.lo) * Math.cos((a.la + b.la) / 2 * Math.PI / 180), b.la - a.la) * 180 / Math.PI;
+function safEvents(d, on, re) { // times at which flaps or gear were moved, as far as ACARS tells them: lists in pirep_data, otherwise lines of the log
+  const at = e => { const v = e?.time ?? e?.timestamp ?? e?.created_at ?? e?.at ?? e?.date; if (typeof v === 'number') return v > 1e12 ? v : v > 1e9 ? v * 1000 : 0; const m = /^(\d{1,2}):(\d\d)(?::(\d\d))?$/.exec(v || ''); if (!m) return msOf(v); const t = Math.floor(on / 864e5) * 864e5 + (m[1] * 3600 + m[2] * 60 + +(m[3] || 0)) * 1000; return t - on > 432e5 ? t - 864e5 : on - t > 432e5 ? t + 864e5 : t; };
+  const l = Object.entries(d.pirep_data || {}).filter(([k, v]) => re.test(k) && Array.isArray(v)).flatMap(([, v]) => v), g = l.some(e => at(e)) ? l : arr(d.log).filter(e => re.test(String(e?.message ?? e?.text ?? ''))); return g.map(at).filter(Boolean).sort((a, b) => a - b);
+}
+export function safApproach(pos, d = {}) { // final approach to the last touchdown; null = the reports do not show it
+  const p = arr(pos).map(x => ({ t: msOf(x.created_at), a: +x.altitude, la: +x.latitude, lo: +x.longitude, gs: +x.groundspeed, ph: +x.phase })).filter(x => x.t && Number.isFinite(x.a) && Number.isFinite(x.la) && Number.isFinite(x.lo)).sort((a, b) => a.t - b.t);
+  let td = -1; for (let i = 1; i < p.length; i++) if (p[i].ph >= 9 && p[i - 1].ph < 9) td = i; if (td < 1) return null; // phase 9 = touchdown and roll-out
+  const el = p.slice(td, td + 5).map(x => x.a).sort((a, b) => a - b), field = el[el.length >> 1], T = p[td], h = x => x.a - field; let i0 = td; while (i0 > 0 && h(p[i0 - 1]) < 2000 && T.t - p[i0 - 1].t < 6e5) i0--;
+  const tr = p.slice(Math.max(0, i0 - 1), td + 1), i100 = tr.findLastIndex(x => h(x) >= 100), low = tr[i100], ev = { flaps: safEvents(d, T.t, /flap/i), gear: safEvents(d, T.t, /gear/i) }, out = { field, p: [], c: [] };
+  const step = Math.ceil(tr.length / 45); out.p = tr.filter((x, i) => i % step === 0 || i === tr.length - 1).map(x => [Math.round(mDist(x, T)), Math.round(h(x)), Math.round(x.gs), Math.round((x.t - T.t) / 1000)]);
+  for (const g of [1000, 500]) {
+    const i = tr.findLastIndex(x => h(x) >= g), s = i < 0 || i100 <= i ? [] : tr.slice(i, i100 + 1); if (s.length < 3 || s.some((x, k) => k && x.t - s[k - 1].t > 15000)) { out.c.push(null); continue; }
+    const a = s[0], c = { h: g, sink: 0, spd: Math.round(Math.max(...s.map(x => Math.abs(x.gs - low.gs)))), gs: Math.round(a.gs), ang: +(Math.atan2((h(a) - h(low)) * FTM, mDist(a, T) - mDist(low, T)) * 180 / Math.PI).toFixed(1), trk: +Math.abs((mBrg(a, low) - mBrg(low, T) + 540) % 360 - 180).toFixed(1), cfg: null, bad: [] };
+    for (let x = 0; x < s.length; x++) { const y = s.findIndex((q, k) => k > x && q.t - s[x].t >= 10000); if (y > 0) c.sink = Math.max(c.sink, Math.round((s[x].a - s[y].a) / (s[y].t - s[x].t) * 6e4)); }
+    if (ev.flaps.length || ev.gear.length) c.cfg = ['flaps', 'gear'].filter(k => ev[k].some(t => t > a.t + 4000 && t < T.t - 2000)); // moved after this height
+    if (c.sink > AP.sink + AP.tol) c.bad.push('sink'); if (c.spd > AP.spd) c.bad.push('spd'); if (c.ang < AP.lo || c.ang > AP.hi) c.bad.push('ang'); if (mDist(low, T) > 200 && c.trk > AP.trk) c.bad.push('trk'); if (c.cfg?.length) c.bad.push('cfg'); out.c.push(c);
+  }
+  const [k, f] = out.c; out.s = !f ? 'na' : f.bad.length ? 'un' : !k ? 'na' : k.bad.length ? 'vmc' : 'ok'; return out; // vmc = stable at 500 ft only
+}
+export function safFind(d, ap, plan) { // findings { k: key, n: 2 major or 1 minor, t: text } and the other values of the record
+  const pd = d.pirep_data || {}, fi = [], add = (k, n, t) => fi.some(x => x.k === k) || fi.push({ k, n, t }), td = arr(pd.touchdowns).at(-1), land = arr(pd.landings).at(-1), o = {}, list = x => arr(x).filter(s => s?.name).slice(0, 60).map(s => [String(s.name).slice(0, 120), +s.points || 0]);
+  o.sc = list(pd.scores); o.bo = list(pd.bonus_scores); const ft = numOf(td?.distance_from_start_ft), rem = numOf(td?.lda); if (td?.runway) o.rw = String(td.runway).replace(/^RW/i, '').slice(0, 4); if (ft !== null) o.d = Math.round(ft * FTM); if (ft !== null && rem !== null) o.l = Math.round((ft + rem) * FTM); if (numOf(td?.speed)) o.spd = +td.speed;
+  const f = numOf(land?.fuel); if (f !== null) o.fob = Math.round(/lb/i.test(land.fuel_unit || '') ? f * .45359237 : f);
+  if (ap?.s === 'un') add('unst', 2, 'Landed after an unstable approach (not stable at 500 ft)');
+  if (d.landing_g >= HARDG) add('hard', 2, `Hard landing, ${d.landing_g} G`);
+  if (o.d < 0) add('short', 2, `Touchdown ${-o.d} m before the runway`); else if (o.l && o.d > Math.min(900, o.l / 3)) add('long', 1, `Touchdown beyond the touchdown zone, ${o.d} m from the start of runway ${o.rw || ''}`.trim());
+  if (o.fob && plan?.f?.res > 0 && o.fob < plan.f.res) add('fuel', 2, `Landed with ${o.fob} kg, less than the final reserve of ${Math.round(plan.f.res)} kg`);
+  for (const e of arr(d.log)) { const m = String(e?.message ?? ''); if (/unlimited\s*[-_]?\s*fuel/i.test(m) && !/\b(off|disabled?|false|no|0)\b/i.test(m)) { add('unl', 2, 'Unlimited fuel was on'); break; } }
+  for (const [n, p] of [...o.sc, ...o.bo]) if (p < 0 && !/^(TDZ|CDA):/.test(n)) add('sc:' + n, /strike|crash|stall|over-?\s?weight|\bMLW\b|over-?\s?speed|lift-?\s?off pitch|terrain|gpws/i.test(n) ? 2 : 1, n); // events that ACARS has recorded; the number of points does not count here
+  return { ...o, fi };
+}
+async function safUse(env, fn) { const r = safJob.then(async () => { const d = await env.SAFETY.get() || { r: {}, w: {} }; let save = false; try { save = fn(d); } finally { await env.SAFETY.put(d, !!save); } return save; }); safJob = r.catch(() => { }); return r; }
+export async function safStep(env, rows, n = 24) { // the newest PIREPs first, then page by page back to SAF0. Two requests per PIREP, because vAMSYS allows 100 a minute for the whole airline
+  if (!env.SAFETY || !P.ok || safBusy) return; safBusy = true; const out = [], keep = async () => { const x = out.splice(0); if (x.length) await safUse(env, d => { for (const q of x) d.r[q.id] = q; return true; }); }, now = Date.now(), take = l => safUse(env, d => {
+    let ch = false; for (const r of l) {
+      const x = d.r[r.id]; if (r.type === 'claim' || msOf(r.created_at) < SAF0) continue; if (x && x.v === SAFV) { const s = { st: r.status || '', pts: r.points || 0, bon: r.bonus_sum || 0 }; if (Object.keys(s).some(k => x[k] !== s[k])) { Object.assign(x, s); ch = true; } } else if (now - msOf(r.created_at) > 9e5 && !SQ.has(r.id)) SQ.set(r.id, r); // 15 min: other tools of the airline still add points
+    } return ch;
+  });
+  try {
+    await take(rows); for (let i = 0; i < 3 && !safBack.end && SQ.size < n; i++) { const j = await opsGet(env, '/pireps?sort=-id&page[size]=100' + (safBack.c ? '&page[cursor]=' + encodeURIComponent(safBack.c) : '')), l = j.data || []; await take(l); safBack = { c: j.meta?.next_cursor || '', end: !j.meta?.next_cursor || !l.length || l.every(r => msOf(r.created_at) < SAF0) }; }
+    const l = [...SQ.values()].sort((a, b) => b.id - a.id).slice(0, n); await usersNeed(env, l.map(r => r.pilot_id));
+    for (const r of l) {
+      for (const i of [r.departure_airport_id, r.arrival_airport_id]) if (i && !P.ap.has(i)) await posStep(env, { k: 'ap', id: i });
+      let d = r, pos = []; try { d = { ...r, ...(await opsGet(env, '/pireps/' + r.id)).data }; const j = await opsGet(env, `/pireps/${r.id}/position-reports`); pos = Array.isArray(j) ? j : j.data; } catch (e) { if (e.message !== 'status 404' && !(/^status 5/.test(e.message) && (r.no = (r.no || 0) + 1) > 4)) throw e; } // after five tries without the details
+      const ap = safApproach(pos, d), plan = env.LOGBOOK && await env.LOGBOOK.has(r.id) ? (await env.LOGBOOK.get(r.id))?.o : null, a = i => P.ap.get(i)?.icao || '', ac = P.ac.get(r.aircraft_id);
+      out.push({ v: SAFV, id: r.id, by: users.get(r.pilot_id) || '', cs: r.callsign || r.flight_number || '', reg: ac?.reg || '', ty: ac?.type || '', from: a(r.departure_airport_id), to: a(r.arrival_airport_id), out: msOf(r.off_blocks_time || r.departure_time || r.created_at), off: msOf(r.departure_time), on: msOf(r.landing_time), in: msOf(r.on_blocks_time || r.landing_time || r.created_at), air: r.flight_length || 0, fpm: r.landing_rate ?? null, g: r.landing_g ?? null, st: d.status || '', pts: d.points || 0, bon: d.bonus_sum || 0, net: r.network || '', ap: ap || { s: 'na', p: [], c: [] }, ...safFind(d, ap, plan) }); SQ.delete(r.id);
+      if (out.length >= 8) await keep();
+    }
+    safErr = '';
+  } catch (e) { safErr = e.message; console.error('safety', e.message); }
+  try { await keep(); } catch (e) { console.error('safety: not saved', e.message); } finally { safBusy = false; }
+}
+// GET: q = quarter such as 2026-4, the records without the details; id = one record; raw = what vAMSYS holds for one PIREP. POST { id, k, note }: takes a finding back or, without a note, puts it in force again
+const safQ = ms => { const d = new Date(ms); return d.getUTCFullYear() + '-' + (Math.floor(d.getUTCMonth() / 3) + 1); };
+async function safety(req, env, url) {
+  if (!env.SAFETY || !env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up'); const send = o => json(JSON.stringify(o), 200, 'no-store'), id = url.searchParams.get('id'), raw = url.searchParams.get('raw'), num = x => /^\d{1,12}$/.test(x); let out;
+  try {
+    const who = await pilot(req, env); if (!who.ok) return stop(403, 'staff only');
+    if (req.method === 'POST') {
+      const b = await req.json().catch(() => null), note = String(b?.note || '').replace(/\s+/g, ' ').trim().slice(0, 300); if (!num(String(b?.id))) return stop(400, 'bad request');
+      await safUse(env, d => { const r = d.r[b.id]; if (!r?.fi.some(f => f.k === b.k)) return false; const w = d.w[b.id] ??= {}; if (note) w[b.k] = { by: who.id, at: Date.now(), note }; else delete w[b.k]; if (!Object.keys(w).length) delete d.w[b.id]; out = { w: d.w[b.id] || {} }; return true; }); return out ? send(out) : stop(404, 'unknown');
+    }
+    if (raw) { if (!num(raw)) return stop(400, 'bad request'); const { pirep_data, log } = (await opsGet(env, '/pireps/' + raw)).data || {}, j = await opsGet(env, `/pireps/${raw}/position-reports`), p = Array.isArray(j) ? j : j.data || []; return send({ pirep_data, log: arr(log).slice(-3000), reports: p.length, last: p.slice(-3) }); }
+    if (!names.size) await usersNeed(env, [0]); const name = r => ({ name: names.get(r.by) || '' });
+    if (id) { await safUse(env, d => { const r = d.r[id]; if (r) out = { ...structuredClone(r), ...name(r), w: { ...d.w[id] } }; return false; }); if (!out) return stop(404, 'unknown'); return send({ ...out, kept: !!env.LOGBOOK && await env.LOGBOOK.has(+id) }); }
+    const q = url.searchParams.get('q') || safQ(Date.now());
+    await safUse(env, d => { const l = Object.values(d.r); out = { q, qs: [...new Set([safQ(Date.now()), ...l.map(r => safQ(r.in))])].sort().reverse(), left: SQ.size, end: safBack.end, err: safErr, rows: l.filter(r => safQ(r.in) === q).sort((a, b) => b.in - a.in).map(({ ap, sc, bo, v, ...r }) => ({ ...r, ...name(r), ap: ap.s, w: Object.keys(d.w[r.id] || {}) })) }; return false; });
+    return send(out);
+  } catch (e) { console.error('safety', e.message); return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
+
 let vaBusy = false; const vaWait = new Map();
 export async function amlTick(env) {
   if (vaBusy || !env.AML || !env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return; vaBusy = true;
@@ -300,6 +378,7 @@ export async function amlTick(env) {
       hardAt = Date.now(); let rows = []; try { rows = (await opsGet(env, '/pireps?sort=-id&page[size]=100')).data || []; } catch (e) { console.error('pireps', e.message); }
       try { await hardStep(env, use, rows); } catch (e) { console.error('aml: hard landing', e.message); }
       try { await logStep(env, rows); } catch (e) { console.error('logbook', e.message); }
+      if (rows.length) safStep(env, rows); // Safety Suite, runs beside this
     }
     if (env.VAMSYS_WRITE !== 'on') return; const todo = [];
     await use(d => {
@@ -550,6 +629,7 @@ export default {
     if (url.pathname === '/api/telex') return req.method === 'GET' || req.method === 'POST' ? telex(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/loadsheet') return req.method === 'GET' || req.method === 'POST' ? loadsheet(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/logbook') return req.method === 'GET' ? logbook(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/safety') return req.method === 'GET' || req.method === 'POST' ? safety(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/taxi') return req.method === 'GET' || req.method === 'POST' ? taxiTimes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/stands') return req.method === 'GET' ? standTable(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/stand') return req.method === 'GET' ? stand(req, env, url) : stop(405, 'bad request');

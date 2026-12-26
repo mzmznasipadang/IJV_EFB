@@ -115,7 +115,7 @@ const appBtn = x => { const s = `<i style="background:linear-gradient(160deg,${x
 function draw() { tick(); widget(); $('#apps').innerHTML = apps().map(appBtn).join(''); const st = staffApps(); $('#staff').innerHTML = st.map(appBtn).join(''); $('#staff').hidden = !st.length; txShow(); if (!$('#settings').hidden) state(); }
 
 // ---- settings ----
-const act = { ...STAFF_ACT, ...MCC_ACT, ...ROSTER_ACT };
+const act = { ...STAFF_ACT, ...MCC_ACT, ...SF_ACT, ...ROSTER_ACT };
 function theme() { document.documentElement.dataset.theme = H.theme === 'auto' ? matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark' : H.theme; stTheme(); }
 function settings() {
   const row = (l, k, ph, at = '') => `<label class="row"><span>${l}</span><input data-s="${k}" value="${esc(H[k])}" placeholder="${ph}" autocomplete="off" autocapitalize="off" spellcheck="false" ${at}></label>`;
@@ -172,7 +172,7 @@ function show(p) {
   if (!H.src || !signedIn(H)) p = 'login'; else if (p === 'login') p = '';
   if (!occLeave(p)) return; if (['occ', 'mcc', 'safety'].includes(p.split('/')[0]) && !isStaff()) { p = ''; history.replaceState(null, '', location.pathname); }
   const path = p; p = p.split('/')[0]; // occ has pages below it
-  stTheme(); for (const k in SHEETS) { const e = $('#' + k), on = k === p; if (on && (e.hidden || k === 'occ' || k === 'mcc')) { SHEETS[k](path); e.hidden = false; e.querySelector('.back')?.focus(); } else e.hidden = !on; }
+  stTheme(); for (const k in SHEETS) { const e = $('#' + k), on = k === p; if (on && (e.hidden || k === 'occ' || k === 'mcc' || k === 'safety')) { SHEETS[k](path); e.hidden = false; e.querySelector('.back')?.focus(); } else e.hidden = !on; }
   $('#home').inert = p in SHEETS; if (!(p in SHEETS)) draw(); txSeen(); txListen();
 }
 act.roster = () => { location.hash = 'roster'; };

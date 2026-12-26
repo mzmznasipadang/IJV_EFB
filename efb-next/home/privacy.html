@@ -10,7 +10,7 @@
 <body><div class="page"><div class="sw">
 <a href="./" class="back">‹ Back</a>
 <h1>Privacy</h1>
-<p>Last updated: 26 December 2026</p>
+<p>Last updated: 27 December 2026</p>
 <p>The IJV EFB is a web app of Indonesia Virtual Journey, a virtual airline for flight simulation. It is not connected with any real airline.</p>
 <h2>What the app reads from vAMSYS</h2>
 <p>Only when you sign in with vAMSYS, and only after you agree there, the app reads your basic identity and pilot profile, your bookings and your PIREPs (scopes identity:basic, pilot:read and flights:read). The sign-in is needed to use the EFB. The app uses your pilot code, to know who you are and whether you are staff, the call sign and times of your next bookings, the SimBrief flight plans linked to them, and the flight numbers, routes and times of your PIREPs of the last 12 months for the Crew Roster. It cannot change anything in vAMSYS and never receives your vAMSYS password.</p>
@@ -18,6 +18,7 @@
 <p>The browser on your device keeps your pilot code, SimBrief username, the vAMSYS access keys, your flights, your crew roster with the PIREPs in it, Aircraft Maintenance Log (AML) entries, the aircraft database of the staff pages and settings. Do not enter your codes on a shared computer.</p>
 <p>So that all your devices show the same, the server of this website keeps a copy of your flights with their flight plans, your crew roster and settings under your pilot code. Only your own vAMSYS sign-in opens it in the app; the administrator of the server can technically reach the files. Your vAMSYS access keys are never stored there. A flight that you remove is removed there too.</p>
 <p>When the PIREP of a flight is in vAMSYS, the flight is closed by itself and a copy stays in your logbook on the server: flight plan, times, fuel, your name as entered in the EFB, load sheet, data cards, notes and the open maintenance items of the aircraft. You and the staff of the airline (Safety Suite) can open it. It stays when you remove the flight or delete your own data; ask the staff to have it deleted. Staff also see the PIREPs of all pilots from vAMSYS with name, pilot code, times, fuel and landing.</p>
+<p>For flight safety the server reads the PIREPs of all pilots from vAMSYS with the ACARS data of the approach and landing. It keeps the result under the pilot code: approach, touchdown, landing rate, findings and points. From this it works out a grade for each quarter. Only staff see it.</p>
 <p>The AML pages that you sign belong to the aircraft. The server keeps them for all: staff see them with your name and pilot code, other pilots see them with your pilot code only. They stay when you delete your own data.</p>
 <h2>Other services</h2>
 <ul>

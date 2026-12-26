@@ -65,7 +65,13 @@ const LOGBOOK = {
   get: async i => { const b = await readFile(loFile(i)).catch(e => { if (e.code === 'ENOENT') return null; throw e; }); return b && JSON.parse(gunzipSync(b)); },
   put: async (i, d) => { const f = loFile(i); await mkdir(join(f, '..'), { recursive: true }); await writeFile(f + '.tmp', gzipSync(JSON.stringify(d)), { mode: 0o600 }); await rename(f + '.tmp', f); }
 };
-const env = { ...process.env, LOGBOOK, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
+// Safety Suite: all records in one file, kept in memory like the AML
+const saFile = () => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'safety.json'); let saf = null;
+const SAFETY = {
+  get: async () => { const d = saf ?? JSON.parse(await readFile(saFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })); saf = null; return d; },
+  put: async (d, save) => { if (save) { await writeFile(saFile() + '.tmp', JSON.stringify(d), { mode: 0o600 }); await rename(saFile() + '.tmp', saFile()); } saf = d; }
+};
+const env = { ...process.env, SAFETY, LOGBOOK, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
 
 const wx = new Map(); // Node ignores the Cloudflare cache options of worker.mjs, so the weather answers are kept here
 async function weather(req) {
