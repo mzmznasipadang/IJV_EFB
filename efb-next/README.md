@@ -16,7 +16,7 @@ To use the Operations client of the current EFB, start it with that `.env`:
 docker compose --env-file /opt/ijv-efb/.env up -d --build
 ```
 
-`server.mjs` serves the files and hands every request to `worker.mjs`, which relays public weather data and, with a key, reads vAMSYS. The aircraft database of OCC is the only one, also for MCC and vGIA. Staff change it in OCC; it is kept in the volume `data` (`aircraft.json`), so include that volume in the backup. `data/ijv-aircraft.json` is the start for an empty volume only. `/api/aircraft` gives everything to staff and only what vGIA needs to pilots; keep the file out of `home/` and `gia/`, which are public.
+`server.mjs` serves the files and hands every request to `worker.mjs`, which relays public weather data and, with a key, reads vAMSYS. The aircraft database of OCC is the only one, also for MCC and vGIA. Staff change it in OCC; it is kept in the volume `data` (`aircraft.json`), so include that volume in the backup. `data/ijv-aircraft.json` is the start for an empty volume only. `/api/aircraft` gives everything to staff and only what vGIA needs to pilots; keep the file out of `home/` and `gia/`, which are public. The logbook of the pilots (`logbook/<PIREP>.json.gz`: flight, flight plan and AML of every flight with a PIREP) is in the same volume.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

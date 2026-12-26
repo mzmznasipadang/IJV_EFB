@@ -2,10 +2,10 @@
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { runInNewContext } from 'node:vm';
 import worker, { amlTick } from './worker.mjs';
 
@@ -58,7 +58,14 @@ const AML = {
   put: async (d, save) => { if (save) { await writeFile(amFile() + '.tmp', JSON.stringify(d), { mode: 0o600 }); await rename(amFile() + '.tmp', amFile()); } aml = d; },
   late: p => amlLate({ pages: [p] }), hard: p => amlHard(p)
 };
-const env = { ...process.env, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
+// logbook: one packed file per PIREP, kept for good (some 30 to 100 kB each)
+const loFile = i => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'logbook', Number(i) + '.json.gz');
+const LOGBOOK = {
+  has: i => access(loFile(i)).then(() => true, () => false),
+  get: async i => { const b = await readFile(loFile(i)).catch(e => { if (e.code === 'ENOENT') return null; throw e; }); return b && JSON.parse(gunzipSync(b)); },
+  put: async (i, d) => { const f = loFile(i); await mkdir(join(f, '..'), { recursive: true }); await writeFile(f + '.tmp', gzipSync(JSON.stringify(d)), { mode: 0o600 }); await rename(f + '.tmp', f); }
+};
+const env = { ...process.env, LOGBOOK, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
 
 const wx = new Map(); // Node ignores the Cloudflare cache options of worker.mjs, so the weather answers are kept here
 async function weather(req) {

@@ -226,11 +226,11 @@ function fleetList(d, staff) {
 }
 
 // vAMSYS follows the AML: an aircraft in the hangar or AOG is out of service there until MCC returns it to service. Called every minute by server.mjs and after each change.
-// Every 5 minutes it also reads the newest PIREPs: a hard landing of an aircraft of OCC opens a page in the AML (amlHard in gia/js/amldb.js). d.hl = start of this check, older PIREPs are left alone.
+// Every 2 minutes it also reads the newest PIREPs, for the logbook (logStep) and for hard landings: a hard landing of an aircraft of OCC opens a page in the AML (amlHard in gia/js/amldb.js). d.hl = start of this check, older PIREPs are left alone.
 // d.va = { reg: { was } } holds the aircraft that were taken out of service here; was = already hidden before, for another reason, so it stays hidden afterwards
 let hardAt = 0;
-async function hardStep(env, use) {
-  if (!env.AML.hard || !P.ok || !P.occ || Date.now() - hardAt < 3e5) return; hardAt = Date.now(); const rows = (await opsGet(env, '/pireps?sort=-id&page[size]=100')).data || [], hits = []; let from = 0, known = {};
+async function hardStep(env, use, rows) {
+  if (!env.AML.hard || !P.ok || !P.occ) return; const hits = []; let from = 0, known = {};
   await use(d => { from = d.hl; known = Object.fromEntries(rows.map(r => ['hl' + r.id, Object.hasOwn(d.p, 'hl' + r.id)])); if (from) return false; d.hl = hardAt; return true; }); if (!from) return;
   for (const r of rows) {
     const reg = P.regs.get(r.aircraft_id), a = P.occ.get(reg), id = 'hl' + r.id, at = Date.parse(r.landing_time || r.on_blocks_time || r.created_at); if (!a || vaIds(reg)[0] !== r.aircraft_id || known[id] || !(Date.parse(r.created_at) >= from) || !at || /reject|invalid/i.test(r.status || '') || r.type === 'claim') continue;
@@ -240,13 +240,67 @@ async function hardStep(env, use) {
   }
   if (hits.length) await use(d => { for (const p of hits.reverse()) { if (Object.hasOwn(d.p, p.id)) continue; p.seq = d.seq[p.reg] || 0; d.seq[p.reg] = (p.seq + 1) % 100; d.p[p.id] = [++d.n, p]; console.log('aml: hard landing', p.reg, p.cs, p.hl.fpm, p.hl.g); } return true; });
 }
+// Logbook (user, 2026-12-26): when the PIREP of a flight is in vAMSYS, the flight in the data of its pilot gets the mark pirep, with the times that the pilot has not entered, and is kept for good:
+// env.LOGBOOK holds { v, id, f, o, hold } per PIREP = flight, flight plan and the open AML items of the aircraft at that moment. Every later change of the flight is kept too, a flight that the pilot removes stays here.
+const PIR = new Map(), pirBad = r => /reject|invalid/i.test(r.status || '') || r.type === 'claim', msOf = x => Date.parse(x || '') || 0, minOf = x => Math.floor(msOf(x) / 6e4) * 6e4; let usersAt = 0;
+const flKey = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(GIA|GA)(?=\d)/, '').replace(/^0+/, '');
+async function usersNeed(env, ids) { // IJV IDs of the pilots, read page by page and at most every 10 min
+  if (ids.every(i => users.get(i)) || Date.now() - usersAt < 6e5) return; usersAt = Date.now();
+  for (let c = '', i = 0; i < 30; i++) { const j = await opsGet(env, '/pilots?page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : '')); for (const p of j.data || []) { users.set(p.id, String(p.username || '').toUpperCase()); names.set(p.username, p.name); } c = j.meta?.next_cursor; if (!c) break; }
+}
+async function logStep(env, rows) {
+  if (!env.LOGBOOK || !env.PILOTS) return; for (const [i, r] of PIR) if (Date.now() - r.at > 864e6) PIR.delete(i); let n = 25;
+  const l = rows.filter(r => !PIR.has(r.id) && !pirBad(r) && Date.now() - msOf(r.created_at) < 864e6), who = new Set(); if (!l.length) return; await usersNeed(env, l.map(r => r.pilot_id));
+  for (const r of l) {
+    const id = users.get(r.pilot_id); if (!id) continue; for (const i of [r.departure_airport_id, r.arrival_airport_id]) if (i && !P.ap.has(i) && n-- > 0) await posStep(env, { k: 'ap', id: i }); if (n < 0) break; // the rest next time
+    const ap = i => P.ap.get(i)?.icao || '';
+    PIR.set(r.id, { id: r.id, at: msOf(r.created_at), by: id, cs: [r.callsign, r.flight_number].map(flKey).filter(Boolean), from: ap(r.departure_airport_id), to: ap(r.arrival_airport_id), out: minOf(r.off_blocks_time), off: minOf(r.departure_time), on: minOf(r.landing_time), in: minOf(r.on_blocks_time), fuel: r.fuel_used || 0 }); who.add(id);
+  }
+  for (const id of who) await stLock(id, async () => { const d = await env.PILOTS.get(id), l = d ? await logMatch(env, d, id) : []; if (!l.length) return; await env.PILOTS.put(id, d); for (const i of l) await logKeep(env, d, id, i); });
+}
+// PIREPs of the last 10 days, as long as vGIA keeps a closed flight, that have no flight yet. Same call sign or flight number, same departure aerodrome, planned time within 12 hours; the nearest one counts
+async function logMatch(env, d, id) {
+  const l = [...PIR.values()].filter(r => r.by === id), hit = []; if (!l.length) return hit; const fl = []; for (const [k, v] of Object.entries(d.k)) if (k.startsWith('f:') && v[1]) try { fl.push([k.slice(2), JSON.parse(v[1])]); } catch (e) { /* not a flight */ }
+  for (const r of l) {
+    if (fl.some(([, f]) => f.pirep?.id === r.id) || await env.LOGBOOK.has(r.id)) continue; const t = r.out || r.off || r.at, from = i => { try { return JSON.parse(d.k['o:' + i][1]).from.icao; } catch (e) { return ''; } };
+    const x = fl.filter(([i, f]) => !f.pirep && [f.callsign, f.no].some(c => r.cs.includes(flKey(c))) && Math.abs(f.std - t) < 432e5 && (!r.from || !from(i) || from(i) === r.from)).sort((a, b) => Math.abs(a[1].std - t) - Math.abs(b[1].std - t))[0]; if (!x) continue;
+    const [i, f] = x; f.t ||= {}; f.pirep = { id: r.id, at: r.at, fuel: r.fuel }; if (!f.aml?.sign) for (const k of ['out', 'off', 'on', 'in']) f.t[k] ||= r[k]; const out = Number(String(f.fuel?.out || '').replace(/[\s,]/g, '')); if (out > r.fuel && r.fuel > 0 && !f.fuel.in) f.fuel.in = String(Math.round(out - r.fuel));
+    d.k['f:' + i] = [d.k['f:' + i][0] + 1, JSON.stringify(f)]; hit.push(i); console.log('logbook: PIREP', r.id, id, f.callsign);
+  }
+  return hit;
+}
+async function logKeep(env, d, id, i) { // writes the flight into the logbook, when it has a PIREP
+  let f; try { f = JSON.parse(d.k['f:' + i]?.[1] || 'null'); } catch (e) { return; } const o = d.k['o:' + i]?.[1]; if (!f?.pirep || !o) return; const old = await env.LOGBOOK.get(f.pirep.id); if (old && old.id !== id) return;
+  const hold = old?.hold || await amlRead(env, p => p.reg === f.reg && p.fid !== f.id && ['hil', 'review', 'shop'].includes(p.st)); await env.LOGBOOK.put(f.pirep.id, { v: 1, id, at: Date.now(), f, o: JSON.parse(o), hold });
+}
+const amlRead = (env, ok) => { let l = []; if (!env.AML) return l; const r = amlJob.then(async () => { const d = await env.AML.get(); if (d) l = Object.values(d.p).map(x => x[1]).filter(ok).map(p => structuredClone(p)); await env.AML.put(d, false); return l; }); amlJob = r.catch(() => { }); return r; };
+// GET: log = one flight of the logbook, for staff and its pilot; otherwise for staff the newest PIREPs of all pilots, or those of the IJV ID in pilot. kept = briefing package and AML are there, more = ask again
+async function logbook(req, env, url) {
+  if (!env.LOGBOOK) return stop(503, 'not set up'); const q = k => (url.searchParams.get(k) || '').toUpperCase(), send = o => json(JSON.stringify(o), 200, 'no-store');
+  try {
+    const who = await pilot(req, env), log = q('log'), one = q('pilot'); if (!who.id) return stop(403, 'pilots only');
+    if (log) {
+      if (!/^\d{1,12}$/.test(log)) return stop(400, 'bad request'); const e = await env.LOGBOOK.get(+log); if (!e || !who.ok && e.id !== who.id) return stop(404, 'unknown');
+      const own = await amlRead(env, p => p.fid === e.f.id), strip = p => { if (who.ok || p.byId === who.id) return p; const { pre0, ...x } = p; return { ...x, by: p.src === 'mcc' ? 'MCC' : '' }; }; return send({ ...e, hold: e.hold.filter(p => !own.some(x => x.id === p.id)).map(strip), own: own.map(strip) });
+    }
+    if (!who.ok) return stop(403, 'staff only'); if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up'); if (one && !/^[A-Z]{3}\d{1,6}$/.test(one)) return stop(400, 'bad request'); let pid = 0;
+    if (one) { const f = () => [...users].find(([, u]) => u === one)?.[0]; pid = f(); if (!pid) { await usersNeed(env, [0]); pid = f(); } if (!pid) return send({ rows: [], more: false }); }
+    const rows = (await opsGet(env, `/pireps?${pid ? `filter[pilot_id]=${pid}&` : ''}sort=-id&page[size]=100`)).data || [], ap = i => P.ap.get(i)?.icao || ''; let n = 25; await usersNeed(env, rows.map(r => r.pilot_id));
+    const miss = [...new Set(rows.flatMap(r => [r.departure_airport_id, r.arrival_airport_id]))].filter(i => i && !P.ap.has(i)); for (const id of miss.splice(0, n)) await posStep(env, { k: 'ap', id });
+    return send({ more: miss.length > 0, rows: await Promise.all(rows.map(async r => { const by = users.get(r.pilot_id) || ''; return { id: r.id, by, name: names.get(by) || '', cs: r.callsign || r.flight_number || '', from: ap(r.departure_airport_id), to: ap(r.arrival_airport_id), reg: P.ac.get(r.aircraft_id)?.reg || '', off: msOf(r.off_blocks_time || r.departure_time || r.created_at), block: r.block_length || 0, air: r.flight_length || 0, fuel: r.fuel_used || 0, fpm: r.landing_rate, g: r.landing_g, st: r.status || '', kept: await env.LOGBOOK.has(r.id) }; })) });
+  } catch (e) { console.error('logbook', e.message); return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
 let vaBusy = false; const vaWait = new Map();
 export async function amlTick(env) {
   if (vaBusy || !env.AML || !env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return; vaBusy = true;
   const use = fn => { const r = amlJob.then(async () => { const d = await env.AML.get(); await env.AML.put(d, !!d && fn(d)); }); amlJob = r.catch(() => { }); return r; };
   try {
     try { await fleetLoad(env, 6e5); } catch (e) { if (e.message !== 'loading') console.error('aml: fleet', e.message); } // aircraft of vAMSYS, read again every 10 min
-    try { await hardStep(env, use); } catch (e) { console.error('aml: hard landing', e.message); }
+    if (Date.now() - hardAt >= 12e4) {
+      hardAt = Date.now(); let rows = []; try { rows = (await opsGet(env, '/pireps?sort=-id&page[size]=100')).data || []; } catch (e) { console.error('pireps', e.message); }
+      try { await hardStep(env, use, rows); } catch (e) { console.error('aml: hard landing', e.message); }
+      try { await logStep(env, rows); } catch (e) { console.error('logbook', e.message); }
+    }
     if (env.VAMSYS_WRITE !== 'on') return; const todo = [];
     await use(d => {
       const save = amlAge(env, d), down = new Map(); d.va ??= {}; for (const [, p] of Object.values(d.p)) if (p.st === 'shop' && (!down.has(p.reg) || p.aog) && !(p.hl && !d.va[p.reg] && Date.now() - p.hl.at < 9e5)) down.set(p.reg, p); // a hard landing waits 15 min: the tool vamsys-tdz hides the aircraft first, otherwise it would leave it hidden afterwards
@@ -438,17 +492,18 @@ async function aircraft(req, env) {
 // Data of one pilot for all own devices (js/sync.js), without the AML: parts with a are left from v167 and no longer sent. Only the pilot can reach them: the ID comes from the own vAMSYS key. env.PILOTS keeps { e, k: { part: [number, text or null] } } per ID.
 // body: e = mark of the record, k = numbers that the device knows, put = its changes. A change of an older number is refused and the newer part is sent instead
 const stJobs = new Map();
+function stLock(id, fn) { const r = (stJobs.get(id) || Promise.resolve()).then(fn), job = r.catch(() => { }); stJobs.set(id, job); job.then(() => { if (stJobs.get(id) === job) stJobs.delete(id); }); return r; } // one change after the other
 async function state(req, env) {
   if (!env.PILOTS) return stop(503, 'not set up'); let who; try { who = await pilot(req, env); } catch (e) { return stop(500, 'No connection to vAMSYS'); } if (!/^[A-Z]{3}\d{1,6}$/.test(who.id)) return stop(403, 'Sign in with vAMSYS first');
   const b = await req.json().catch(() => null), obj = x => x && typeof x === 'object' && !Array.isArray(x); if (!obj(b) || !obj(b.k) || !obj(b.put) || Object.entries(b.put).some(([k, v]) => !/^[a-z](:[\w.-]{1,80})?$/.test(k) || v !== null && typeof v !== 'string')) return stop(400, 'bad request');
-  const job = (stJobs.get(who.id) || Promise.resolve()).then(async () => { // one change after the other
+  return stLock(who.id, async () => {
     let d = await env.PILOTS.get(who.id), save = !d; d ||= { e: crypto.randomUUID(), k: {} }; const same = b.e === d.e, k = {}, get = {}, no = x => d.k[x]?.[0] || 0, knows = x => Number(b.k[x]) || 0;
     if (same) for (const [x, v] of Object.entries(b.put)) if (no(x) === knows(x)) { d.k[x] = [no(x) + 1, v]; k[x] = no(x); save = true; }
+    const log = new Set(Object.keys(k).filter(x => /^[fo]:/.test(x)).map(x => x.slice(2))); if (env.LOGBOOK && log.size) try { for (const i of await logMatch(env, d, who.id)) { log.add(i); delete k['f:' + i]; } } catch (e) { console.error('logbook', e.message); } // the PIREP was there before the flight
     for (const x in d.k) if (x[0] !== 'a' && !(x in k) && (!same || no(x) !== knows(x))) get[x] = d.k[x];
-    if (save) { if (Object.keys(d.k).length > 10000 || Object.values(d.k).reduce((s, x) => s + (x[1]?.length || 0), 0) > 12e6) return stop(413, 'too much data'); await env.PILOTS.put(who.id, d); }
+    if (save) { if (Object.keys(d.k).length > 10000 || Object.values(d.k).reduce((s, x) => s + (x[1]?.length || 0), 0) > 12e6) return stop(413, 'too much data'); await env.PILOTS.put(who.id, d); if (env.LOGBOOK) for (const i of log) try { await logKeep(env, d, who.id, i); } catch (e) { console.error('logbook', e.message); } }
     return json(JSON.stringify({ id: who.id, e: d.e, k, get }), 200, 'no-store');
   }).catch(e => { console.error('state', e.message); return stop(500, 'The server could not save the data'); });
-  stJobs.set(who.id, job); job.then(() => { if (stJobs.get(who.id) === job) stJobs.delete(who.id); }); return job;
 }
 // Shared AML of all aircraft (gia/js/amlsync.js). env.AML keeps { e, n, seq: { reg: next number }, p: { id: [number of the change, page] } }; env.AML.late = the 24-hour rules of gia/js/amldb.js.
 // Pilots may add their own pages and change them until MCC has decided; staff may do everything. put = groups of [number that the device knows, page], a group is taken as a whole or not at all. redo = the device knows another or a newer database (new server, backup): nothing was taken, it sends again.
@@ -494,6 +549,7 @@ export default {
     if (url.pathname === '/api/state') return req.method === 'POST' ? state(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/telex') return req.method === 'GET' || req.method === 'POST' ? telex(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/loadsheet') return req.method === 'GET' || req.method === 'POST' ? loadsheet(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/logbook') return req.method === 'GET' ? logbook(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/taxi') return req.method === 'GET' || req.method === 'POST' ? taxiTimes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/stands') return req.method === 'GET' ? standTable(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/stand') return req.method === 'GET' ? stand(req, env, url) : stop(405, 'bad request');

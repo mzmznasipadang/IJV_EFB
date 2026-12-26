@@ -59,6 +59,10 @@ function parseHM(t, ref) {
   const d = new Date(ref); d.setUTCHours(+m[1], +m[2], 0, 0); let x = d.getTime();
   while (x - ref > 432e5) x -= 864e5; while (ref - x > 432e5) x += 864e5; return x;
 }
+// Flight of the logbook that is shown read only (logbook.js), address gia/?log=PIREP
+const LOGV = new URLSearchParams(location.search).get('log') || '';
+// After the PIREP the flight is closed by itself; times, AML and report stay open until the pilot has signed the report
+const postOk = f => !LOGV && (!f.closed || !!f.pirep && !f.rep?.sign);
 const F = () => S.flights[S.view] || S.flights[S.cur] || null;
 // Aircraft of the flight from the database of OCC. The values are kept with the flight (f.acd), so a signed load sheet, an accepted, started or closed flight no longer changes.
 function acRec(f) {
@@ -193,6 +197,7 @@ document.addEventListener('keydown', ev => {
   if (ev.key === 'Enter' && dlg && ev.target.tagName === 'INPUT') { ev.preventDefault(); const i = dlg.findIndex(b => /p/.test(b[1] || '')); if (i >= 0) act.dlg({ dataset: { i } }); }
 });
 function boot() {
+  if (LOGV) return logView();
   window.addEventListener('popstate', fromHash); window.addEventListener('online', status); window.addEventListener('offline', status);
   // closed flights stay 10 days, their AML pages and the flight history remain
   for (const [k, f] of Object.entries(S.flights)) if (f.closed && Date.now() - f.closed > 864e6) { delete S.flights[k]; if (S.view === k) S.view = null; }

@@ -3,12 +3,12 @@
 TABS.flights = () => [['open', 'OPEN'], ['closed', 'CLOSED']]; TABS.flights.free = true;
 function flightCard(f, big) {
   const o = f.o, sel = f.id === S.cur, e = nav(f);
-  return `<div class="card fl${sel ? ' sel' : ''}" ${big ? '' : `data-a="viewFlight" data-id="${f.id}"`}><div class="row sb"><b>${esc(f.callsign)}</b><span class="mu num">${dmy(f.std)} · ${esc(f.reg)} · ${esc(f.type)}</span></div><div class="row sb" style="margin:8px 0"><div><div class="big">${esc(o.from.iata || o.from.icao)}</div><span class="mu num">${hm(f.t.out || f.std)}</span></div><div class="mu c">${dur(o.ete)}<br>${n0(o.dist)} NM</div><div class="r"><div class="big">${esc(o.to.iata || o.to.icao)}</div><span class="mu num">${hm(f.t.in || (e.started ? e.eta : f.sta))}</span></div></div><div class="row sb"><div class="row">${o.src === 'Estimate' ? '<span class="pill">Estimate</span>' : `<span class="pill">EDNO ${esc(p2(num(o.release) || 1))}</span><span class="mu sm num">OFP ${dmy(o.gen)} ${hm(o.gen)}Z</span>`}${f.sign ? '<span class="pill">Accepted</span>' : ''}${f.closed ? '<span class="pill">Closed</span>' : ''}</div><div class="row">${f.closed ? '' : sel ? `<button class="btn s" data-a="goFlight" data-id="${f.id}" data-p="map">MAP</button>` : `<button class="btn s" data-a="setCur" data-id="${f.id}">SET AS CURRENT</button>`}<button class="btn s" data-a="goFlight" data-id="${f.id}" data-p="briefing">BRIEFING</button><button class="btn s" data-a="flMenu" data-id="${f.id}" aria-label="More actions">⋮</button></div></div></div>`;
+  return `<div class="card fl${sel ? ' sel' : ''}" ${big ? '' : `data-a="viewFlight" data-id="${f.id}"`}><div class="row sb"><b>${esc(f.callsign)}</b><span class="mu num">${dmy(f.std)} · ${esc(f.reg)} · ${esc(f.type)}</span></div><div class="row sb" style="margin:8px 0"><div><div class="big">${esc(o.from.iata || o.from.icao)}</div><span class="mu num">${hm(f.t.out || f.std)}</span></div><div class="mu c">${dur(o.ete)}<br>${n0(o.dist)} NM</div><div class="r"><div class="big">${esc(o.to.iata || o.to.icao)}</div><span class="mu num">${hm(f.t.in || (e.started ? e.eta : f.sta))}</span></div></div><div class="row sb"><div class="row">${o.src === 'Estimate' ? '<span class="pill">Estimate</span>' : `<span class="pill">EDNO ${esc(p2(num(o.release) || 1))}</span><span class="mu sm num">OFP ${dmy(o.gen)} ${hm(o.gen)}Z</span>`}${f.sign ? '<span class="pill">Accepted</span>' : ''}${f.pirep ? '<span class="pill">PIREP</span>' : ''}${f.closed ? '<span class="pill">Closed</span>' : ''}${f.closed && postOk(f) ? `<span class="pill warn">${f.aml?.sign ? 'Report open' : 'AML not signed'}</span>` : ''}</div><div class="row">${f.closed ? '' : sel ? `<button class="btn s" data-a="goFlight" data-id="${f.id}" data-p="map">MAP</button>` : `<button class="btn s" data-a="setCur" data-id="${f.id}">SET AS CURRENT</button>`}<button class="btn s" data-a="goFlight" data-id="${f.id}" data-p="briefing">BRIEFING</button><button class="btn s" data-a="flMenu" data-id="${f.id}" aria-label="More actions">⋮</button></div></div></div>`;
 }
 PAGES.flights = (_, tab) => {
   const all = Object.values(S.flights).sort((a, b) => a.std - b.std), cur = S.flights[S.cur], rest = all.filter(f => tab === 'closed' ? f.closed : !f.closed && f.id !== S.cur), next = tab === 'open' && cur ? rest.filter(f => f.std >= cur.std) : [], list = rest.filter(f => !next.includes(f)), grid = l => `<div class="grid">${l.map(f => flightCard(f)).join('')}</div>`;
   return `<div class="wrap"><div class="row sb" style="margin-bottom:12px"><div class="mu sm">${esc(S.set.name || 'Pilot name not set')}${S.set.id ? ' · ' + esc(S.set.id) : ''} · <span id="auto">${esc(autoText())}</span></div><div class="row"><button class="btn p" data-a="importFlight">IMPORT FLIGHT</button></div></div>
-${tab === 'open' ? `<h3>Current flight</h3>${cur ? flightCard(cur, 1) : `<div class="card empty">No current flight set${all.length ? '' : '. Import your flight plan first.'}</div>`}<h3>Next flight${next.length > 1 ? 's' : ''}</h3>${next.length ? grid(next) : '<div class="card empty">No next flight. A new flight plan for another route is stored here.</div>'}${list.length ? '<h3>Other open flights</h3>' : ''}` : '<p class="mu sm">Closed flights stay here for 10 days and can be reopened.</p>'}
+${tab === 'open' ? `<h3>Current flight</h3>${cur ? flightCard(cur, 1) : `<div class="card empty">No current flight set${all.length ? '' : '. Import your flight plan first.'}</div>`}<h3>Next flight${next.length > 1 ? 's' : ''}</h3>${next.length ? grid(next) : '<div class="card empty">No next flight. A new flight plan for another route is stored here.</div>'}${list.length ? '<h3>Other open flights</h3>' : ''}` : '<p class="mu sm">A flight closes by itself when its PIREP is in vAMSYS. Closed flights stay here for 10 days and can be reopened; flights with a PIREP stay in your logbook.</p>'}
 ${list.length ? grid(list) : tab === 'closed' ? '<div class="card empty">No closed flights</div>' : ''}${tab === 'closed' ? flownCard() : ''}</div>`;
 };
 act.viewFlight = (e, ev) => { if (ev.target.closest('button') && ev.target.closest('button') !== e) return; S.view = e.dataset.id; save(); go('briefing', 'dash'); };
@@ -102,13 +102,18 @@ SYNC.busy = () => typing() && !$('#imenu');
 SYNC.load = () => {
   S = blank(); readS(); const l = Object.values(S.flights).filter(f => !f.closed).sort((a, b) => !!(b.t?.out || b.sign) - !!(a.t?.out || a.sign) || (a.id < b.id ? -1 : 1)), seen = new Set(); // two devices may have loaded the same plan at the same moment
   for (const f of l) { const k = [f.callsign, f.std, sbKey(f.o)].join(); if (!seen.has(k)) { seen.add(k); continue; } delete S.flights[f.id]; for (const x of ['cur', 'view']) if (S[x] === f.id) S[x] = l.find(q => S.flights[q.id] && [q.callsign, q.std, sbKey(q.o)].join() === k)?.id || null; save(); }
-  if ($('#imenu') && anyOpen()) closeDialog(); render();
+  pirClose(); if ($('#imenu') && anyOpen()) closeDialog(); render();
 };
-window.addEventListener('storage', ev => { if (ev.key === AMLKEY) AMLNET.load(); if (ev.key === KEY && ev.newValue && !typing()) { S = blank(); readS(); render(); } }); // another window of this browser
-window.addEventListener('pageshow', ev => { if (ev.persisted) { S = blank(); readS(); render(); } }); // Safari brings the page back as it was left: read the stored data again
+// The server has found the PIREP of a flight (f.pirep, logStep in worker.js): the flight is closed, unless the pilot has opened it again
+function pirClose() {
+  const l = Object.values(S.flights).filter(f => f.pirep && !f.pirep.re && !f.closed); for (const f of l) { f.closed = f.pirep.at; addLeg(f); }
+  if (!l.length) return; if (l.some(f => f.id === S.cur)) { const n = pickCur(); S.cur = n?.id || null; } save(); toast(`${l.map(f => f.callsign).join(', ')}: PIREP received, flight closed.${l.some(f => !f.aml?.sign) ? ' The AML is not signed yet.' : ''}`);
+}
+window.addEventListener('storage', ev => { if (LOGV) return; if (ev.key === AMLKEY) AMLNET.load(); if (ev.key === KEY && ev.newValue && !typing()) { S = blank(); readS(); render(); } }); // another window of this browser
+window.addEventListener('pageshow', ev => { if (ev.persisted && !LOGV) { S = blank(); readS(); render(); } }); // Safari brings the page back as it was left: read the stored data again
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (S.set.theme === 'auto' && !typing()) render(); });
 async function autoStart() {
-  acLoad(); await SYNC.first(); AMLNET.run();
+  acLoad(); await SYNC.first(); pirClose(); AMLNET.run();
   const run = () => { autoSb(15000); acLoad(); }; document.addEventListener('visibilitychange', run); window.addEventListener('focus', run); window.addEventListener('online', run);
   setInterval(() => { autoSb(hasVa() ? 3e5 : 12e4); acLoad(); }, 30000); await autoSb();
   if (!anyOpen() && !dlg) location.hash === '#flights/pdf' && pdfMay() ? pdfDialog() : act.importFlight(); // nothing to fly yet
@@ -124,7 +129,7 @@ function editFlight(f) {
 }
 act.flMenu = e => {
   const f = S.flights[e.dataset.id], b = (t, a, c = '') => `<button class="btn ${c}" style="width:100%;margin-bottom:7px" data-a="flDo" data-id="${f.id}" data-k="${a}">${t}</button>`;
-  dialog(f.callsign, b('Open map', 'map') + b('Open briefing', 'briefing') + (f.closed ? b('Reopen flight', 'reopen') : (f.id === S.cur ? '' : b('Set as current', 'cur')) + b('Report and close', 'report') + b('Edit', 'edit')) + b('Duplicate', 'dup') + b('Export as file', 'exp') + b('Remove', 'del', 'd'), [['Cancel']]);
+  dialog(f.callsign, b('Open map', 'map') + b('Open briefing', 'briefing') + (f.closed ? (postOk(f) ? b('AML and report', 'report') : '') + b('Reopen flight', 'reopen') : (f.id === S.cur ? '' : b('Set as current', 'cur')) + b('Report and close', 'report') + b('Edit', 'edit')) + b('Duplicate', 'dup') + b('Export as file', 'exp') + b('Remove', 'del', 'd'), [['Cancel']]);
 };
 act.flDo = e => {
   const f = S.flights[e.dataset.id], k = e.dataset.k; closeDialog();
@@ -132,7 +137,7 @@ act.flDo = e => {
   if (k === 'cur') makeCurrent(f.id);
   if (k === 'report') { S.view = f.id; go('techlog', 'log'); }
   if (k === 'edit') editFlight(f);
-  if (k === 'reopen') { f.closed = 0; f.rep.sign = null; removeLeg(f); toast('Flight reopened. Its entry in the flight history was withdrawn, the signed AML page stays.'); }
+  if (k === 'reopen') { f.closed = 0; f.rep.sign = null; if (f.pirep) f.pirep.re = 1; removeLeg(f); toast('Flight reopened. Its entry in the flight history was withdrawn, the signed AML page stays.'); }
   if (k === 'dup') { const n = newFlight(f, structuredClone(f.o)); n.std += 864e5; n.sta += 864e5; S.flights[n.id] = n; toast('Copied to the next day'); }
   if (k === 'exp') download(`${f.callsign}-${iso(f.std)}.json`, JSON.stringify(f, null, 1));
   if (k === 'del') return dialog('Remove this flight?', `<p>${esc(f.callsign)}, ${dmy(f.std)}, is deleted on all your devices. This cannot be undone.${f.closed ? ' Its AML page and the entry in the flight history stay.' : ''}</p>`, [['Cancel'], ['Remove', 'd', () => { if (f.ls?.tx?.st === 'wait') lsAsk('', { id: f.id, off: true }); delete S.flights[f.id]; if (S.cur === f.id) S.cur = null; if (S.view === f.id) S.view = null; }]]);

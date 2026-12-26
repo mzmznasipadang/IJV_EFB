@@ -1,4 +1,4 @@
-// Staff pages of the IJV home page: OCC with the aircraft database and the empty Safety Suite. MCC is in mcc.js.
+// Staff pages of the IJV home page: OCC with the aircraft database. MCC is in mcc.js, the Safety Suite in safety.js.
 // Loaded before home.js; the names $, esc, H, act, toast and show come from there and are used only when a page is open.
 // The IJV ID comes from the vAMSYS sign-in, but the check runs in the browser: it hides the pages and does not protect them. Keep nothing confidential here.
 'use strict';
@@ -73,7 +73,6 @@ setInterval(() => document.querySelectorAll('.stt').forEach(e => { e.innerHTML =
 const stHead = (t, up = '', right = '', area = 'Operational Control Center') => `<div class="sst"><div><b>${esc(ijvId())}</b> · Staff</div><b>${area}</b><div class="stt">${stTime()}</div></div><header class="shd"><button class="ib back" data-a="stUp" data-k="${up}" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${t}</h1>${right}<button class="ib" data-a="stLight" aria-label="Switch between dark and light" title="Dark or light"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 100 16 8 8 0 000-16z"/><path fill="currentColor" d="M12 4a8 8 0 010 16z"/></svg></button></header>`;
 const stDeny = t => `${stHead(t, '', '', t)}<div class="stm"><div class="card none"><b>Staff only</b><span>${STAFF.length || LOCALHOST ? 'The IJV ID ' + esc(ijvId() || '(none)') + ' is not on the staff list.' : 'No staff list has been set up yet.'}</span></div></div>`;
 const stEmpty = (id, t, s) => { $('#' + id).innerHTML = isStaff() ? `${stHead(t, '', '', t)}<div class="stm"><div class="card none"><b>Nothing here yet</b><span>${s}</span></div></div>` : stDeny(t); };
-const safety = () => stEmpty('safety', 'Safety Suite', 'The safety functions will be added here.');
 const OCC_TABS = [['', 'Live Map'], ['telex', 'Telex'], ['stands', 'Parking Stand'], ['aircraft', 'Aircraft Database'], ['ci', 'Cost Index & Taxi']];
 const occTabs = (on, right = '') => `<nav class="stb" aria-label="OCC">${OCC_TABS.map(([k, t]) => `<button class="${k === on ? 'on' : ''}" data-a="stGo" data-k="occ${k && '/' + k}"${k === on ? ' aria-current="page"' : ''}>${t}${k === 'telex' ? txMark(txUn()) : ''}</button>`).join('')}${right ? `<span class="sr">${right}</span>` : ''}</nav>`;
 // Wall of the control center: name in metal letters and five digital clocks (user, 2026-12-26, after a photo of a real control center); the clocks follow summer time
