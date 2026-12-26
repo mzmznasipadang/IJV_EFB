@@ -21,6 +21,7 @@ function genCrew(f, seed) {
 // The crew is drawn once per flight and stays with it. A new aircraft type changes the number of flight attendants.
 function crewOf(f) {
   if (!f.crew) { f.crew = genCrew(f, f.id); if (f.fo) f.crew.fo.name = f.fo; if (f.fa) f.crew.fa[0].name = f.fa; delete f.fo; delete f.fa; }
+  if (f.o.dx?.name) f.crew.dx = f.o.dx; // the dispatcher of an imported OFP PDF
   if (f.crew.type !== f.type) { const old = f.crew.fa; f.crew.fa = genCrew(f, f.id).fa.map((x, i) => old[i] || x); f.crew.type = f.type; }
   const c = f.crew, own = [c.cp, c.fo, ...c.fa], ok = x => /^5\d{5}$/.test(x.id); // flights saved with five-digit numbers get new ones, names stay
   if (!own.every(ok)) { const g = genCrew(f, f.id), n = [g.cp, g.fo, ...g.fa]; own.forEach((x, i) => { if (!ok(x) && n[i]) x.id = n[i].id; }); }
