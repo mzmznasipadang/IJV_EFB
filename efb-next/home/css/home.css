@@ -10,7 +10,7 @@ button,input{font:inherit;color:inherit}button{background:none;border:0;padding:
 .glass{background:linear-gradient(135deg,rgba(255,255,255,.28),rgba(255,255,255,.09) 55%,rgba(255,255,255,.15));border:1px solid rgba(255,255,255,.34);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 10px 34px rgba(0,0,0,.3);-webkit-backdrop-filter:blur(22px) saturate(1.15);backdrop-filter:blur(22px) saturate(1.15)}
 .top{display:grid;grid-template-columns:repeat(2,minmax(0,470px));justify-content:center;gap:24px}
 .clocks,.flt{border-radius:28px;min-height:236px}
-.clocks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:start;align-content:center;padding:20px 18px}
+.clocks{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;align-items:start;align-content:center;padding:20px 18px}
 .ck{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0}.ck svg{width:100%;max-width:104px}.ck b{margin-top:10px;font-size:16px;font-weight:600;line-height:1.2;max-width:100%;overflow-wrap:break-word}.ck b+span{font-size:14px;color:rgba(255,255,255,.78);white-space:nowrap}
 .ck circle{fill:#fff}.ck text{font-size:12px;font-weight:700;text-anchor:middle;fill:#111}.ck path{stroke:#111;stroke-linecap:round}.ck .hb{fill:#fff;stroke:#111;stroke-width:2}.ck.dk circle{fill:#15191f}.ck.dk text{fill:#fff}.ck.dk path,.ck.dk .hb{stroke:#fff}.ck.no svg{opacity:.4}
 .flt{display:flex;flex-direction:column;justify-content:space-between;padding:22px 28px;width:100%}

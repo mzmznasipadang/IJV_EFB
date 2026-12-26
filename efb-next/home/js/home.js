@@ -87,7 +87,8 @@ function tick() {
   const now = Date.now(), f = flight(), zone = (icao, z) => { if (z != null) return z; const n = icao && zoneOf(icao); return n ? zoneMin(n, now) : null; };
   const c = place(f), here = zone(c[0], c[2]) ?? -new Date(now).getTimezoneOffset(); // without a flight: the time of the device
   $('#lt').textContent = new Date(now + here * 6e4).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }); $('#zt').textContent = hm(now) + 'Z'; device();
-  $('#clocks').innerHTML = clock('UTC', 0, now, here) + clock('Jakarta', 420, now, here) + clock(f?.from ? CITIES[f.from] || f.fn || f.from : 'Departure', zone(f?.from, f?.fz), now, here) + clock(f?.to ? CITIES[f.to] || f.tn || f.to : 'Destination', zone(f?.to, f?.tz), now, here);
+  const ck = [['UTC', 0], ['Jakarta', 420], [f?.from ? CITIES[f.from] || f.fn || f.from : 'Departure', zone(f?.from, f?.fz)], [f?.to ? CITIES[f.to] || f.tn || f.to : 'Destination', zone(f?.to, f?.tz)]]; // UTC and Jakarta always, each city once (user, 2026-12-27)
+  $('#clocks').innerHTML = ck.filter((c, i) => ck.findIndex(x => x[0] === c[0]) === i).map(([n, m]) => clock(n, m, now, here)).join('');
 }
 function widget() {
   const f = flight(), b = $('#flt'); if (!f) { b.innerHTML = `<div class="r"><span>Next flight</span><span>${esc(H.code)}</span></div><div class="e"><b>No flight loaded</b><span>${useVa() ? note.va === 'Signed in' ? 'No booking in vAMSYS' : esc(note.va || 'Tap to load your booking') : H.src === 'pdf' ? 'Tap to load your OFP PDF in vGIA' : H.sb ? esc(note.sb || 'Tap to load your SimBrief plan') : 'Tap to enter your SimBrief username'}</span></div>`; return; }
