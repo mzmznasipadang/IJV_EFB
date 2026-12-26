@@ -18,4 +18,4 @@ node --test                    # also runs while the image is built
 | `VAMSYS_OPS_ID`, `VAMSYS_OPS_SECRET` | empty | vAMSYS Operations client for the live map, positions and aircraft log |
 | `VAMSYS_WRITE` | empty | `on` lets MCC staff set an aircraft in or out of service in vAMSYS |
 
-Pilot sign-in needs `VAMSYS_CLIENT` in `home/js/config.js` and the HTTPS address registered as redirect URI. Until then only the test mode on localhost can sign in.
+Pilot sign-in uses `VAMSYS_CLIENT` in `home/js/config.js`, the same vAMSYS client as the current EFB. The HTTPS address, with the slash at the end, must be registered there as redirect URI. Until then only the test mode on localhost can sign in.

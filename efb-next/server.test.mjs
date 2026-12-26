@@ -27,3 +27,13 @@ test('gives the API to the worker and limits input', async () => {
   assert.equal((await fetch(at + '/api/aircraft-state', { method: 'POST', body: 'x'.repeat(70000) })).status, 413);
   assert.equal((await fetch(at + '/', { method: 'DELETE' })).status, 405);
 });
+test('lets its own pages show the manuals in a frame', async () => {
+  assert.equal((await fetch(at + '/gia/docs/OM-A.pdf')).headers.get('x-frame-options'), 'SAMEORIGIN');
+});
+test('asks for the same weather once', async t => {
+  const real = globalThis.fetch; let n = 0;
+  t.mock.method(globalThis, 'fetch', (u, o) => String(u).startsWith(at) ? real(u, o) : (n++, Promise.resolve(Response.json([{ rawOb: 'METAR EHAM', rawTaf: 'TAF EHAM' }]))));
+  const get = async q => (await fetch(at + '/gia/wxdata?k=metar&id=EHAM' + q)).json();
+  const [a, b] = await Promise.all([get(''), get('&x=1')]);
+  assert.equal(a.metar, 'METAR EHAM'); assert.deepEqual(b, a); assert.deepEqual(await get(''), a); assert.equal(n, 1);
+});
