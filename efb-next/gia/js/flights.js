@@ -62,7 +62,7 @@ const sbUrl = u => 'https://www.simbrief.com/api/xml.fetcher.php?json=1&' + (/^\
 const typing = () => !!dlg || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
 // Source chosen at the sign-in of the home page: 'va', 'sb', 'pdf', or '' without the home page
 const source = () => { try { return HOME ? JSON.parse(localStorage.getItem(IJV))?.src || '' : ''; } catch (e) { return ''; } };
-if (HOME) { let h = null; try { h = JSON.parse(localStorage.getItem(IJV)); } catch (e) { /* not signed in */ } if (!h?.src || !signedIn(h)) location.replace(HOME); } // the sign-in is on the home page
+if (HOME) { let h = null; try { h = JSON.parse(localStorage.getItem(IJV)); } catch (e) { /* not signed in */ } if (!h?.src || !signedIn(h) || h.src === 'pdf' && !pdfOk(h)) location.replace(HOME); } // the sign-in is on the home page
 const hasVa = () => !['sb', 'pdf'].includes(source()) && typeof VA !== 'undefined' && VA.linked();
 const sbUser = () => ['va', 'pdf'].includes(source()) ? '' : S.set.sb;
 async function autoSb(wait = 0) {

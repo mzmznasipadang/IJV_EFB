@@ -21,14 +21,14 @@ async function pdfPages(buf) {
   };
   for (const n of [...at.keys()]) if (/\/ObjStm/.test(head(n))) { const h = head(n), t = await data(n), c = +h.match(/\/N\s+(\d+)/)[1], f = +h.match(/\/First\s+(\d+)/)[1], q = t.slice(0, f).trim().split(/\s+/).map(Number); for (let i = 0; i < c; i++) if (!at.has(q[2 * i])) at.set(q[2 * i], { t: t.slice(f + q[2 * i + 1], i + 1 < c ? f + q[2 * i + 3] : undefined) }); }
   const val = (h, k) => { const q = h.match(new RegExp(`/${k}\\s*(?:(\\d+) \\d+ R|(<<))`)); if (!q) return ''; if (q[1]) return head(+q[1]); let n = 0; const a = q.index + q[0].length - 2, r = /<<|>>/g; r.lastIndex = a; for (let x; (x = r.exec(h));) if (!(n += x[0] === '<<' ? 1 : -1)) return h.slice(a, r.lastIndex); return ''; };
-  const TOK = new RegExp(String.raw`(-?[\d.]+) (-?[\d.]+) Td|((?:-?[\d.]+ ){6})(Tm|cm)|(${PSTR})\s*Tj|\[((?:${PSTR}|[^\]()])*)\]\s*TJ|/([\w.+-]+) Do\b|\b(BT)\b|(?:^|\s)([qQ])(?=\s)`, 'g');
+  const TOK = new RegExp(String.raw`(-?[\d.]+) (-?[\d.]+) Td|((?:-?[\d.]+ ){6})(Tm|cm)|(${PSTR})\s*(?:Tj|')|\[((?:${PSTR}|[^\]()])*)\]\s*TJ|/([\w.+-]+) Do\b|\b(BT)\b|(?:^|\s)([qQ])(?=\s)|(-?[\d.]+) TL\b|(T\*)`, 'g');
   async function text(h, c, out, dx, dy, deep) {
-    let x = 0, y = 0; const xo = val(val(h, 'Resources'), 'XObject'), st = [];
+    let x = 0, y = 0, tl = 0; const xo = val(val(h, 'Resources'), 'XObject'), st = [];
     for (const t of c.matchAll(TOK)) {
       if (t[1]) { x += +t[1]; y += +t[2]; } else if (t[3]) { const v = t[3].trim().split(' ').map(Number); if (t[4] === 'Tm') [x, y] = [v[4], v[5]]; else { dx += v[4]; dy += v[5]; } }
-      else if (t[5] || t[6] != null) out.push([Math.round((y + dy) * 10) / 10, x + dx, t[5] ? pdfStr(t[5]) : (t[6].match(new RegExp(PSTR, 'g')) || []).map(pdfStr).join('')]);
+      else if (t[5] || t[6] != null) { if (t[0].endsWith("'")) y -= tl; out.push([Math.round((y + dy) * 10) / 10, x + dx, t[5] ? pdfStr(t[5]) : (t[6].match(new RegExp(PSTR, 'g')) || []).map(pdfStr).join('')]); }
       else if (t[7]) { const r = xo.match(new RegExp(`/${t[7].replace(/[.+]/g, '\\$&')}\\s+(\\d+) \\d+ R`)), f = r && head(+r[1]); if (f && /\/Form\b/.test(f) && deep < 6) await text(f, await data(+r[1]), out, dx, dy, deep + 1); }
-      else if (t[8]) x = y = 0; else if (t[9] === 'q') st.push([dx, dy]); else if (st.length) [dx, dy] = st.pop();
+      else if (t[8]) x = y = 0; else if (t[10]) tl = +t[10]; else if (t[11]) y -= tl; else if (t[9] === 'q') st.push([dx, dy]); else if (st.length) [dx, dy] = st.pop();
     }
   }
   const list = [], walk = n => { const h = head(n); if (/\/Type\s*\/Pages\b/.test(h)) for (const k of (h.match(/\/Kids\s*\[([^\]]*)\]/)?.[1] || '').matchAll(/(\d+) \d+ R/g)) walk(+k[1]); else if (/\/Type\s*\/Page\b/.test(h)) list.push(h); };
@@ -88,7 +88,9 @@ function parseOfp(pages) {
   const [trip, ete] = fu('TRIPF'), [cont, tc] = fu('CONTINGENCY'), [res, tr] = fu('FINAL RESERVE'), [altn, ta] = fu('ALTN'), [hold, th] = fu('EXTRA HOLDING'), [add, td] = fu('ADDITIONAL'), [tank, tt] = fu('TANKERING'), [disc, ti] = fu('DISCRETIONARY'), [tkof, te] = fu('TKOF'), [taxi] = fu('TAXI'), [block] = fu('BLOCK');
   if (!trip || !block || !ete) no('The fuel figures in this PDF could not be read.');
   const lim = k => num(g(new RegExp(`${k} +\\d{6} +MAX (\\d{6})`))), ezf = num(g(/EZF +(\d{6})/)), pax = num(g(/EST PAX .*TOTAL : (\d+)/)), pld = num(g(/EST PLD (\d+)/)), cargo = num(g(/EST CGO (\d+)/));
-  const std2 = paxStd(rt[1], rt[2]), each = pax ? Math.max(0, pld - cargo) / pax : 0, bw = Math.min(std2[1], each), rows = lines.flatMap((l, i) => /^ {8}ELEV +\d+/.test(l) ? [i] : []), elev = rows.map(i => num(lines[i].match(/ELEV +(-?\d+)/)[1]));
+  const px = (T.match(/ADL(\d+)\/CHD(\d+)\/INF(\d+)/) || [0, pax, 0, 0]).slice(1).map(Number), seats = px[0] + px[1]; // standard weights as in load() of perf.js, the rest of the payload is baggage
+  let pw = paxStd(rt[1], rt[2])[0], bag = pld - cargo - px[0] * pw - px[1] * 35 - px[2] * 10; if (bag < 0 && px[0]) { pw = Math.max(0, pw + bag / px[0]); bag = 0; }
+  const bw = seats ? Math.max(0, bag) / seats : 0, rows = lines.flatMap((l, i) => /^ {8}ELEV +\d+/.test(l) ? [i] : []), elev = rows.map(i => num(lines[i].match(/ELEV +(-?\d+)/)[1]));
   const wind = [], lv = { l: [] }; for (const l of lines) { if (/^ +(FL\d{3} +){3}/.test(l)) lv.l = l.match(/FL\d{3}/g).map(x => +x.slice(2)); const m = l.match(/^(\S+) +((?:\d{6}[PM]\d\d ?){3,})$/); if (m) wind.push([m[1], m[2].trim().split(/ +/).map((q, i) => [lv.l[i], +q.slice(0, 3), +q.slice(3, 6), pm(q.slice(6))])]); }
   wind.shift(); // the first row is the departure aerodrome
   const wps = pdfLog(lines.slice(rows[0], rows[1]), taxi, elev, wind), last = wps[wps.length - 1]; if (wps.length < 3 || last.id !== rt[2]) no('The navigation log in this PDF could not be read.');
@@ -114,7 +116,7 @@ function parseOfp(pages) {
   const own = [rt[1], rt[2], ...good.map(a => a.icao)], more = k => [...new Set([...wx.filter(x => k.test(x.k)).map(x => x.icao), ...(k.test('ENROUTE') ? era : [])])].filter(i => !own.includes(i)).map(i => { const a = ap(i); return { icao: i, iata: a.iata, name: a.name, rwy: '', metar: a.metar, taf: a.taf, notams: nt.apt[i] || null }; });
   const rmk = g(/13\. REMARKS:([\s\S]*?)\nI HEREBY/).replace(/\s+/g, ' ').trim();
   const o = { src: 'OFP PDF', gen, airac: '', release: String(num(g(/REV NBR (\d+)/)) || 1), from, to, altns: good, route: f15.replace(/\/[NKM]\d{3,4}[FASM]\d{3,4}/g, '').replace(/\s+/g, ' ').trim(), fl: toc.fl, steps: '', ci: /^CI/.test(crz) ? String(num(crz.slice(2))) : '', mach: /^M/.test(crz) ? '.' + crz.slice(1) : '',
-    dist: num(g(/ROUTE DIST +(\d+)/)) || last.dt, gc: num(g(/G\/C DIST \S+ +(\d+)/)), wc: pm(g(/AVG COMP ([PM]\d+)/) || 'P0'), tas: num(g(/AVG\.TAS +\d+ \/ (\d+)/)), std, sta, ete, taxi: Math.max(0, blk - ete), pax, bags: pax, cargo, frt: 1, payload: pld, pw: each - bw, bw,
+    dist: num(g(/ROUTE DIST +(\d+)/)) || last.dt, gc: num(g(/G\/C DIST \S+ +(\d+)/)), wc: pm(g(/AVG COMP ([PM]\d+)/) || 'P0'), tas: num(g(/AVG\.TAS +\d+ \/ (\d+)/)), std, sta, ete, taxi: Math.max(0, blk - ete), pax, px, bags: seats, cargo, frt: 1, payload: pld, pw, bw,
     f: { taxi, trip, cont, altn, res, add, hold, tank, disc, block, tkof, land: tkof - trip }, ft: { cont: tc, res: tr, add: td, hold: th, tank: tt, altn: ta, disc: ti, end: te }, wt: { dow: ezf - pld, zfw: ezf, mzfw: lim('EZF'), tow: ezf + tkof, mtow: lim('ETW'), lw: ezf + tkof - trip, mlw: lim('ELW') },
     wps, etops, era, tlr: null, rid: g(/REF PLAN (\d+)/), perf: pf ? Math.abs(+pf[1]) * (pf[2] === 'LOW' ? -1 : 1) : 0, lvls, corr: corr ? [+corr[1], +corr[2]] : [null, null], eta: sta, blk, rmk: rmk === 'NONE' ? '' : rmk, prof: sch ? [sch[1], crz, sch[2]] : null, fpl, dx: '', cpt: '', pk: { toa: more(/TAKE ?OFF/), era: more(/ENROUTE/), firs: nt.firs, cut: nt.cut } };
   return { no: r[1], callsign: r[1], type, reg: r[8], o };
@@ -129,5 +131,5 @@ function pdfDialog(err = '') {
 }
 function pdfConfirm(h) {
   const o = h.o, old = o.sta < Date.now(); let day = Math.floor(o.std / 864e5) * 864e5; if (old) { day = Math.floor(Date.now() / 864e5) * 864e5; if (day + o.std % 864e5 < Date.now()) day += 864e5; }
-  dialog(`${h.callsign} ${o.from.icao}–${o.to.icao}`, `<p>${esc(h.reg)} · ${esc(h.type)} · ETD ${hm(o.std)} UTC · FL${o.fl} · block fuel ${n0(o.f.block)} kg<br>${o.wps.length} waypoints, OFP of ${dmy(o.std)}, EDNO ${esc(p2(num(o.release)))}</p>${field('Flight date (UTC)', 'date', iso(day), 'type="date"')}<p class="mu sm">${old ? 'This OFP is for a past date, so the next possible date is filled in. ' : ''}Weather and NOTAMs stay those of the OFP.</p><p id="im" class="bad sm"></p>`, [['Cancel'], ['Import', 'p', v => { const d = Date.parse(v.date + 'T00:00Z'); if (isNaN(d)) { $('#im').textContent = 'Enter the date.'; return false; } ofpDate(o, d); setTimeout(() => takeSb(h)); }]]);
+  dialog(`${h.callsign} ${o.from.icao}–${o.to.icao}`, `<p>${esc(h.reg)} · ${esc(h.type)} · ETD ${hm(o.std)} UTC · FL${o.fl} · block fuel ${n0(o.f.block)} kg<br>${o.wps.length} waypoints, OFP of ${dmy(o.std)}, EDNO ${esc(p2(num(o.release)))}</p>${field('Flight date (UTC)', 'date', iso(day), 'type="date"')}<p class="mu sm">${old ? 'This OFP is for a past date, so the next possible date is filled in. ' : ''}${[o.from, o.to].some(p => p.taf || p.metar || p.notams.length) ? 'Weather and NOTAMs stay those of the OFP.' : 'This PDF has no weather and no NOTAMs. Get METAR and TAF on the Weather page and check the NOTAMs yourself.'}</p><p id="im" class="bad sm"></p>`, [['Cancel'], ['Import', 'p', v => { const d = Date.parse(v.date + 'T00:00Z'); if (isNaN(d)) { $('#im').textContent = 'Enter the date.'; return false; } ofpDate(o, d); setTimeout(() => takeSb(h)); }]]);
 }
