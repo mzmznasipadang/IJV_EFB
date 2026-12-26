@@ -166,13 +166,27 @@ async function standList(dir, ap, day) { // rows "flight|other aerodrome|stand" 
   }
   return { day, today: out[d1], before: out[d0] };
 }
+// Every list that was read also goes into the log of OCC (tab Parking Stand): log = { "departure-CGK": { "2026-12-26": rows } }, 90 days. The list of a day is complete only when it is read again on the next day
+let standLogJob = Promise.resolve();
+const standLog = (env, k, e) => standLogJob = standLogJob.then(async () => {
+  const log = await env.STANDS.get('log', 'json') || {}, d = log[k] ??= {}, d0 = new Date(Date.parse(e.day) - 864e5).toISOString().slice(0, 10), old = new Date(Date.parse(e.day) - 90 * 864e5).toISOString().slice(0, 10);
+  if (e.before.length) d[d0] = e.before; if (e.today.length) d[e.day] = e.today; for (const x of Object.keys(d)) if (x < old) delete d[x]; await env.STANDS.put('log', JSON.stringify(log));
+}).catch(x => console.error('stand log', x));
+async function standTable(req, env, url) { // for staff: rows [date, station, departure or arrival, flight, other aerodrome, stand], newest first; reads what is stored, never Gapura
+  if (!env.STANDS) return stop(503, 'not set up'); const q = k => url.searchParams.get(k) || '', ap = q('ap'), day = q('day'), flt = q('flt'); if (!/^([A-Z]{3})?$/.test(ap) || !/^(\d{4}-\d\d-\d\d)?$/.test(day) || !/^\d{0,4}$/.test(flt)) return stop(400, 'bad request');
+  try {
+    if (!await isStaff(req, env)) return stop(403, 'staff only'); const log = await env.STANDS.get('log', 'json') || {}, aps = new Set(), days = new Set(), rows = [];
+    for (const [k, l] of Object.entries(log)) { const [dir, a] = k.split('-'); aps.add(a); for (const [d, r] of Object.entries(l)) { days.add(d); if (ap && a !== ap || day && d !== day) continue; for (const x of r) { const [n, o, s] = x.split('|'); if (!flt || n === String(+flt)) rows.push([d, a, dir, n, o, s]); } } }
+    rows.sort((a, b) => b[0].localeCompare(a[0]) || a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]) || a[3] - b[3]); return json(JSON.stringify({ aps: [...aps].sort(), days: [...days].sort().reverse(), n: rows.length, rows: rows.slice(0, 1000) }), 200, 'no-store');
+  } catch (e) { console.error(e); return stop(500, 'The table cannot be read'); }
+}
 async function standDay(env, dir, ap, day) {
   const k = `${dir}-${ap}`, at = `https://stands.invalid/${k}/${day}`; let e = stands.get(k); if (e?.day === day) return e;
   if (env.STANDS) e = await env.STANDS.get(k, 'json'); else { const c = await caches.default.match(at); e = c ? await c.json() : null; }
   if (e?.day !== day) {
     if (standBad.get(k) > Date.now()) throw new Error('no data');
     try { e = await standList(dir, ap, day); } catch (x) { standBad.set(k, Date.now() + 18e5); throw x; } // no answer: not again for 30 min
-    if (env.STANDS) await env.STANDS.put(k, JSON.stringify(e)); else await caches.default.put(at, new Response(JSON.stringify(e), { headers: { 'Cache-Control': 'public, max-age=86400' } }));
+    if (env.STANDS) { await env.STANDS.put(k, JSON.stringify(e)); await standLog(env, k, e); } else await caches.default.put(at, new Response(JSON.stringify(e), { headers: { 'Cache-Control': 'public, max-age=86400' } }));
   }
   stands.set(k, e); return e;
 }
@@ -310,6 +324,7 @@ export default {
     if (url.pathname === '/api/aircraft') return req.method === 'GET' || req.method === 'POST' ? aircraft(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/telex') return req.method === 'GET' || req.method === 'POST' ? telex(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/loadsheet') return req.method === 'GET' || req.method === 'POST' ? loadsheet(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/stands') return req.method === 'GET' ? standTable(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/stand') return req.method === 'GET' ? stand(req, env, url) : stop(405, 'bad request');
     return env.ASSETS.fetch(req);
   }

@@ -74,7 +74,7 @@ const stHead = (t, up = '', right = '', area = 'Operational Control Center') => 
 const stDeny = t => `${stHead(t, '', '', t)}<div class="stm"><div class="card none"><b>Staff only</b><span>${STAFF.length || LOCALHOST ? 'The IJV ID ' + esc(ijvId() || '(none)') + ' is not on the staff list.' : 'No staff list has been set up yet.'}</span></div></div>`;
 const stEmpty = (id, t, s) => { $('#' + id).innerHTML = isStaff() ? `${stHead(t, '', '', t)}<div class="stm"><div class="card none"><b>Nothing here yet</b><span>${s}</span></div></div>` : stDeny(t); };
 const safety = () => stEmpty('safety', 'Safety Suite', 'The safety functions will be added here.');
-const OCC_TABS = [['', 'Live Map'], ['telex', 'Telex'], ['aircraft', 'Aircraft Database']];
+const OCC_TABS = [['', 'Live Map'], ['telex', 'Telex'], ['stands', 'Parking Stand'], ['aircraft', 'Aircraft Database']];
 const occTabs = (on, right = '') => `<nav class="stb" aria-label="OCC">${OCC_TABS.map(([k, t]) => `<button class="${k === on ? 'on' : ''}" data-a="stGo" data-k="occ${k && '/' + k}"${k === on ? ' aria-current="page"' : ''}>${t}${k === 'telex' ? txMark(txUn()) : ''}</button>`).join('')}${right ? `<span class="sr">${right}</span>` : ''}</nav>`;
 // Wall of the control center: name in metal letters and five digital clocks (user, 2026-12-26, after a photo of a real control center); the clocks follow summer time
 const OCC_CLOCKS = [['TYO', 'Asia/Tokyo'], ['AMS', 'Europe/Amsterdam'], ['JKT', 'Asia/Jakarta'], ['UTC', 'UTC'], ['JED', 'Asia/Riyadh'], ['HKG', 'Asia/Hong_Kong'], ['SYD', 'Australia/Sydney']];
@@ -85,11 +85,29 @@ const ledDraw = t => `<svg viewBox="0 0 57 18" aria-hidden="true">${[...t.replac
 function occClocks() { document.querySelectorAll('.led').forEach(e => { const t = ledTime(e.dataset.z); if (e.dataset.t === t) return; e.dataset.t = t; e.setAttribute('aria-label', `${e.dataset.n} ${t}`); e.firstElementChild.innerHTML = ledDraw(t); }); }
 setInterval(occClocks, 1000);
 const occTop = (on, up = '', right = '', title = '') => { queueMicrotask(occClocks); return `<header class="ocw"><button class="ib back" data-a="stUp" data-k="${up}" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><div class="sgn"><h1>Operational Control Center</h1></div><div class="ocr"><span><b>${esc(ijvId())}</b> · Staff</span><button class="ib" data-a="stLight" aria-label="Switch between dark and light" title="Dark or light"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 100 16 8 8 0 000-16z"/><path fill="currentColor" d="M12 4a8 8 0 010 16z"/></svg></button></div><div class="leds">${OCC_CLOCKS.map(([n, z]) => `<div class="led" role="img" data-n="${n}" data-z="${z}"><i></i><b>${n}</b></div>`).join('')}</div></header>${occTabs(on, title ? '' : right)}${title ? `<div class="shd"><h1>${title}</h1>${right}</div>` : ''}`; };
+// Parking Stand: the stands that the server has read from the flight schedule of Gapura (user, 2026-12-26). A station is in the table when a pilot has had a flight there
+const PS = { ap: '', cs: '', day: null, d: null, err: '', no: 0 }, psDay = d => d.split('-').reverse().join('-');
+const psOpt = (l, v, all, t = x => x) => `<option value="">${all}</option>` + l.map(x => `<option value="${esc(x)}"${x === v ? ' selected' : ''}>${esc(t(x))}</option>`).join('');
+const psPage = () => `<div class="find psf"><label>Airport<select id="psa"></select></label><label>Call sign<input id="psc" value="${esc(PS.cs)}" placeholder="GIA420" maxlength="8" autocomplete="off" spellcheck="false"></label><label>Date<select id="psd"></select></label></div><div id="psl" role="status"></div>`;
+const psFlt = () => PS.cs.toUpperCase().replace(/\s/g, '').match(/^(?:GIA|GA)?0*(\d{0,4})$/)?.[1]; // undefined = not a Garuda flight number
+async function psLoad() {
+  psShow(); if (H.how !== 'va') { PS.err = 'The table works in the online EFB only.'; return psShow(); } const no = ++PS.no, flt = psFlt(); if (flt === undefined) { PS.d = PS.d && { ...PS.d, n: 0, rows: [] }; PS.err = ''; return psShow(); }
+  try { const r = await fetch('api/stands?' + new URLSearchParams({ ap: PS.ap, flt, day: PS.day || '' }), { cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key() }, signal: AbortSignal.timeout(20000) }), j = await r.json().catch(() => null); if (no !== PS.no) return; if (!r.ok) throw new Error(j?.error || 'no answer'); PS.d = j; PS.err = ''; } catch (e) { if (no !== PS.no) return; PS.err = 'The table could not be loaded. Open the tab again.'; }
+  if (PS.day === null && PS.d?.days.length) { PS.day = PS.d.days[0]; return psLoad(); } psShow(); // starts with the newest day
+}
+function psShow() {
+  const e = $('#psl'), d = PS.d; if (!e) return; if (d) { $('#psa').innerHTML = psOpt(d.aps, PS.ap, 'All airports', a => { const p = AIRPORTS.find(x => x.iata === a); return p ? `${a} · ${p.name}` : a; }); $('#psd').innerHTML = psOpt(d.days, PS.day, 'All dates', psDay); }
+  e.innerHTML = PS.err ? `<div class="card none"><b>${esc(PS.err)}</b></div>` : !d ? '<div class="card none">Loading…</div>' : !d.rows.length ? `<div class="card none"><b>${d.days.length ? 'No stands for this filter' : 'No stands stored yet'}</b>${d.days.length ? 'Change the airport, call sign or date.' : 'The table fills when pilots open their flights in vGIA.'}</div>`
+    : `<div class="card tw"><p>${d.n} flight${d.n > 1 ? 's' : ''}${d.n > d.rows.length ? `, the first ${d.rows.length} are shown` : ''}. Source: public flight schedule of Gapura, Garuda flights at Indonesian airports. Dates are local.</p><table><thead><tr><th>Date</th><th>Airport</th><th>Call sign</th><th>Flight</th><th>Route</th><th>Parking stand</th></tr></thead><tbody>${d.rows.map(([day, ap, dir, n, o, s]) => `<tr><td>${psDay(day)}</td><td>${esc(ap)}</td><td><b>GIA${esc(n)}</b></td><td>${dir === 'departure' ? 'Departure' : 'Arrival'}</td><td>${dir === 'departure' ? `${esc(ap)} → ${esc(o)}` : `${esc(o)} → ${esc(ap)}`}</td><td><b>${esc(s)}</b></td></tr>`).join('')}</tbody></table></div>`;
+}
+document.addEventListener('change', ev => { const k = { psa: 'ap', psd: 'day' }[ev.target.id]; if (k) { PS[k] = ev.target.value; psLoad(); } });
+document.addEventListener('input', ev => { if (ev.target.id !== 'psc') return; PS.cs = ev.target.value; clearTimeout(PS.t); PS.t = setTimeout(psLoad, 300); });
 function occ(p) {
   const e = $('#occ'), [, mod, id] = p.split('/');
   if (!isStaff()) { e.innerHTML = stDeny('Operational Control Center'); return; }
   txListen();
   if (mod === 'telex') { ED.id = ''; OM.telex = true; OM.tab = id === 'loadsheet' ? '/loadsheet' : ''; if (OM.tab && txOn()) { clearTimeout(OM.poll); OM.poll = setTimeout(omPoll, 300); } e.innerHTML = `${occTop('telex', '', OM.tab ? '' : '<button class="btn p s" data-a="txNew">New telex</button>')}<div class="stm">${txPage()}</div>`; txThread(); return; } // occmap.js
+  if (mod === 'stands') { ED.id = ''; e.innerHTML = `${occTop('stands')}<div class="stm">${psPage()}</div>`; psLoad(); return; }
   if (mod !== 'aircraft') { ED.id = ''; e.innerHTML = `${occTop('')}<div class="stm">${omPage()}</div>`; omMount(); omPanel(); acSync(); return; } // map and flights: occmap.js
   if (id) return acEdit(id);
   ED.id = ''; e.innerHTML = `${occTop('aircraft', '', '<button class="btn s" data-a="acImport">Import</button><button class="btn s" data-a="acExport">Export</button><button class="btn p s" data-a="stGo" data-k="occ/aircraft/new">Add aircraft</button><input type="file" id="acf" accept=".json,application/json" hidden>')}<div class="stm">

@@ -29,7 +29,12 @@ function asset(req) { // the worker also asks with a plain URL
   return new Response(zip ? f.zip : f.body, { status: hit ? 200 : 404, headers: zip ? { ...headers, 'Content-Encoding': 'gzip' } : headers });
 }
 
-const stands = new Map(); // shortcut: parking stands are lost on a restart, use a volume when that causes too many requests
+// parking stands and their log on the volume. A file that cannot be written only costs the log: pilots still get their stand
+const stFile = () => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'stands.json'); let stands = null, stJob = Promise.resolve();
+const STANDS = {
+  get: async k => JSON.parse((stands ??= JSON.parse(await readFile(stFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return '{}'; throw e; })))[k] ?? 'null'),
+  put: (k, v) => stJob = stJob.then(async () => { (stands ??= {})[k] = v; await writeFile(stFile() + '.tmp', JSON.stringify(stands)); await rename(stFile() + '.tmp', stFile()); }).catch(e => console.error('stands', e))
+};
 // staff inbox of the current EFB (its volume, read only). No file: no telex yet
 const INBOX = () => readFile('/var/lib/ijv-acars/.inbox.json', 'utf8').catch(e => { if (e.code === 'ENOENT') return '[]'; throw new Error('The telex inbox cannot be read'); });
 // aircraft database of OCC on its own volume. data/ijv-aircraft.json is only the start: it is read as long as OCC has never saved a change
@@ -38,7 +43,7 @@ const AIRCRAFT = {
   get: async () => JSON.parse(await readFile(acFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return readFile(join(import.meta.dirname, 'data/ijv-aircraft.json'), 'utf8'); throw e; })).ac,
   put: async ac => { const f = acFile(); await writeFile(f + '.tmp', JSON.stringify({ v: 2, ac })); await rename(f + '.tmp', f); } // never half a file
 };
-const env = { ...process.env, INBOX, AIRCRAFT, ASSETS: { fetch: async r => asset(r) }, STANDS: { get: async k => JSON.parse(stands.get(k) ?? 'null'), put: async (k, v) => stands.set(k, v) } };
+const env = { ...process.env, INBOX, AIRCRAFT, ASSETS: { fetch: async r => asset(r) }, STANDS };
 
 const wx = new Map(); // Node ignores the Cloudflare cache options of worker.mjs, so the weather answers are kept here
 async function weather(req) {

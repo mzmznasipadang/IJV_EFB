@@ -135,3 +135,17 @@ test('sends a signed load sheet by ACARS before the pushback', async t => {
   await ask('IJV0100', '', sheet('d')); await ask('IJV0100', '', { id: 'd', off: true, out: true }); const l = await log(); assert.deepEqual(l.map(m => m.st), ['sent', 'off', 'sent', 'late', 'err', 'late']); // the log of OCC
   assert.deepEqual([l[0].cs, l[0].by, l[0].net, l[0].text === sent[0][3], l[0].sent > l[0].made, l[1].sent], ['GIA420', 'IJV0100', 'VATSIM', true, true, 0]);
 });
+test('keeps the parking stands of each day for OCC', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 26, 9) }); const db = new Map(), day = (d, l) => l.map(([f, o, s]) => `<tr valign="top"><td>${[d, f, o, '', '', '', s, '', '', '', ''].join('</td><td>')}</td></tr>`).join(''); let page = '', reads = 0;
+  t.mock.method(globalThis, 'fetch', async (u, o) => {
+    if (u.endsWith('/pilot/profile')) return Response.json({ data: { username: o.headers.Authorization.split('-')[1] } });
+    assert.ok(u.includes('gapura')); reads++; return new Response(`TOTAL : 3 FLT NBR ${page}`);
+  });
+  const env = { STANDS: { get: async k => JSON.parse(db.get(k) ?? 'null'), put: async (k, v) => db.set(k, v) }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } };
+  const ask = async (id, path, e = env) => { const r = await worker.fetch(new Request('http://efb/api/' + path, { headers: { Authorization: 'Bearer standlog-' + id } }), e); return { ...await r.json(), code: r.status }; };
+  assert.deepEqual((await ask('IJV0001', 'stands')).rows, []); assert.equal((await ask('IJV0300', 'stands')).code, 403); assert.equal((await ask('IJV0001', 'stands?day=x')).code, 400);
+  page = day('25-12-2026', [['GA420', 'DPS', 'G41']]) + day('26-12-2026', [['GA420', 'DPS', 'G43']]); assert.equal((await ask('IJV0300', 'stand?dir=departure&ap=SUB&flt=420&via=DPS')).stand, 'G43');
+  t.mock.timers.setTime(Date.UTC(2026, 11, 27, 9)); page = day('26-12-2026', [['GA420', 'DPS', 'G44'], ['GA42', 'UPG', '7']]) + day('27-12-2026', [['GA420', 'DPS', 'G45']]); await ask('IJV0300', 'stand?dir=departure&ap=SUB&flt=420&via=DPS'); assert.equal(reads, 2);
+  const a = await ask('IJV0001', 'stands'); assert.deepEqual([a.aps, a.days, a.n], [['SUB'], ['2026-12-27', '2026-12-26', '2026-12-25'], 4]);
+  assert.deepEqual((await ask('IJV0001', 'stands?flt=0420&day=2026-12-26&ap=SUB')).rows, [['2026-12-26', 'SUB', 'departure', '420', 'DPS', 'G44']]); assert.equal((await ask('IJV0001', 'stands?ap=CGK')).n, 0); assert.equal(reads, 2);
+});
