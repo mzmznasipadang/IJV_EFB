@@ -208,6 +208,15 @@ test('takes the right aircraft when a registration is used twice, and adds a mis
   assert.equal((await call('IJV0001', '', { reg: 'PK-CC3', add: true }))[0], 200); assert.deepEqual(sent, [['POST', 11, undefined, want]]); assert.deepEqual(await call('IJV0001', '', { reg: 'PK-CC3', add: true }), [404, { error: 'exists' }]); assert.equal((await call('IJV0001', '', { reg: 'PK-CC1', add: true }))[0], 404); assert.equal(sent.length, 1);
   const s = await (await worker.fetch(new Request('http://efb/api/aml', { method: 'POST', headers: { Authorization: 'Bearer addkey-IJV0001' }, body: JSON.stringify({ e: 'x', n: 0, all: false, regs: [], put: [], f: '' }) }), env)).json(); assert.deepEqual(s.fleet.l.map(a => [a.r, a.t, a.o, a.c]), [['PK-CC1', 'B738', undefined, '2023-01-01'], ['PK-CC2', 'B738', undefined, '2025-01-01'], ['PK-CC3', 'B738', undefined, undefined], ['PK-CC1', 'F28', 1, '2026-01-01'], ['PK-CC2', 'B738', 1, '2023-01-01']]);
 });
+test('never takes a part of the vAMSYS fleet for the whole', async t => {
+  const { default: w, amlTick: tick } = await import('./worker.mjs?part'); let free, gate = new Promise(f => { free = f; }), n = 0;
+  t.mock.method(globalThis, 'fetch', async (u, o = {}) => { u = String(u); if (u.endsWith('/pilot/profile')) return Response.json({ data: { username: 'IJV0001' } }); if (u.endsWith('/oauth/token')) return Response.json({ access_token: 'k', expires_in: 86400 });
+    if (u.includes('/pireps')) return Response.json({ data: [], meta: { next_cursor: ++n < 9 ? 'x' : null } }); if (u.includes('/fleet/3/')) await gate; const f = u.match(/fleet\/(\d)\/aircraft/)?.[1]; return Response.json({ data: f ? [{ id: +f, registration: 'PK-DD' + f, name: 'x' }] : [1, 2, 3].map(id => ({ id, code: 'B738', name: 'B' })) }); });
+  const file = { e: 'x', n: 0, seq: {}, p: {} }, env = { VAMSYS_OPS_ID: '1', VAMSYS_OPS_SECRET: 's', VAMSYS_WRITE: 'on', AIRCRAFT: { get: async () => [1, 2, 3].map(i => ({ reg: 'PK-DD' + i, type: 'B738' })) }, AML: { get: async () => file, put: async () => { }, late() { } }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } };
+  const get = async p => { const r = await w.fetch(new Request('http://efb/api/' + p, { headers: { Authorization: 'Bearer partkey-IJV0001' } }), env); return [r.status, await r.json()]; };
+  const a = tick(env), b = get('positions'); await new Promise(f => setTimeout(f, 30)); assert.deepEqual(await get('aircraft-state?add&reg=PK-DD3'), [503, { error: 'loading' }]); // the third fleet is still being read
+  free(); await Promise.all([a, b]); assert.deepEqual(await get('aircraft-state?add&reg=PK-DD3'), [404, { error: 'exists' }]);
+});
 test('keeps the parking stands of each day for OCC', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 26, 9) }); const db = new Map(), day = (d, l) => l.map(([f, o, s]) => `<tr valign="top"><td>${[d, f, o, '', '', '', s, '', '', '', ''].join('</td><td>')}</td></tr>`).join(''); let page = '', reads = 0;
   t.mock.method(globalThis, 'fetch', async (u, o) => {

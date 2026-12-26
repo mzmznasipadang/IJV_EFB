@@ -90,7 +90,7 @@ const vaIds = reg => [...P.regs].filter(([, r]) => r === reg).map(([i]) => i).so
 async function fleetLoad(env, age = 216e5) {
   if (env.AIRCRAFT) try { P.occ = new Map((await env.AIRCRAFT.get()).map(a => [a.reg.replace(/[^A-Z0-9]/g, ''), a])); } catch (e) { console.error('fleet: OCC', e.message); }
   const now = Date.now(); let n = 25; if (now - P.regsAt > age && !P.jobs.some(j => /^(fleet|ac)$/.test(j.k))) { P.regsAt = now; P.jobs.unshift({ k: 'fleet' }); }
-  while (n-- && regJob()) { const j = P.jobs.shift(); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } } if (regJob()) throw new Error('loading');
+  while (n-- && regJob()) { const [j] = P.jobs.splice(regAt(), 1); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } } if (regJob() || P.fly || !P.ok) throw new Error('loading'); // never a part of the fleet
 }
 async function posStep(env, j) {
   const page = (p, c) => opsGet(env, p + 'page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : ''));
@@ -116,14 +116,14 @@ async function positions(req, env) {
 }
 
 // Last flights of one aircraft for the AML of vGIA, from the PIREPs of all pilots: IJV ID only, no names, no points or landing rates. more = ask again
-const LOGS = new Map(), users = new Map(), regJob = () => /^(fleet|ac)$/.test(P.jobs[0]?.k || '');
+const LOGS = new Map(), users = new Map(), regAt = () => P.jobs.findIndex(j => /^(fleet|ac)$/.test(j.k)), regJob = () => regAt() >= 0; // also behind other jobs, which other requests may have put in front
 async function aircraftLog(req, env, url) {
   const reg = (url.searchParams.get('reg') || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!/^[A-Z0-9]{4,7}$/.test(reg)) return stop(400, 'bad request');
   if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
   try {
     if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); const now = Date.now(), send = o => json(JSON.stringify(o), 200, 'no-store'); let n = 25;
     if (now - P.regsAt > 216e5 && !P.jobs.some(j => /^(fleet|ac)$/.test(j.k))) { P.regsAt = now; P.jobs.unshift({ k: 'fleet' }); }
-    while (n && regJob()) { n--; const j = P.jobs.shift(); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } }
+    while (n && regJob()) { n--; const [j] = P.jobs.splice(regAt(), 1); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } }
     const ids = vaIds(reg).slice(0, 1); if (!ids.length) return send({ more: regJob(), known: false, data: [] });
     let e = LOGS.get(reg);
     if (!e || now - e.at > 6e5) {
