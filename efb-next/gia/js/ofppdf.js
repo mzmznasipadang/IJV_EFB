@@ -32,7 +32,8 @@ async function pdfPages(buf) {
     }
   }
   const list = [], walk = n => { const h = head(n); if (/\/Type\s*\/Pages\b/.test(h)) for (const k of (h.match(/\/Kids\s*\[([^\]]*)\]/)?.[1] || '').matchAll(/(\d+) \d+ R/g)) walk(+k[1]); else if (/\/Type\s*\/Page\b/.test(h)) list.push(h); };
-  const root = [...at.keys()].filter(n => /\/Type\s*\/Catalog\b/.test(head(n))).pop(); walk(+(head(root).match(/\/Pages\s+(\d+)/)?.[1] || 0));
+  // a joined PDF has several catalogs, the trailer names the right one
+  const root = [...s.matchAll(/\/Root\s+(\d+) \d+ R/g)].map(q => +q[1]).filter(n => at.has(n)).pop() ?? [...at.keys()].filter(n => /\/Type\s*\/Catalog\b/.test(head(n))).pop(); walk(+(head(root).match(/\/Pages\s+(\d+)/)?.[1] || 0));
   const pages = []; for (const h of list) { const q = h.match(/\/Contents\s*(\[[^\]]*\]|\d+ \d+ R)/), out = []; let c = ''; for (const k of (q?.[1] || '').matchAll(/(\d+) \d+ R/g)) c += await data(+k[1]) + '\n'; await text(h, c, out, 0, 0, 0); pages.push(out.sort((a, b) => b[0] - a[0] || a[1] - b[1])); }
   return pages;
 }
@@ -77,6 +78,20 @@ function pdfWx(pages) { // [kind, ICAO, reports]
   const out = []; for (const l of pages.flatMap(pdfRows).map(x => x.trim())) { const h = l.match(/^(.*?) ?AIRPORT\s*:\s*([A-Z]{4})$/); if (h) out.push([h[1], h[2], '']); else if (out.length && l && !/^(WEATHER BRIEFING|Upload time|PAGE \d|THE FOLLOWING|BADAN|BIDANG|WHICH)/.test(l)) out[out.length - 1][2] += ' ' + l; }
   return out.map(([k, i, t]) => { const r = t.trim().split(/(?=\b(?:TAF|METAR|SPECI)\b)/).map(x => x.trim().replace(/=$/, '')), f = q => r.filter(x => q.test(x)).join('\n'); return { k, icao: i, taf: f(/^TAF/), metar: f(/^(METAR|SPECI)/).replace(/^(METAR|SPECI) /, '') }; });
 }
+function pdfNav(lines, gen, firs) { // briefing inside the NAVBLUE package: METAR, TAF and NOTAMs of the aerodromes, then SIGMET and NOTAMs of the FIRs
+  const Y = new Date(gen).getUTCFullYear(), wx = {}, apt = {}, fir = {}, day = (t, y) => String(y).slice(-2) + p2(PDFMON.indexOf(t.slice(2, 5)) / 3 + 1) + t.slice(0, 2) + t.slice(5), end = n => { if (n) { n.text = n.body.join(n.sig ? ' ' : '\n'); if (!n.sig && !/\bE\)/.test(n.text)) n.text = `A) ${n.at} B) ${n.from} C) ${n.to}\nE) ${n.text}`; delete n.body; delete n.at; delete n.sig; } };
+  const near = t => { const d = [-1, 0, 1].map(k => Date.UTC(Y, new Date(gen).getUTCMonth() + k, +t.slice(0, 2), +t.slice(2, 4), +t.slice(4))).sort((a, b) => Math.abs(a - gen) - Math.abs(b - gen))[0]; return iso(d).replace(/-/g, '').slice(2) + t.slice(2); };
+  let n = null, rep = null, enr = 0, cur = firs[0] || ''; const isFir = new Set([...firs, ...lines.flatMap(l => l.match(/^([A-Z]{4}) SIGMET /)?.[1] || l.match(/^[A-Z].{24}([A-Z]{4}) +\d+ +\d+ +[\d.]+ +[A-Z]{3} /)?.[1] || [])]);
+  for (const l of lines) {
+    const w = l.match(/^(METAR|SPECI|TAF) +([A-Z]{4}) +(.*)/), s = l.match(/^([A-Z]{4}) (SIGMET \S+) VALID (\d{6})\/(\d{6})/), h = l.match(/^-\s+([A-Z]{4})\s+(?:[A-Z]{4} )?([A-Z]{1,2}\d{1,4}\/(\d\d))\s+(\d\d[A-Z]{3}\d{4})-(\d\d[A-Z]{3}\d{4}|PERM|UFN)(?: (\d{4}))?( EST)?/);
+    if (w) { end(n); n = null; rep = wx[w[2]] ||= {}; rep.k = w[1] === 'TAF' ? 'taf' : 'metar'; rep[rep.k] = (rep.k === 'taf' ? 'TAF ' : '') + w[2] + ' ' + w[3]; }
+    else if (s) { end(n); rep = null; enr = 1; cur = s[1]; (fir[cur] ||= []).push(n = { id: s[2], from: near(s[3]), to: near(s[4]), body: [l], sig: 1 }); }
+    else if (h) { end(n); rep = null; if (enr && isFir.has(h[1])) cur = h[1]; const to = enr ? fir[cur || h[1]] ||= [] : apt[h[1]] ||= []; to.push(n = { id: h[2], at: h[1], from: day(h[4], 2000 + +h[3]), to: h[5].length < 5 ? 'PERM' : day(h[5], h[6] || Y) + (h[7] || ''), body: [] }); }
+    else if (/^\s+\S/.test(l) || n?.sig && l === '-') { const t = l.trim().replace(/\s+/g, ' '); if (n) n.body.push(t); else if (rep) rep[rep.k] += ' ' + t; }
+    else if (l.trim()) { end(n); n = rep = null; if (/^NO (SIGMET|AIRMET|PIREP) REPORTS/.test(l)) enr = 1; }
+  }
+  end(n); return { wx: Object.entries(wx).map(([icao, r]) => ({ k: '', icao, metar: (r.metar || '').replace(/=$/, ''), taf: (r.taf || '').replace(/=$/, '') })), apt, firs: fir };
+}
 function parseOfp(pages) {
   const of = re => pages.filter(p => p.slice(0, 6).some(q => re.test(q[2]))), brief = of(/GARUDA INDONESIA BRIEF PAGE/);
   const lines = brief.flatMap(p => pdfRows(p).filter(l => !/^\s*(GARUDA INDONESIA BRIEF )?PAGE \d+ OF \d+/.test(l))), T = lines.join('\n'), g = (re, i = 1) => T.match(re)?.[i] ?? '', no = m => { throw new Error(m); };
@@ -94,10 +109,12 @@ function parseOfp(pages) {
   const wind = [], lv = { l: [] }; for (const l of lines) { if (/^ +(FL\d{3} +){3}/.test(l)) lv.l = l.match(/FL\d{3}/g).map(x => +x.slice(2)); const m = l.match(/^(\S+) +((?:\d{6}[PM]\d\d ?){3,})$/); if (m) wind.push([m[1], m[2].trim().split(/ +/).map((q, i) => [lv.l[i], +q.slice(0, 3), +q.slice(3, 6), pm(q.slice(6))])]); }
   wind.shift(); // the first row is the departure aerodrome
   const wps = pdfLog(lines.slice(rows[0], rows[1]), taxi, elev, wind), last = wps[wps.length - 1]; if (wps.length < 3 || last.id !== rt[2]) no('The navigation log in this PDF could not be read.');
-  const iata = i => g(new RegExp(`\\b([A-Z]{3})/${i}\\b`)), wx = pdfWx(of(/WEATHER BRIEFING/)), nt = pdfNotams(of(/NOTAM (PACKAGE|BRIEFING)/)), rep = i => wx.find(x => x.icao === i) || {};
+  const iata = i => g(new RegExp(`\\b([A-Z]{3})/${i}\\b`)), rf = [...new Set([...g(/^FIRS +(.*)/m).matchAll(/([A-Z]{4})\//g)].map(m => m[1]))], nav = pdfNav(lines, gen, rf), // rf: FIRs entered on the way, the one of the departure is not in it
+    until = pages.flat().map(q => q[2].match(/Valid Until : (\d{12})/)?.[1]).filter(Boolean).pop(), stale = until && until < iso(gen).replace(/-/g, '') + hm(gen).replace(':', ''), // attachments of another day are left out
+    wx = [...nav.wx, ...stale ? [] : pdfWx(of(/WEATHER BRIEFING/))], nt = stale ? { apt: {}, firs: {}, cut: 0 } : pdfNotams(of(/NOTAM (PACKAGE|BRIEFING)/)), rep = i => wx.find(x => x.icao === i) || {}; Object.assign(nt.apt, nav.apt); for (const k of Object.keys(nav.firs).sort((a, b) => rf.indexOf(a) - rf.indexOf(b))) nt.firs[k] = nav.firs[k];
   const ap = (i, p, e) => { const a = AP[i], d = rwdb().get(i); return { icao: i, iata: iata(i) || a?.iata || d?.iata || '', name: a?.name || d?.name || i, elev: e ?? a?.elev ?? d?.elev ?? 0, ta: a?.ta || 0, tl: 0, lat: p?.lat ?? a?.lat, lon: p?.lon ?? a?.lon, rwy: '', metar: rep(i).metar || '', taf: rep(i).taf || '', notams: nt.apt[i] || [] }; };
   const from = ap(rt[1], dmF(lines.slice(rows[0], rows[0] + 3).join(' ').match(/[NS]\d{4}\.\d ?[EW]\d{5}\.\d/)[0]), elev[0]), to = ap(rt[2], last, elev[1]);
-  const altns = []; lines.forEach((l, i) => { const m = l.match(/^([A-Z]{4}) +\d{3} +(\d{4}) +(\d{3}) +([PM]\d+) +(\d{3}) +(\d\d\.\d\d) +(\d{6})\s*$/); if (!m) return; let q = ''; while (lines[++i] && /^( {9})?[A-Z]/.test(lines[i])) q += ' ' + lines[i].trim();
+  const altns = []; lines.forEach((l, i) => { const m = l.match(/^([A-Z]{4}) +\d{3} +(\d{4}) +(\d{3}) +([PM]\d+) +(\d{3}) +(\d\d\.\d\d) +(\d{6})\s*$/); if (!m) return; let q = ''; while (lines[++i] && /^ {9}[A-Z]/.test(lines[i])) q += ' ' + lines[i].trim();
     const w = altns.length ? [] : pdfLog(lines.slice(rows[1] + 1, rows[2]), 0, [elev[1], elev[2] || 0], []); altns.push({ ...ap(m[1], w[w.length - 1], altns.length ? undefined : elev[2]), burn: +m[7], time: sHm(m[6]), dist: +m[2], ttk: +m[3], wc: pm(m[4]), fl: +m[5], wps: w, route: q.trim().replace(new RegExp(`^${rt[2]} | ${m[1]}$`, 'g'), '') }); });
   const good = altns.filter(a => a.lat != null), toc = wps.find(w => w.id === 'TOC') || wps.reduce((a, b) => b.fl > a.fl ? b : a), top = Math.max(...wps.map(w => w.fl)), crz = g(/CRZ-(\S+)/), sch = T.match(/CLB-(\S+) +CRZ-\S+ +DSC-(\S+)/);
   const sum = [...T.matchAll(/^(\S+) +\d{6} +(\d{6}) +(\d\d:\d\d) +(\d{3})\s*$/gm)], lvls = [0, 1, 2].map(i => i && sum[i] ? { ci: crz.replace(/\D/g, ''), burn: +sum[i][2], time: sHm(sum[i][3]), fl: +sum[i][4] - top + toc.fl } : null), corr = T.match(/IN TOW (\d+)KGS\/(\d+)KGS/), pf = T.match(/TRIPF INCL +([+-]?[\d.]+)PCT (\w+)/);
@@ -125,11 +142,19 @@ function ofpDate(o, day) { // the same flight on another date; clock times stay
   const d = day - Math.floor(o.std / 864e5) * 864e5, x = new Date(day); if (!d) return; o.std += d; o.sta += d; o.eta += d;
   o.fpl = o.fpl.replace(/DOF\/\d{6}/, 'DOF/' + String(x.getUTCFullYear()).slice(2) + p2(x.getUTCMonth() + 1) + p2(x.getUTCDate()));
 }
+async function pdfLive(o) { // METAR and TAF that the PDF does not have: latest real reports (BMKG, NOAA) as on the weather page
+  if (Math.abs(o.std - Date.now()) > 1296e5) return;
+  await Promise.all([o.from, o.to, ...o.altns.slice(0, 4)].filter(p => !p.metar || !p.taf).map(async p => { const r = await wqMetar(p.icao).catch(() => null); if (!r) return; for (const k of ['metar', 'taf']) if (!p[k] && r[k]) { p[k] = r[k].replace(/^METAR /, ''); p.live = r.src; } }));
+}
 function pdfDialog(err = '') {
   dialog('Import OFP PDF', `<p class="mu">Choose your OFP in the Garuda company layout. It is read on this device and not uploaded.</p><label class="f">OFP file<input type="file" id="opf" accept="application/pdf,.pdf"></label><p id="im" class="sm ${err ? 'bad' : 'mu'}" role="status">${esc(err)}</p>`, [['Cancel']]);
   $('#opf').onchange = async e => { const f = e.target.files[0]; if (!f) return; $('#im').className = 'mu sm'; $('#im').textContent = 'Reading…'; try { const h = parseOfp(await pdfPages(await f.arrayBuffer())); if ($('#opf')) pdfConfirm(h); } catch (x) { if ($('#opf')) pdfDialog('Not loaded: ' + (x instanceof TypeError || x instanceof RangeError ? 'the layout of this OFP could not be read.' : x.message)); } };
 }
+function pdfHas(o) { // what the PDF holds
+  const a = [o.from, o.to, ...o.altns], w = a.filter(p => p.metar || p.taf).length, fir = Object.values(o.pk.firs).flat(), sig = fir.filter(n => /^SIGMET/.test(n.id)).length, n = a.reduce((s, p) => s + p.notams.length, 0) + fir.length - sig;
+  return `Read from the PDF: weather of ${w} of ${a.length} aerodromes, ${n} NOTAMs, ${sig} SIGMETs. ${w < a.length ? 'Missing METAR and TAF are filled with the latest real reports when the flight is within 36 hours. ' : ''}${n ? '' : 'There is no source for missing NOTAMs: check them yourself.'}`;
+}
 function pdfConfirm(h) {
   const o = h.o, old = o.sta < Date.now(); let day = Math.floor(o.std / 864e5) * 864e5; if (old) { day = Math.floor(Date.now() / 864e5) * 864e5; if (day + o.std % 864e5 < Date.now()) day += 864e5; }
-  dialog(`${h.callsign} ${o.from.icao}–${o.to.icao}`, `<p>${esc(h.reg)} · ${esc(h.type)} · ETD ${hm(o.std)} UTC · FL${o.fl} · block fuel ${n0(o.f.block)} kg<br>${o.wps.length} waypoints, OFP of ${dmy(o.std)}, EDNO ${esc(p2(num(o.release)))}</p>${field('Flight date (UTC)', 'date', iso(day), 'type="date"')}<p class="mu sm">${old ? 'This OFP is for a past date, so the next possible date is filled in. ' : ''}${[o.from, o.to].some(p => p.taf || p.metar || p.notams.length) ? 'Weather and NOTAMs stay those of the OFP.' : 'This PDF has no weather and no NOTAMs. Get METAR and TAF on the Weather page and check the NOTAMs yourself.'}</p><p id="im" class="bad sm"></p>`, [['Cancel'], ['Import', 'p', v => { const d = Date.parse(v.date + 'T00:00Z'); if (isNaN(d)) { $('#im').textContent = 'Enter the date.'; return false; } ofpDate(o, d); setTimeout(() => takeSb(h)); }]]);
+  dialog(`${h.callsign} ${o.from.icao}–${o.to.icao}`, `<p>${esc(h.reg)} · ${esc(h.type)} · ETD ${hm(o.std)} UTC · FL${o.fl} · block fuel ${n0(o.f.block)} kg<br>${o.wps.length} waypoints, OFP of ${dmy(o.std)}, EDNO ${esc(p2(num(o.release)))}</p>${field('Flight date (UTC)', 'date', iso(day), 'type="date"')}<p class="mu sm">${old ? 'This OFP is for a past date, so the next possible date is filled in. ' : ''}${pdfHas(o)}</p><p id="im" class="bad sm"></p>`, [['Cancel'], ['Import', 'p', v => { const d = Date.parse(v.date + 'T00:00Z'); if (isNaN(d)) { $('#im').textContent = 'Enter the date.'; return false; } ofpDate(o, d); $('#im').className = 'mu sm'; $('#im').textContent = 'Loading…'; pdfLive(o).then(() => { if ($('#im')) takeSb(h); }); return false; }]]);
 }

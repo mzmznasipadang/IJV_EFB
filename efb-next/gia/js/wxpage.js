@@ -40,7 +40,7 @@ function wqMet(f, g) {
   const got = o => `${o.src || 'No source'} · received ${hm(o.at)} UTC`;
   return `${WQ.err.find || WQ.busy.find ? `<p class="${WQ.err.find ? 'bad' : 'mu'}" role="status">${esc(WQ.err.find || 'Searching…')}</p>` : ''}${WQ.find.map(id => { const o = WQ.met[id]; return o ? card(id, AP[id]?.name || '', 'Search', o.metar, o.taf, got(o), `<button class="btn s" data-a="wxDrop" data-k="${id}" aria-label="Remove ${id}">×</button>`) : ''; }).join('')}
 <div class="wqn"><b>Flight plan</b><button class="btn s" data-a="wxNew"${WQ.busy.all ? ' disabled' : ''}>${WQ.busy.all ? 'Loading…' : 'Get latest METAR / TAF'}</button></div>${WQ.err.all ? `<p class="bad" role="status">${esc(WQ.err.all)}</p>` : ''}
-${phases(f, g).map(([k, p]) => { const o = WQ.met[p.icao], n = o && (o.metar || o.taf); return card(p.icao, p.name, k, n && o.metar || p.metar, n && o.taf || p.taf, n ? got(o) : `From the flight plan of ${dmy(f.o.gen)} ${hm(f.o.gen)} UTC`); }).join('') || '<div class="card empty">No aerodrome in this group</div>'}`;
+${phases(f, g).map(([k, p]) => { const o = WQ.met[p.icao], n = o && (o.metar || o.taf); return card(p.icao, p.name, k, n && o.metar || p.metar, n && o.taf || p.taf, n ? got(o) : p.live ? `Missing in the OFP, latest report of ${p.live} at the import` : `From the flight plan of ${dmy(f.o.gen)} ${hm(f.o.gen)} UTC`); }).join('') || '<div class="card empty">No aerodrome in this group</div>'}`;
 }
 
 // ---- data of the charts ----
