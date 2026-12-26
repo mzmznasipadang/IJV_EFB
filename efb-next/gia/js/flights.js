@@ -111,7 +111,7 @@ act.flDo = e => {
   if (k === 'reopen') { f.closed = 0; f.rep.sign = null; removeLeg(f); toast('Flight reopened. Its entry in the flight history was withdrawn, the signed AML page stays.'); }
   if (k === 'dup') { const n = newFlight(f, structuredClone(f.o)); n.std += 864e5; n.sta += 864e5; S.flights[n.id] = n; toast('Copied to the next day'); }
   if (k === 'exp') download(`${f.callsign}-${iso(f.std)}.json`, JSON.stringify(f, null, 1));
-  if (k === 'del') return dialog('Remove this flight?', `<p>${esc(f.callsign)}, ${dmy(f.std)}, is deleted from this device. This cannot be undone.${f.closed ? ' Its AML page and the entry in the flight history stay.' : ''}</p>`, [['Cancel'], ['Remove', 'd', () => { delete S.flights[f.id]; if (S.cur === f.id) S.cur = null; if (S.view === f.id) S.view = null; }]]);
+  if (k === 'del') return dialog('Remove this flight?', `<p>${esc(f.callsign)}, ${dmy(f.std)}, is deleted from this device. This cannot be undone.${f.closed ? ' Its AML page and the entry in the flight history stay.' : ''}</p>`, [['Cancel'], ['Remove', 'd', () => { if (f.ls?.tx?.st === 'wait') lsAsk('', { id: f.id, off: true }); delete S.flights[f.id]; if (S.cur === f.id) S.cur = null; if (S.view === f.id) S.view = null; }]]);
   save(); render();
 };
 function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }

@@ -63,11 +63,12 @@ async function opsGet(env, path, put) {
   }
   const r = await fetch(VAMSYS + '/api/v3/operations' + path, { method: put ? 'PUT' : 'GET', headers: { Authorization: 'Bearer ' + ops.key, Accept: 'application/json', ...(put ? { 'Content-Type': 'application/json' } : {}) }, body: put ? JSON.stringify(put) : undefined }); if (r.status === 401) ops.until = 0; if (!r.ok) throw new Error('status ' + r.status); return put ? null : r.json();
 }
+async function flightMap(env) { if (Date.now() - live.at > 30000) live = { at: Date.now(), data: (await opsGet(env, '/flight-map')).data || [] }; return live.data; }
 async function liveFlights(req, env) { // answers are kept for 30 s, because vAMSYS allows 100 requests a minute for the whole airline
   if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
   try {
     if (!await isStaff(req, env)) return stop(403, 'staff only');
-    if (Date.now() - live.at > 30000) live = { at: Date.now(), data: (await opsGet(env, '/flight-map')).data || [] };
+    await flightMap(env);
     const users = [...new Set(live.data.map(f => f.pilot?.username).filter(Boolean))];
     if (users.some(u => !names.has(u)) && Date.now() - namesAt > 6e5) { // the flight map has no names, the pilot list has
       namesAt = Date.now(); try { for (let c = '', i = 0; i < 20; i++) { const j = await opsGet(env, '/pilots?page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : '')); for (const p of j.data || []) names.set(p.username, p.name); c = j.meta?.next_cursor; if (!c) break; } } catch (e) { /* the ID is shown instead */ }
@@ -230,6 +231,45 @@ async function telex(req, env, url) {
     await txPoll(env); const now = Date.now(), day = m => now - m.at < 864e5; TX.l = TX.l.filter(day); return send({ at: now, err: TX.err[url.searchParams.get('st')] || '', data: [...(await received(env)).filter(day), ...TX.l].sort((a, b) => a.at - b.at).slice(-200) });
   } catch (e) { return stop(500, e.message); } // not 502: Cloudflare replaces the text of a 502 with its own page
 }
+// Load sheet by ACARS (user, 2026-12-26): the pilot signs it in vGIA, this server sends it 30 to 50 s later through Hoppie, before the pushback, under the name of the real load control.
+// The flight must be online on Hoppie and, when vAMSYS shows it, stand still at the departure aerodrome; otherwise it is checked again every minute.
+// shortcut: jobs are in memory; after a restart vGIA sends a waiting load sheet again. The names of the phases before the pushback are not documented by vAMSYS, so the speed decides and the phase is logged
+const LS = new Map(), LSFROM = 'QUCGKXGGA';
+const lsOut = j => json(JSON.stringify(j ? { st: j.st, why: j.why, at: j.sent || 0, net: j.net || '' } : { st: 'none' }), 200, 'no-store');
+function lsText(b) { // built here from checked values, so that nobody can send another text
+  const ok = (v, re) => re.test(String(v ?? '')) ? String(v) : null, n = (v, a, z) => Number.isFinite(v) && v >= a && v <= z ? v : null, d = new Date(+b.sig || NaN), p = v => String(v).padStart(2, '0');
+  const flt = ok(b.flt, /^[A-Z0-9]{2,8}\/\d\d$/), fr = ok(b.fr, /^[A-Z]{3,4}$/), to = ok(b.to, /^[A-Z]{3,4}$/), tob = n(b.tob, 1, 700), zfw = n(b.zfw, 10000, 400000), mt = n(b.mt, 1, 60); if (!flt || !fr || !to || !tob || !zfw || !mt || !(Math.abs(Date.now() - d) < 1728e5)) return '';
+  const day = p(d.getUTCDate()) + 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ')[d.getUTCMonth()] + String(d.getUTCFullYear()).slice(2), mz = n(b.mz, 1, 60), stab = ok(b.stab, /^STAB[A-Z0-9 :\/.]{1,30}$/);
+  return [`LOADSHEET ${day} ${p(d.getUTCHours())}${p(d.getUTCMinutes())} E${n(b.ed, 1, 99) || 1}`, `${flt} ${fr} ${to}`, `TOB ${Math.round(tob)}`, `ZFW ${Math.round(zfw)}`, mz && `MACZFW ${mz.toFixed(1)}`, `MACTOW ${mt.toFixed(1)}`, stab].filter(Boolean).join('\n');
+}
+async function lsStep(j, env) {
+  const open = () => LS.get(j.key) === j && j.st === 'wait', end = (st, why) => { j.st = st; j.why = why; }; if (!open()) return;
+  try {
+    let f = null; try { f = (await flightMap(env)).find(x => x.booking?.callsign === j.cs && x.departureAirport?.icao === j.dep) || null; } catch (e) { /* no data: the signature and Hoppie decide */ }
+    if (!open()) return; const p = f?.progress || {}, ap = f?.departureAirport || {}, rad = Math.PI / 180;
+    if (f && f.pilot?.username && f.pilot.username.toUpperCase() !== j.by) return end('err', `vAMSYS shows ${j.cs} with another pilot`);
+    if (f && j.phase !== p.currentPhase) { j.phase = p.currentPhase; console.log('load sheet: phase', p.currentPhase, 'speed', p.groundSpeed); }
+    if (p.groundSpeed >= 2) return end('late', 'The aircraft was already moving');
+    if (p.latitude != null && ap.lat != null && Math.hypot(p.latitude - ap.lat, (p.longitude - ap.lon) * Math.cos(ap.lat * rad)) * 60 > 5) j.why = `vAMSYS does not show the aircraft at ${j.dep} yet`;
+    else {
+      const on = await hopOnline(env, j.cs), net = on.length > 1 ? on.find(n => n === String(f?.booking?.network || '').toUpperCase()) : on[0]; if (!open()) return;
+      if (!net) j.why = on.length ? `${j.cs} is online on both networks` : `${j.cs} is not online on Hoppie yet`;
+      else { j.st = 'send'; await hop(hopNets(env).find(n => n[0] === net)[1], LSFROM, 'telex', j.cs, j.text); end('sent', ''); j.sent = Date.now(); j.net = net; TX.names.set(`${net} ${LSFROM}`, j.sent); txKeep({ out: true, cs: j.cs, text: j.text, net, st: LSFROM, by: j.by }); return; }
+    }
+  } catch (e) { if (j.st === 'send') j.st = 'wait'; j.why = e.message; }
+  if (!open()) return; if (Date.now() > j.until) return end('late', 'Not sent within 12 hours'); setTimeout(lsStep, 60000, j, env);
+}
+async function loadsheet(req, env, url) { // body: the values of the load sheet, or off = the pilot has opened it again or left the block
+  if (!hopNets(env).length) return stop(503, 'not set up'); let who; try { who = await pilot(req, env); } catch (e) { return stop(500, 'No connection to vAMSYS'); } if (!who.id) return stop(403, 'Sign in with vAMSYS first');
+  const b = req.method === 'POST' ? await req.json().catch(() => null) : { id: url.searchParams.get('id') }, key = `${who.id} ${b?.id}`, old = LS.get(key); if (!/^[\w-]{1,40}$/.test(b?.id || '')) return stop(400, 'bad request');
+  if (req.method === 'GET') return lsOut(old);
+  if (b.off) { if (old?.st === 'wait') LS.delete(key); return lsOut(old?.st === 'wait' ? null : old); }
+  const text = lsText(b), cs = String(b.cs || ''), dep = String(b.dep || ''); if (!text || !/^[A-Z0-9]{3,10}$/.test(cs) || !/^[A-Z]{4}$/.test(dep)) return stop(400, 'Check the call sign and the load sheet');
+  if (old && old.text === text && old.cs === cs && /wait|send|sent/.test(old.st)) return lsOut(old); // the same edition goes out once
+  const now = Date.now(); for (const [k, x] of LS) if (now - x.made > 864e5) LS.delete(k);
+  if ([...LS.values()].filter(x => x.by === who.id && x.st === 'wait' && x.key !== key).length >= 5) return stop(409, 'Too many load sheets are waiting');
+  const j = { key, by: who.id, cs, dep, text, st: 'wait', why: 'OCC prepares the message', made: now, until: now + 432e5 }; LS.set(key, j); setTimeout(lsStep, 30000 + Math.random() * 20000, j, env); return lsOut(j);
+}
 // Aircraft database of OCC, the only one for OCC, MCC and vGIA. env.AIRCRAFT keeps it: get() gives the list, put(list) saves it. Staff change it, pilots read what vGIA needs
 const AC_TXT = 'airline name eng thr sfp msn tab hex selcal status sbId biasOn clb crz des wake eq xpdr pbn rmk'.split(' '), AC_NUM = 'sf sc sw sy dow mzfw mtow mlw fuel bias ci ceil etops wpax wbag'.split(' ');
 const AC_READ = 'reg type airline name eng thr sfp status sf sc sw sy dow mzfw mtow mlw fuel etops'.split(' '); let acJob = Promise.resolve();
@@ -266,6 +306,7 @@ export default {
     if (url.pathname === '/api/aircraft-state') return req.method === 'GET' || req.method === 'POST' ? aircraftState(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/aircraft') return req.method === 'GET' || req.method === 'POST' ? aircraft(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/telex') return req.method === 'GET' || req.method === 'POST' ? telex(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/loadsheet') return req.method === 'GET' || req.method === 'POST' ? loadsheet(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/stand') return req.method === 'GET' ? stand(req, env, url) : stop(405, 'bad request');
     return env.ASSETS.fetch(req);
   }

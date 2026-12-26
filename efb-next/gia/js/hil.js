@@ -95,7 +95,7 @@ function acLeave(f) {
 }
 function acTo(f, reg) {
   const from = f.reg; if (reg === from) return; acLeave(f); f.swap = { from: f.swap?.from || from, at: Date.now() }; if (f.swap.from === reg) delete f.swap;
-  Object.assign(f, { reg, sign: null, rev: null, to: {}, ld: {} }); for (const k of ['tk', 'lk', 'card', 'lcard']) delete f[k]; f.ls.sign = null; ac(reg, f.type);
+  Object.assign(f, { reg, sign: null, rev: null, to: {}, ld: {} }); for (const k of ['tk', 'lk', 'card', 'lcard']) delete f[k]; f.ls.sign = null; ac(reg, f.type); lsSync();
 }
 act.acSwap = () => {
   const f = F(); if (!amlPreOk(f)) return; const l = acFree(f);

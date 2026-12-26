@@ -89,8 +89,39 @@ PAGES.loadsheet = f => {
 <p class="opf">Grey values are filled in automatically. Type a value to replace it, clear it to go back.</p>
 <table class="lst"><tr><th></th><th>Actual</th><th>Maximum</th><th>Margin</th></tr>${row('Dry operating weight', l.dow)}${row('Traffic load', l.pld)}${row('Zero fuel weight', l.zfw, T.mzfw)}${row('Take-off fuel', l.u.tkof)}${row('Take-off weight', l.tow, T.mtow)}${row('Trip fuel', l.u.trip)}${row('Landing weight', l.law, T.mlw)}</table>
 <div class="lsm">${msg.map(m => `<p class="${m[0]}">${m[1]}</p>`).join('')}</div></div>
-<div class="opt"><div>${s.sign ? `<span>Released by ${esc(s.sign.name)}, ${hm(s.sign.at)} UTC</span>` : (b => todo.length ? `<div class="why" tabindex="0" aria-describedby="ls-why">${b}<div class="tip" id="ls-why" role="tooltip"><b>Not ready to release</b><ul>${todo.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div></div>` : b)(`<button data-a="lsSign" aria-pressed="true" ${todo.length ? 'disabled' : ''}>Release and sign</button>`)}</div><div>${s.sign && !f.closed && !f.t.out ? '<button data-a="lsOpen">Change load sheet</button>' : ''}</div></div></div>`;
+<div class="opt"><div>${s.sign ? `<span>Released by ${esc(s.sign.name)}, ${hm(s.sign.at)} UTC</span>${lsTxt(s.tx)}` : (b => todo.length ? `<div class="why" tabindex="0" aria-describedby="ls-why">${b}<div class="tip" id="ls-why" role="tooltip"><b>Not ready to release</b><ul>${todo.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div></div>` : b)(`<button data-a="lsSign" aria-pressed="true" ${todo.length ? 'disabled' : ''}>Release and sign</button>`)}</div><div>${s.sign && !f.closed && !f.t.out ? (!s.tx || /err|late/.test(s.tx.st) ? '<button data-a="lsSend">Send by ACARS</button>' : '') + '<button data-a="lsOpen">Change load sheet</button>' : ''}</div></div></div>`;
   return `<div class="tk2 ls2"><section>${left}</section><section><div class="tdb"><h2>LOADSHEET</h2><div class="lsp"><div class="lsl">${LOGO()}</div><pre>${esc(lsText(f, R))}</pre><div class="lsf">FLIGHT SIMULATION ONLY</div></div></div></section></div>`;
 };
-act.lsSign = () => { const f = F(); dialog('Release the load sheet', field('Name', 'n', cptOf(f)), [['Cancel'], ['Release', 'p', v => { if (!v.n) return false; f.ls.sign = { name: v.n, at: Date.now() }; }]]); };
-act.lsOpen = () => { const f = F(); f.ls.sign = null; f.sign = null; f.ls.ed = (f.ls.ed || 1) + 1; save(); render(); toast('Load sheet open. The flight must be accepted again.'); };
+act.lsSign = () => { const f = F(); dialog('Release the load sheet', field('Name', 'n', cptOf(f)), [['Cancel'], ['Release', 'p', v => { if (!v.n) return false; f.ls.sign = { name: v.n, at: Date.now() }; act.lsSend(); }]]); };
+act.lsOpen = () => { const f = F(); f.ls.sign = null; f.sign = null; f.ls.ed = (f.ls.ed || 1) + 1; save(); render(); toast('Load sheet open. The flight must be accepted again.'); lsSync(); };
+
+// ACARS (user, 2026-12-26): the signed load sheet goes to the server (loadsheet in worker.js), which sends it to the aircraft 30 to 50 s later, before the pushback. f.ls.tx = state of the message
+const lsSig = f => f.ls.sign ? `${f.ls.sign.at} ${f.callsign}` : '';
+function lsMsg(f) {
+  const R = lsCalc(f), { l } = R, o = f.o, b7 = isB738(f), des = p => String(p.iata || p.icao || '').toUpperCase(), mt = b7 ? R.mtow : R.cg;
+  return { id: f.id, cs: f.callsign.toUpperCase().replace(/\s/g, ''), dep: o.from.icao, flt: `${f.callsign.toUpperCase().replace(/\s/g, '').replace(/^GIA/, 'GA')}/${dmy(f.std).slice(0, 2)}`, fr: des(o.from), to: des(o.to), ed: f.ls.ed || 1, sig: f.ls.sign.at, tob: l.pax + R.crew[0] + R.crew[1], zfw: Math.round(l.zfw), mz: b7 ? R.mzfw : null, mt, stab: R.trim ? `STAB:${b7 ? `${P38(f).rating(f.reg)} FLAP ${R.flap}` : 'ALL'} ${R.trim} UP` : '' };
+}
+async function lsAsk(q, body) { // the state of the message, or null = ask again later
+  try {
+    const key = typeof VA !== 'undefined' && VA.linked() ? await VA.key() : '', r = await fetch(`${HOME}api/loadsheet${q}`, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }), j = await r.json().catch(() => null);
+    if (r.ok) return j; if (r.status === 404 || r.status === 503) return { st: 'err', why: 'works in the online EFB only' }; return r.status < 500 ? { st: 'err', why: j?.error || 'not accepted' } : null;
+  } catch (e) { return null; }
+}
+let lsBusy = false, lsMore = false;
+async function lsSync() {
+  if (lsBusy) { lsMore = true; return; } lsBusy = true; let ch = false;
+  try {
+    for (const f of Object.values(S.flights)) {
+      const x = f.ls?.tx; if (x?.st !== 'wait') continue; const sig = lsSig(f), off = !sig || f.closed || f.t.out; let j;
+      if (off) j = await lsAsk('', { id: f.id, off: true });
+      else { if (x.sig === sig) j = await lsAsk('?id=' + encodeURIComponent(f.id)); if (x.sig !== sig || j?.st === 'none') { j = await lsAsk('', lsMsg(f)); if (j && lsSig(f) === sig) x.sig = sig; } }
+      if (f.ls.tx !== x || !off && lsSig(f) !== sig) { lsMore = true; continue; } const was = x.st + x.why;
+      if (!j) x.why = 'no connection to the server'; else if (off && j.st === 'none') { if (sig) Object.assign(x, { st: 'late', why: 'The aircraft had left the block' }); else delete f.ls.tx; } else Object.assign(x, { st: j.st === 'send' ? 'wait' : j.st, why: j.why || '', at: j.at || 0, net: j.net || '' });
+      if (f.ls.tx !== x || was !== x.st + x.why) { ch = true; if (x.st === 'sent') toast(`Load sheet sent to ${f.callsign} by ACARS`); else if (x.st === 'late' && sig) toast('Load sheet not sent by ACARS. ' + x.why); }
+    }
+  } finally { lsBusy = false; }
+  if (ch) { save(); if (page === 'loadsheet' && !typing()) render(); } if (lsMore) { lsMore = false; lsSync(); }
+}
+const lsTxt = x => !x ? '' : `<span>ACARS: ${esc(x.st === 'sent' ? `sent ${hm(x.at)} UTC, ${x.net}` : x.st === 'wait' ? 'waiting. ' + (x.why || 'OCC prepares the message') : 'not sent, ' + x.why)}</span>`;
+act.lsSend = () => { const f = F(); if (!f.ls.sign || f.closed || f.t.out) return; f.ls.tx = { sig: '', st: 'wait', why: '' }; save(); render(); lsSync(); };
+setInterval(lsSync, 15000);
