@@ -61,7 +61,7 @@ async function opsGet(env, path, put, how = 'PUT') {
     const r = await fetch(VAMSYS + '/oauth/token', { method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.VAMSYS_OPS_ID, client_secret: env.VAMSYS_OPS_SECRET, scope: env.VAMSYS_WRITE === 'on' ? '*' : 'ops:read' }) }), j = r.ok ? await r.json() : null;
     if (!j?.access_token) throw new Error('sign-in'); ops = { key: j.access_token, until: Date.now() + (j.expires_in - 300) * 1000 };
   }
-  const r = await fetch(VAMSYS + '/api/v3/operations' + path, { method: put ? how : 'GET', headers: { Authorization: 'Bearer ' + ops.key, Accept: 'application/json', ...(put ? { 'Content-Type': 'application/json' } : {}) }, body: put ? JSON.stringify(put) : undefined }); if (r.status === 401) ops.until = 0; if (!r.ok) throw Object.assign(new Error('status ' + r.status), { why: r.status === 422 ? await opsWhy(r) : '' }); return put ? null : r.json();
+  const r = await fetch(VAMSYS + '/api/v3/operations' + path, { method: put ? how : 'GET', headers: { Authorization: 'Bearer ' + ops.key, Accept: 'application/json', ...(put ? { 'Content-Type': 'application/json' } : {}) }, body: put ? JSON.stringify(put) : undefined }); if (r.status === 401) ops.until = 0; if (!r.ok) throw Object.assign(new Error('status ' + r.status), { why: `${r.status}, ${await opsWhy(r)}` }); return put ? null : r.json();
 }
 async function opsWhy(r) { const j = await r.json().catch(() => null); return (Object.entries(j?.errors || {}).map(([k, v]) => `${k}: ${[v].flat().join(' ')}`).join('\n') || String(j?.message || 'no reason given')).slice(0, 600); } // what vAMSYS does not accept
 async function flightMap(env) { if (Date.now() - live.at > 30000) live = { at: Date.now(), data: (await opsGet(env, '/flight-map')).data || [] }; return live.data; }
@@ -147,19 +147,20 @@ async function aircraftLog(req, env, url) {
 // Lines of others ([MX-AUTO] and [AOG-AUTO] of the tool vamsys-tdz) are never changed and are given back as "held", so that MCC sees them before it decides.
 const MCCTAG = '[MCC]';
 async function aircraftState(req, env, url) {
-  if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
+  if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up'); let reg0 = '';
   try {
     const who = await pilot(req, env); if (!who.ok) return stop(403, 'staff only'); const post = req.method === 'POST', b = post ? await req.json().catch(() => null) : null;
-    const reg = String((post ? b?.reg : url.searchParams.get('reg')) || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); const add = post ? b?.add === true : url.searchParams.has('add'), sb = post ? b?.sb === true : url.searchParams.has('sb'); if (!/^[A-Z0-9]{4,7}$/.test(reg) || post && !add && !sb && typeof b.out !== 'boolean') return stop(400, 'bad request'); const write = env.VAMSYS_WRITE === 'on'; if (post && !write) return stop(503, 'read only');
+    const reg = reg0 = String((post ? b?.reg : url.searchParams.get('reg')) || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); const add = post ? b?.add === true : url.searchParams.has('add'), sb = post ? b?.sb === true : url.searchParams.has('sb'); if (!/^[A-Z0-9]{4,7}$/.test(reg) || post && !add && !sb && typeof b.out !== 'boolean') return stop(400, 'bad request'); const write = env.VAMSYS_WRITE === 'on'; if (post && !write) return stop(503, 'read only');
     if (add) { const n = await vaNew(env, reg); if (post) { vaAdded.add(reg); try { await opsGet(env, `/fleet/${n.id}/aircraft`, n.ac, 'POST'); } catch (e) { if (/^status 4/.test(e.message)) vaAdded.delete(reg); throw e; } P.regsAt = 0; console.log('fleet: added', reg, who.id); } return json(JSON.stringify({ fleet: n.fleet, ac: n.ac, write }), 200, 'no-store'); }
     if (sb) {
-      const path = await vaPath(env, reg), a = P.occ?.get(reg); if (!a) return stop(404, 'unknown'); const d = await vaSb(env, path, a); if (!post) return json(JSON.stringify({ now: d.now, next: d.next, write }), 200, 'no-store');
+      const path = await vaPath(env, reg), a = P.occ?.get(reg); if (!a) return stop(404, 'unknown'); const only = post ? Object.keys(b.next || {}) : null; if (only && !only.length) return stop(400, 'bad request'); const d = await vaSb(env, path, a, only); if (!post) return json(JSON.stringify({ now: d.now, next: d.next, write }), 200, 'no-store');
       if (JSON.stringify(b.now) !== JSON.stringify(d.now) || JSON.stringify(b.next) !== JSON.stringify(d.next)) return stop(409, 'changed'); // not what the staff member has seen
-      await opsGet(env, path, d.body); console.log('fleet: SimBrief values', reg, who.id); return json(JSON.stringify({ now: (await vaSb(env, path, a)).now, next: d.next, write }), 200, 'no-store');
+      await opsGet(env, path, d.body); console.log('fleet: SimBrief values', reg, who.id); return json(JSON.stringify({ now: (await vaSb(env, path, a, only)).now, next: d.next, write }), 200, 'no-store');
     }
     const path = await vaPath(env, reg), get = async () => (await opsGet(env, path)).data; let a = await get(); if (post) { await vaSet(env, path, a, b.out, b.out ? b.note || 'Out of service' : '', who.id); a = await get(); }
     const l = vaLines(a); return json(JSON.stringify({ out: !!a.hide_in_phoenix, mcc: l.find(x => x.startsWith(MCCTAG)) || '', held: l.filter(vaHeld), write }), 200, 'no-store');
-  } catch (e) { if (e.why) { console.log('fleet: refused by vAMSYS', e.why); return json(JSON.stringify({ error: 'refused', why: e.why }), 422, 'no-store'); } return e.message === 'loading' ? stop(503, 'loading') : /^(double|unknown|exists|no fleet|unit)$/.test(e.message) ? stop(404, e.message) : stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
+  } catch (e) { if (e.why) { // with code 422, because Cloudflare puts its own page in place of a 502
+    console.log('fleet: refused by vAMSYS', reg0, e.why); return json(JSON.stringify({ error: 'refused', why: e.why }), 422, 'no-store'); } return e.message === 'loading' ? stop(503, 'loading') : /^(double|unknown|exists|no fleet|unit)$/.test(e.message) ? stop(404, e.message) : stop(500, e.message === 'sign-in' ? 'key' : e.message); }
 }
 // An aircraft of OCC that is not in vAMSYS yet: the fleet and the name are those of the aircraft of the same type and seats there. An unclear answer of vAMSYS is not repeated, or it would be there twice
 const vaAdded = new Set();
@@ -171,10 +172,10 @@ async function vaNew(env, reg) {
 }
 // Data of OCC as SimBrief override of the aircraft (user, 2026-12-26). now = values in vAMSYS, next = those of OCC (empty fields are left out), body = what is sent: the overrides as they are there with next put in.
 // The cost index is not sent, it depends on the route. vAMSYS has no field for the taxi fuel: it stands in the SimBrief profile.
-async function vaSb(env, path, a) {
+async function vaSb(env, path, a, only) { // only = send just these values
   const v = (await opsGet(env, path + '?weight_unit=kg')).data, o = v.simbrief_overrides || {}; if (o.weight_unit && o.weight_unit !== 'kg') throw new Error('unit');
   const all = { ...o, acdata: { ...o.acdata }, dispatch: { ...o.dispatch }, weight_unit: 'kg' }, body = { weight_unit: 'kg', simbrief_overrides: all }, now = {}, next = {}, code = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const put = (to, k, val, read = x => x) => { if (val == null || val === '' || Number.isNaN(val)) return; const old = (to === body ? v : to)[k]; now[k] = old == null || old === '' ? null : read(typeof val === 'number' ? +old : String(old)); next[k] = to[k] = val; }, num = x => +x > 0 ? +x : null;
+  const put = (to, k, val, read = x => x) => { if (val == null || val === '' || Number.isNaN(val) || only && !only.includes(k)) return; const old = (to === body ? v : to)[k]; now[k] = old == null || old === '' ? null : read(typeof val === 'number' ? +old : String(old)); next[k] = to[k] = val; }, num = x => +x > 0 ? +x : null;
   const i18 = String(a.rmk || '').match(/FPL item 18: *([^\n]*?)\.?(?:\n|$)/)?.[1].split(/, */) || [], ac = all.acdata, d = all.dispatch; // "FPL item 18: NAV/RNP2, PER/C." in the remarks of OCC
   put(body, 'selcal', code(a.selcal), code); put(body, 'hexcode', code(a.hex), code);
   for (const [k, f] of [['oew', 'dow'], ['mzfw', 'mzfw'], ['mtow', 'mtow'], ['mlw', 'mlw'], ['maxfuel', 'fuel'], ['ceiling', 'ceil']]) put(ac, k, num(a[f]));
