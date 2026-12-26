@@ -61,7 +61,7 @@ async function opsGet(env, path, put, how = 'PUT') {
     const r = await fetch(VAMSYS + '/oauth/token', { method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.VAMSYS_OPS_ID, client_secret: env.VAMSYS_OPS_SECRET, scope: env.VAMSYS_WRITE === 'on' ? '*' : 'ops:read' }) }), j = r.ok ? await r.json() : null;
     if (!j?.access_token) throw new Error('sign-in'); ops = { key: j.access_token, until: Date.now() + (j.expires_in - 300) * 1000 };
   }
-  const r = await fetch(VAMSYS + '/api/v3/operations' + path, { method: put ? how : 'GET', headers: { Authorization: 'Bearer ' + ops.key, Accept: 'application/json', ...(put ? { 'Content-Type': 'application/json' } : {}) }, body: put ? JSON.stringify(put) : undefined }); if (r.status === 401) ops.until = 0; if (!r.ok) throw Object.assign(new Error('status ' + r.status), { why: `${r.status}, ${await opsWhy(r)}` }); return put ? null : r.json();
+  const r = await fetch(VAMSYS + '/api/v3/operations' + path, { method: put ? how : 'GET', headers: { Authorization: 'Bearer ' + ops.key, Accept: 'application/json', ...(put ? { 'Content-Type': 'application/json' } : {}) }, body: put ? JSON.stringify(put) : undefined }); if (r.status === 401) ops.until = 0; if (!r.ok) throw Object.assign(new Error('status ' + r.status), { why: `${r.status}, ${await opsWhy(r)}`, sent: put }); return put ? null : r.json();
 }
 async function opsWhy(r) { const j = await r.json().catch(() => null); return (Object.entries(j?.errors || {}).map(([k, v]) => `${k}: ${[v].flat().join(' ')}`).join('\n') || String(j?.message || 'no reason given')).slice(0, 600); } // what vAMSYS does not accept
 async function flightMap(env) { if (Date.now() - live.at > 30000) live = { at: Date.now(), data: (await opsGet(env, '/flight-map')).data || [] }; return live.data; }
@@ -160,7 +160,7 @@ async function aircraftState(req, env, url) {
     const path = await vaPath(env, reg), get = async () => (await opsGet(env, path)).data; let a = await get(); if (post) { await vaSet(env, path, a, b.out, b.out ? b.note || 'Out of service' : '', who.id); a = await get(); }
     const l = vaLines(a); return json(JSON.stringify({ out: !!a.hide_in_phoenix, mcc: l.find(x => x.startsWith(MCCTAG)) || '', held: l.filter(vaHeld), write }), 200, 'no-store');
   } catch (e) { if (e.why) { // with code 422, because Cloudflare puts its own page in place of a 502
-    console.log('fleet: refused by vAMSYS', reg0, e.why); return json(JSON.stringify({ error: 'refused', why: e.why }), 422, 'no-store'); } return e.message === 'loading' ? stop(503, 'loading') : /^(double|unknown|exists|no fleet|unit)$/.test(e.message) ? stop(404, e.message) : stop(500, e.message === 'sign-in' ? 'key' : e.message); }
+    console.log('fleet: refused by vAMSYS', reg0, e.why); return json(JSON.stringify({ error: 'refused', why: e.why, sent: e.sent }), 422, 'no-store'); } return e.message === 'loading' ? stop(503, 'loading') : /^(double|unknown|exists|no fleet|unit)$/.test(e.message) ? stop(404, e.message) : stop(500, e.message === 'sign-in' ? 'key' : e.message); }
 }
 // An aircraft of OCC that is not in vAMSYS yet: the fleet and the name are those of the aircraft of the same type and seats there. An unclear answer of vAMSYS is not repeated, or it would be there twice
 const vaAdded = new Set();
@@ -174,7 +174,7 @@ async function vaNew(env, reg) {
 // The cost index is not sent, it depends on the route. vAMSYS has no field for the taxi fuel: it stands in the SimBrief profile.
 async function vaSb(env, path, a, only) { // only = send just these values
   const v = (await opsGet(env, path + '?weight_unit=kg')).data, o = v.simbrief_overrides || {}; if (o.weight_unit && o.weight_unit !== 'kg') throw new Error('unit');
-  const all = { ...o, acdata: { ...o.acdata }, dispatch: { ...o.dispatch }, weight_unit: 'kg' }, body = { weight_unit: 'kg', simbrief_overrides: all }, now = {}, next = {}, code = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const all = { ...o, acdata: { ...o.acdata }, dispatch: { ...o.dispatch } }, body = {}, now = {}, next = {}, code = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const put = (to, k, val, read = x => x) => { if (val == null || val === '' || Number.isNaN(val) || only && !only.includes(k)) return; const old = (to === body ? v : to)[k]; now[k] = old == null || old === '' ? null : read(typeof val === 'number' ? +old : String(old)); next[k] = to[k] = val; }, num = x => +x > 0 ? +x : null;
   const i18 = String(a.rmk || '').match(/FPL item 18: *([^\n]*?)\.?(?:\n|$)/)?.[1].split(/, */) || [], ac = all.acdata, d = all.dispatch; // "FPL item 18: NAV/RNP2, PER/C." in the remarks of OCC
   put(body, 'selcal', code(a.selcal), code); put(body, 'hexcode', code(a.hex), code);
@@ -183,8 +183,10 @@ async function vaSb(env, path, a, only) { // only = send just these values
   put(ac, 'cat', a.wake); put(ac, 'engines', a.eng); put(ac, 'equip', a.eq); put(ac, 'transponder', a.xpdr); put(ac, 'pbn', a.pbn && 'PBN/' + a.pbn); put(ac, 'per', i18.find(x => /^PER\/[A-E]$/.test(x))?.slice(4)); put(ac, 'extrarmk', i18.filter(x => !x.startsWith('PER/')).join(' '));
   if (typeof a.bias === 'number') put(d, 'fuelfactor', (1 + a.bias / 100).toFixed(3), x => (+x).toFixed(3));
   put(d, 'climb', a.clb); put(d, 'descent', a.des); put(d, 'etopsruleselector', a.etops ? String(a.etops) : ''); put(d, 'contpct', '0.05/15'); put(d, 'resvrule', '30'); // fuel policy: 5 % or 15 minutes, final reserve 30 minutes
-  return { now, next, body };
+  delete all.weight_unit; const so = filled(all); if (so) body.simbrief_overrides = so; return { now, next, body }; // kilograms are the default of vAMSYS
 }
+// Without empty fields and empty parts: vAMSYS answered 500 when they were sent back
+const filled = o => { const l = Object.entries(o).map(([k, v]) => [k, v && typeof v === 'object' && !Array.isArray(v) ? filled(v) : v]).filter(([, v]) => v != null && v !== ''); return l.length ? Object.fromEntries(l) : null; };
 const vaLines = a => String(a.internal_remarks || '').split('\n').filter(Boolean), vaHeld = l => /^\[(MX|AOG)-AUTO\]/.test(l);
 async function vaPath(env, reg) { // address of an aircraft in vAMSYS
   await fleetLoad(env); const ids = vaIds(reg); if (!ids.length || ids.length > 1 && !P.occ) throw new Error(ids.length ? 'double' : 'unknown'); return `/fleet/${P.fleet.get(ids[0])}/aircraft/${ids[0]}`;
