@@ -1,0 +1,63 @@
+// Sign-in with vAMSYS (OAuth, authorization code with PKCE) and the bookings and PIREPs of the pilot.
+// Everything runs in the browser of the pilot. Read access only. API description: https://vamsys.io/docs/pilot
+'use strict';
+const VKEY = 'ijv-vamsys-1', VBASE = 'https://vamsys.io', VSCOPE = 'identity:basic pilot:read flights:read';
+const LOCALHOST = ['localhost', '127.0.0.1'].includes(location.hostname); // own computer: the test mode with a typed IJV ID is allowed
+// Who is signed in, from the state of the home page: how = 'va' (vAMSYS) or 'test'
+const signedIn = h => h?.how === 'va' ? VA.linked() : h?.how === 'test' && LOCALHOST && !!h.code;
+const VA = {
+  on: () => !!VAMSYS_CLIENT,
+  tok() { try { return JSON.parse(localStorage.getItem(VKEY)); } catch (e) { return null; } },
+  linked() { return VA.on() && !!VA.tok()?.refresh; },
+  back: () => location.origin + location.pathname.replace(/index\.html$/, ''), // must be registered in vAMSYS exactly like this
+  b64: b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  async login() {
+    const rnd = n => VA.b64(crypto.getRandomValues(new Uint8Array(n))), verifier = rnd(48), state = rnd(24);
+    sessionStorage.setItem(VKEY, JSON.stringify({ verifier, state }));
+    const challenge = VA.b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    location.assign(VBASE + '/oauth/authorize?' + new URLSearchParams({ client_id: VAMSYS_CLIENT, redirect_uri: VA.back(), response_type: 'code', scope: VSCOPE, state, code_challenge: challenge, code_challenge_method: 'S256' }));
+  },
+  async grant(data) {
+    const r = await fetch(VBASE + '/oauth/token', { method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ client_id: VAMSYS_CLIENT, ...data }) }), j = await r.json().catch(() => ({}));
+    if (r.ok && j.access_token) { localStorage.setItem(VKEY, JSON.stringify({ access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in - 60) * 1000 })); return true; }
+    if ((r.status === 400 || r.status === 401) && (!data.refresh_token || VA.tok()?.refresh === data.refresh_token)) localStorage.removeItem(VKEY); // consent withdrawn or code no longer valid
+    return false;
+  },
+  async callback() { // back from the vAMSYS consent page: true, false, or null when this is an ordinary start
+    const q = new URLSearchParams(location.search); if (!q.has('state') || !(q.has('code') || q.has('error'))) return null;
+    let s = null; try { s = JSON.parse(sessionStorage.getItem(VKEY)); } catch (e) { /* handled below */ } sessionStorage.removeItem(VKEY); history.replaceState(null, '', location.pathname);
+    if (!VA.on() || !s || s.state !== q.get('state') || !q.has('code')) return false;
+    return VA.grant({ grant_type: 'authorization_code', redirect_uri: VA.back(), code: q.get('code'), code_verifier: s.verifier }).catch(() => false);
+  },
+  async get(path, full) {
+    let t = VA.tok(); if (!t) throw new Error('signed out');
+    // One page at a time: the home page and an airline EFB may be open together, and a refresh key works once
+    const renew = () => navigator.locks.request(VKEY, async () => { const n = VA.tok(); if (n && n.access !== t.access) { t = n; return; } if (!await VA.grant({ grant_type: 'refresh_token', refresh_token: t.refresh })) throw new Error(VA.tok() ? 'no answer' : 'signed out'); t = VA.tok(); });
+    if (Date.now() > t.exp) await renew();
+    const call = () => fetch(VBASE + '/api/v3/pilot' + path, { headers: { Authorization: 'Bearer ' + t.access, Accept: 'application/json' } });
+    let r = await call(); if (r.status === 401) { await renew(); r = await call(); }
+    if (!r.ok) throw new Error('error ' + r.status); const j = await r.json(); return full ? j : j.data;
+  },
+  async key() { if (Date.now() > (VA.tok()?.exp || 0)) await VA.who(); return VA.tok()?.access || ''; }, // valid access key, for the own server
+  async who() { return String((await VA.get('/profile'))?.username || '').toUpperCase(); }, // IJV ID of the pilot
+  async plans(line) { // SimBrief plans linked to the next bookings of an airline (404: not dispatched yet)
+    const b = (await VA.get('/bookings?filter[status]=current&sort=departure_time&page[size]=10')).filter(x => !x.deleted_at && !x.pirep_id && String(x.callsign || '').toUpperCase().startsWith(line)).slice(0, 3);
+    const r = await Promise.all(b.map(x => VA.get('/bookings/' + x.id + '/simbrief').catch(() => null))); return r.map(x => x?.ofp_data).map(x => typeof x === 'string' ? JSON.parse(x) : x).filter(x => x?.navlog);
+  },
+  async plan(id) { const x = (await VA.get('/bookings/' + id + '/simbrief').catch(e => { if (/404/.test(e.message)) return null; throw e; }))?.ofp_data; return typeof x === 'string' ? JSON.parse(x) : x || null; },
+  async load() { // next booking, or else the last flight
+    const time = x => Date.parse(x || '') || 0, pack = x => ({ id: x.id, callsign: String(x.callsign || x.flight_number || '').toUpperCase(), std: time(x.departure_time), sta: time(x.arrival_time), block: (x.block_time || 0) * 60, from: VAMSYS_AIRPORTS[x.departure_id] || '', to: VAMSYS_AIRPORTS[x.arrival_id] || '' });
+    const b = (await VA.get('/bookings?filter[status]=current&sort=departure_time&page[size]=10')).filter(x => !x.deleted_at && !x.pirep_id), out = { at: Date.now(), next: b.length ? pack(b[0]) : null, last: null };
+    if (!b.length) { const p = await VA.get('/pireps?sort=-id&page[size]=1'); if (p.length) out.last = pack(p[0]); }
+    return out;
+  },
+  // PIREPs since a moment and the open bookings, for the Crew Roster. vAMSYS gives aerodromes as numbers: ap keeps the ICAO codes learned from the SimBrief plans of the flights
+  async history(ap, since) {
+    const time = x => Date.parse(x || '') || 0, log = [], known = { ...VAMSYS_AIRPORTS, ...ap }; let c = '';
+    for (let i = 0; i < 10; i++) { const j = await VA.get('/pireps?sort=-id&page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : ''), true); log.push(...(j.data || [])); c = j.meta?.next_cursor; if (!c || time(log.at(-1)?.departure_time) < since) break; }
+    const book = (await VA.get('/bookings?filter[status]=current&sort=departure_time&page[size]=50')).filter(x => !x.deleted_at && !x.pirep_id), good = log.filter(x => !x.deleted_at && !/reject|invalid/i.test(x.status || '') && time(x.departure_time) >= since); let n = 0;
+    for (const x of [...book, ...good]) { const id = x.booking_id || (book.includes(x) ? x.id : 0); if (!id || known[x.departure_id] && known[x.arrival_id]) continue; if (n++ >= 8) break; const o = await VA.plan(id).catch(() => null); if (o?.origin?.icao_code && o.destination?.icao_code) { known[x.departure_id] = o.origin.icao_code; known[x.arrival_id] = o.destination.icao_code; } }
+    const pack = x => { const std = time(x.departure_time), m = x.block_time > 1440 ? x.block_time / 60 : x.block_time || 0; return { id: x.id, callsign: String(x.callsign || x.flight_number || '').toUpperCase(), std, sta: m ? std + m * 6e4 : time(x.arrival_time), from: known[x.departure_id] || '', to: known[x.arrival_id] || '' }; };
+    return { log: good.map(pack), book: book.map(pack), ap: known };
+  }
+};

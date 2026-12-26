@@ -1,0 +1,17 @@
+name: ijv-efb-next
+
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${EFB_NEXT_PORT:-8082}:8080"
+    environment:
+      VAMSYS_OPS_ID: "${VAMSYS_OPS_ID:-}"
+      VAMSYS_OPS_SECRET: "${VAMSYS_OPS_SECRET:-}"
+      VAMSYS_WRITE: "${VAMSYS_WRITE:-}"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:8080/privacy"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
