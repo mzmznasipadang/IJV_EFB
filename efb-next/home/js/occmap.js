@@ -2,7 +2,7 @@
 // Live data: api/live on the own server (deploy/worker.js), which reads the flight map of the vAMSYS Operations API. The key of that API stays on the server.
 // Squawk: vAMSYS does not give it. It comes from the public flight lists of VATSIM and IVAO, for flights with the same call sign near the same position.
 // Weather layers: js/wx.js and the aerodromes of js/airports.js of vGIA (/gia/), so that both maps are the same.
-// Telex: api/telex on the own server talks to Hoppie with the codes of the airline, so that any number of staff can be on duty as OCC and all see the same messages.
+// Telex: api/telex on the own server talks to Hoppie with the codes of the airline, so that any number of staff can be on duty and all see the same messages.
 'use strict';
 const TXKEY = 'ijv-telex-1';
 const OM = { x: .82, y: .5, z: 4, fit: false, l: [], at: 0, sample: false, err: '', sel: 0, hov: 0, telex: false, to: '', text: '', on: '', busy: false, poll: 0, polled: 0, perr: '', hid: 0, timer: 0, wt: false, sqs: {}, sqe: '', em: '' }; // centre in world units 0..1, zoom, flights
@@ -163,7 +163,7 @@ function omShow() { // everything that follows the flights; the text being typed
 }
 
 // ---- selected flight and telex ----
-const station = () => 'OCC'; // the one call sign of all staff (user, 2026-12-25), the same as in worker.js
+const station = () => 'IJVOPS'; // the one call sign of all staff, the same as in worker.mjs and in the current EFB
 const omClean = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 .,:/()?+'-]+/g, ' ').replace(/ +/g, ' ').trim();
 function omPanel() { // builds the panel for another flight or another view
   const f = omSel(), e = $('#omp'); if (!e) return; e.hidden = !f; if (!f) return omDraw();

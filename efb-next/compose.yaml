@@ -10,11 +10,19 @@ services:
       VAMSYS_OPS_ID: "${VAMSYS_OPS_ID:-${VAMSYS_OPS_CLIENT_ID:-}}"
       VAMSYS_OPS_SECRET: "${VAMSYS_OPS_SECRET:-${VAMSYS_OPS_CLIENT_SECRET:-}}"
       VAMSYS_WRITE: "${VAMSYS_WRITE:-}"
-      # Telex of OCC; the same logon codes as the current EFB, with another station name (OCC)
+      # Telex of OCC; the same logon codes and station as the current EFB
       HOPPIE_LOGON: "${HOPPIE_LOGON:-}"
       HOPPIE_LOGON_VATSIM: "${HOPPIE_LOGON_VATSIM:-}"
+    volumes:
+      - acars:/var/lib/ijv-acars:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:8080/privacy"]
       interval: 15s
       timeout: 5s
       retries: 3
+
+volumes:
+  # staff inbox, written by the Hoppie pollers of the current EFB
+  acars:
+    name: ijv-efb_acars
+    external: true
