@@ -187,42 +187,35 @@ async function stand(req, env, url) {
     return json(JSON.stringify({ stand: hit.split('|')[2] || '' }), 200, 'no-store');
   } catch (e) { return stop(502, 'no data'); }
 }
-// Telex of OCC through Hoppie's ACARS, for all staff together. Hoppie gives a call sign to one logon code at a time, so the server sends and
-// receives with the codes of the airline (HOPPIE_LOGON for IVAO, HOPPIE_LOGON_VATSIM) and every staff member sees the same messages.
-// shortcut: the messages of 24 h are in memory and Hoppie is asked only while a staff page is open; use a volume when a restart loses too much
-const HOPPIE = 'https://www.hoppie.nl/acars/system/connect.html', STATION = 'OCC', TX = { l: [], next: 0, job: null, at: 0, err: '' };
+// Telex of OCC through Hoppie's ACARS, for all staff together, with the station and the codes of the current EFB (HOPPIE_LOGON for IVAO, HOPPIE_LOGON_VATSIM).
+// Hoppie gives a message once only, so this server never polls: the pollers of the current EFB do, and env.INBOX reads the staff inbox they write.
+// shortcut: sent messages are in memory and lost on a restart; use a volume when that loses too much
+const HOPPIE = 'https://www.hoppie.nl/acars/system/connect.html', STATION = 'IJVOPS'; let sentTx = [];
 const hopNets = env => [['IVAO', env.HOPPIE_LOGON], ['VATSIM', env.HOPPIE_LOGON_VATSIM]].filter(([, k], i, l) => k && l.findIndex(x => x[1] === k) === i);
 async function hop(logon, type, to, packet = '') { // answers "ok ..." or "error {reason}"
   let t; try { const r = await fetch(HOPPIE, { method: 'POST', body: new URLSearchParams({ logon, from: STATION, to, type, packet }), signal: AbortSignal.timeout(10000) }); t = r.ok ? (await r.text()).trim() : ''; } catch (e) { throw new Error('No connection to Hoppie'); }
-  if (/in use/i.test(t)) throw new Error(`${STATION} is still in use with a personal logon code. All staff must reload the EFB`);
   if (!/^ok\b/i.test(t)) throw new Error('Hoppie: ' + (t.replaceAll(logon, '').replace(/^error\s*/i, '').replace(/[{}]/g, '').slice(0, 100) || 'no answer')); return t.slice(2).trim();
 }
-const txKeep = m => { m = { id: crypto.randomUUID(), at: Date.now(), ...m }; TX.l.push(m); return m; };
-function txPoll(env) { // Hoppie wants one request in 45 to 75 s; staff who ask in between share the last answer
-  if (Date.now() < TX.next) return TX.job; TX.next = Date.now() + 45000 + Math.random() * 30000;
-  return TX.job = (async () => {
-    const bad = []; await Promise.all(hopNets(env).map(async ([net, k]) => {
-      try { for (const [, cs, type, text] of (await hop(k, 'poll', 'SERVER')).matchAll(/\{([\w-]+) (\w+) \{([^}]*)\}\}/g)) if (type.toLowerCase() === 'telex') txKeep({ out: false, cs: cs.toUpperCase(), text: text.trim(), net }); } catch (e) { bad.push(`${net}: ${e.message}`); }
-    })); TX.at = Date.now(); TX.err = bad.join('. ');
-  })();
+async function received(env) { // rows { time (s), from, text, network: ivao or vatsim }
+  return JSON.parse(await env.INBOX()).map(m => ({ id: [m.time, m.network, m.from, m.text].join('|'), at: m.time * 1000, out: false, cs: m.from, text: m.text, net: (m.network || 'ivao').toUpperCase() }));
 }
 async function hopOnline(env, cs) { // the networks on which this call sign is logged on. A ping does not put our station online
   const bad = [], l = await Promise.all(hopNets(env).map(async ([net, k]) => { try { return (await hop(k, 'ping', 'SERVER', cs)).toUpperCase().split(/[^A-Z0-9_-]+/).includes(cs) ? net : ''; } catch (e) { bad.push(e.message); return ''; } }));
   const on = l.filter(Boolean); if (!on.length && bad.length) throw new Error(bad[0]); return on;
 }
 async function telex(req, env, url) {
-  const send = o => json(JSON.stringify(o), 200, 'no-store'), okCs = cs => /^[A-Z0-9]{3,10}$/.test(cs); if (!hopNets(env).length) return stop(503, 'not set up'); let who;
-  try { who = await pilot(req, env); } catch (e) { return stop(502, 'No connection to vAMSYS'); } if (!who.ok) return stop(403, 'staff only');
+  const send = o => json(JSON.stringify(o), 200, 'no-store'), okCs = cs => /^[A-Z0-9]{3,10}$/.test(cs); if (!hopNets(env).length || !env.INBOX) return stop(503, 'not set up'); let who;
+  try { who = await pilot(req, env); } catch (e) { return stop(500, 'No connection to vAMSYS'); } if (!who.ok) return stop(403, 'staff only');
   try {
     if (req.method === 'POST') {
       const b = await req.json().catch(() => null), to = String(b?.to || ''), text = String(b?.text || '').toUpperCase().replace(/[^A-Z0-9 .,:/()?+'-]+/g, ' ').replace(/ +/g, ' ').trim(); if (!okCs(to) || !text || text.length > 220) return stop(400, 'Check the call sign and the message');
       const on = await hopOnline(env, to), net = on.length > 1 ? on.find(n => n === b.net) : on[0]; // the same call sign on both networks can be two pilots
       if (!net) return stop(409, on.length ? `${to} is online on both networks. Select the flight on the Live Map` : `${to} is not online on Hoppie`);
-      await hop(hopNets(env).find(n => n[0] === net)[1], 'telex', to, text); return send({ m: txKeep({ out: true, cs: to, text, net, by: who.id }) });
+      await hop(hopNets(env).find(n => n[0] === net)[1], 'telex', to, text); const m = { id: crypto.randomUUID(), at: Date.now(), out: true, cs: to, text, net, by: who.id }; sentTx.push(m); return send({ m });
     }
     const cs = url.searchParams.get('ping'); if (cs != null) return okCs(cs) ? send({ nets: await hopOnline(env, cs) }) : stop(400, 'Check the call sign');
-    await txPoll(env); TX.l = TX.l.filter(m => Date.now() - m.at < 864e5).slice(-200); return send({ at: TX.at, err: TX.err, data: TX.l });
-  } catch (e) { return stop(502, e.message); }
+    const now = Date.now(), day = m => now - m.at < 864e5; sentTx = sentTx.filter(day); return send({ at: now, err: '', data: [...(await received(env)).filter(day), ...sentTx].sort((a, b) => a.at - b.at).slice(-200) });
+  } catch (e) { return stop(500, e.message); } // not 502: Cloudflare replaces the text of a 502 with its own page
 }
 export default {
   async fetch(req, env) {
