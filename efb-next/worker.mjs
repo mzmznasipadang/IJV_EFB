@@ -78,12 +78,20 @@ async function liveFlights(req, env) { // answers are kept for 30 s, because vAM
 }
 
 // Position of every aircraft = arrival aerodrome of its last PIREP. The work is done in steps of 12 requests (limits of vAMSYS and of Cloudflare); more = ask again
-const P = { at: 0, regsAt: 0, regs: new Map(), fleet: new Map(), last: new Map(), ap: new Map(), top: 0, jobs: [] };
+const P = { at: 0, regsAt: 0, regs: new Map(), fleet: new Map(), ac: new Map(), run: 0, fly: 0, ok: false, last: new Map(), ap: new Map(), top: 0, jobs: [] };
+async function fleetStep(j, page) { // fleets and aircraft of vAMSYS
+  if (j.k === 'fleet') { if (!j.c) P.run++; const r = await page('/fleet?', j.c), next = r.meta?.next_cursor; if (next) P.jobs.unshift({ k: 'fleet', c: next }); for (const f of r.data || []) P.jobs.unshift({ k: 'ac', f: f.id, t: f.code || '', h: !!f.hide_in_phoenix, p: f.max_pax }); return; }
+  const r = await page('/fleet/' + j.f + '/aircraft?', j.c), next = r.meta?.next_cursor; if (next) P.jobs.unshift({ ...j, c: next });
+  for (const a of r.data || []) { const reg = String(a.registration || '').toUpperCase().trim(); P.fleet.set(a.id, j.f); P.regs.set(a.id, reg.replace(/[^A-Z0-9]/g, '')); P.ac.set(a.id, { run: P.run, reg, type: j.t, name: a.name || '', pax: a.passengers ?? j.p ?? '', selcal: a.selcal || '', hex: a.hexcode || '', fh: j.h, hide: !!a.hide_in_phoenix, rem: a.internal_remarks || '' }); }
+}
+async function fleetLoad(env, age = 216e5) {
+  const now = Date.now(); let n = 25; if (now - P.regsAt > age && !P.jobs.some(j => /^(fleet|ac)$/.test(j.k))) { P.regsAt = now; P.jobs.unshift({ k: 'fleet' }); }
+  while (n-- && regJob()) { const j = P.jobs.shift(); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } } if (regJob()) throw new Error('loading');
+}
 async function posStep(env, j) {
   const page = (p, c) => opsGet(env, p + 'page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : ''));
   if (j.k === 'ap') { try { const d = (await opsGet(env, '/airports/' + j.id)).data || {}; P.ap.set(j.id, { icao: d.icao || d.iata || '', name: d.name || '' }); } catch (e) { if (e.message !== 'status 404') throw e; P.ap.set(j.id, { icao: '', name: '' }); } return; }
-  if (j.k === 'fleet') { const r = await page('/fleet?', j.c), next = r.meta?.next_cursor; if (next) P.jobs.unshift({ k: 'fleet', c: next }); for (const f of r.data || []) P.jobs.unshift({ k: 'ac', f: f.id }); return; }
-  if (j.k === 'ac') { const r = await page('/fleet/' + j.f + '/aircraft?', j.c), next = r.meta?.next_cursor; for (const a of r.data || []) { P.fleet.set(a.id, j.f); P.regs.set(a.id, String(a.registration || '').toUpperCase().replace(/[^A-Z0-9]/g, '')); } if (next) P.jobs.unshift({ ...j, c: next }); return; }
+  if (j.k === 'fleet' || j.k === 'ac') { P.fly++; try { await fleetStep(j, page); } finally { P.fly--; } if (!P.fly && !regJob()) { for (const [i, a] of P.ac) if (a.run !== P.run) { P.ac.delete(i); P.regs.delete(i); P.fleet.delete(i); } P.ok = true; } return; } // aircraft that are no longer in vAMSYS are dropped
   const r = await page('/pireps?sort=-id&', j.c); let end = !r.meta?.next_cursor || j.n >= 15; // newest first
   for (const p of r.data || []) {
     if (p.id <= j.stop) { end = true; break; } j.max = Math.max(j.max, p.id); if (!p.aircraft_id || !p.arrival_airport_id || /reject|invalid/i.test(p.status || '') || (P.last.get(p.aircraft_id)?.id || 0) >= p.id) continue;
@@ -144,20 +152,34 @@ async function aircraftState(req, env, url) {
 }
 const vaLines = a => String(a.internal_remarks || '').split('\n').filter(Boolean), vaHeld = l => /^\[(MX|AOG)-AUTO\]/.test(l);
 async function vaPath(env, reg) { // address of an aircraft in vAMSYS
-  const now = Date.now(); let n = 25; if (now - P.regsAt > 216e5 && !P.jobs.some(j => /^(fleet|ac)$/.test(j.k))) { P.regsAt = now; P.jobs.unshift({ k: 'fleet' }); }
-  while (n-- && regJob()) { const j = P.jobs.shift(); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } }
-  if (regJob()) throw new Error('loading'); const ids = [...P.regs].filter(([, r]) => r === reg).map(([i]) => i); if (ids.length !== 1) throw new Error(ids.length ? 'double' : 'unknown'); return `/fleet/${P.fleet.get(ids[0])}/aircraft/${ids[0]}`;
+  await fleetLoad(env); const ids = [...P.regs].filter(([, r]) => r === reg).map(([i]) => i); if (ids.length !== 1) throw new Error(ids.length ? 'double' : 'unknown'); return `/fleet/${P.fleet.get(ids[0])}/aircraft/${ids[0]}`;
 }
-const vaSet = (env, path, a, hide, note, by) => opsGet(env, path, { hide_in_phoenix: hide, internal_remarks: [...vaLines(a).filter(l => !l.startsWith(MCCTAG)), ...(note ? [`${MCCTAG} ${note.replace(/[^\x20-\x7E]+/g, ' ').trim().slice(0, 120)} (${by}, ${new Date().toISOString().slice(0, 16)}Z)`] : [])].join('\n') || null });
+async function vaSet(env, path, a, hide, note, by) {
+  const rem = [...vaLines(a).filter(l => !l.startsWith(MCCTAG)), ...(note ? [`${MCCTAG} ${note.replace(/[^\x20-\x7E]+/g, ' ').trim().slice(0, 120)} (${by}, ${new Date().toISOString().slice(0, 16)}Z)`] : [])].join('\n'); await opsGet(env, path, { hide_in_phoenix: hide, internal_remarks: rem || null });
+  const x = P.ac.get(a.id); if (x) Object.assign(x, { hide, rem });
+}
+// Aircraft of vAMSYS for MCC and vGIA, sent with the AML when something has changed. k: why it cannot be booked: mx = maintenance and aog = AOG (marks of the tool vamsys-tdz or of staff), out = hidden without a reason,
+// '' = in service, or hidden only because the AML says so (d.va). Pilots get only the aircraft with a k, without the remarks.
+const FL = { true: { s: '', v: '' }, false: { s: '', v: '' } };
+function fleetList(d, staff) {
+  if (!P.ok) return null; const m = new Map();
+  for (const a of P.ac.values()) {
+    const l = vaLines({ internal_remarks: a.rem }), held = l.find(vaHeld) || '', own = l.find(x => x.startsWith(MCCTAG)) || '', key = Object.keys(d.va || {}).find(r => r.replace(/[^A-Z0-9]/g, '') === a.reg.replace(/[^A-Z0-9]/g, ''));
+    const k = !a.hide && !a.fh ? '' : held ? held.startsWith('[MX') ? 'mx' : 'aog' : key && !d.va[key].was && !a.fh ? '' : own ? 'aog' : 'out', o = m.get(a.reg);
+    if (o) { o.d = (o.d || 1) + 1; if (!k) Object.assign(o, { k: '', w: '' }); } else m.set(a.reg, { r: a.reg, t: a.type, n: a.name, p: a.pax, s: a.selcal, x: a.hex, k, w: k ? (held || own).replace(/^\[[^\]]*\] ?/, '').replace(/ ?\(auto\)$/, '') : '' });
+  }
+  const l = [...m.values()].filter(a => a.r && (staff || a.k)).map(a => staff ? a : { r: a.r, k: a.k }), s = JSON.stringify(l), c = FL[staff]; if (s !== c.s) Object.assign(c, { s, v: crypto.randomUUID().slice(0, 8) }); return { v: c.v, l };
+}
 
 // vAMSYS follows the AML: an aircraft in the hangar or AOG is out of service there until MCC returns it to service. Called every minute by server.mjs and after each change.
 // d.va = { reg: { was } } holds the aircraft that were taken out of service here; was = already hidden before, for another reason, so it stays hidden afterwards
 let vaBusy = false; const vaWait = new Map();
 export async function amlTick(env) {
-  if (vaBusy || !env.AML || env.VAMSYS_WRITE !== 'on' || !env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return; vaBusy = true;
+  if (vaBusy || !env.AML || !env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return; vaBusy = true;
   const use = fn => { const r = amlJob.then(async () => { const d = await env.AML.get(); await env.AML.put(d, !!d && fn(d)); }); amlJob = r.catch(() => { }); return r; };
   try {
-    const todo = [];
+    try { await fleetLoad(env, 6e5); } catch (e) { if (e.message !== 'loading') console.error('aml: fleet', e.message); } // aircraft of vAMSYS, read again every 10 min
+    if (env.VAMSYS_WRITE !== 'on') return; const todo = [];
     await use(d => {
       const save = amlAge(env, d), down = new Map(); d.va ??= {}; for (const [, p] of Object.values(d.p)) if (p.st === 'shop' && (!down.has(p.reg) || p.aog)) down.set(p.reg, p);
       for (const [reg, p] of down) if (!Object.hasOwn(d.va, reg)) todo.push([reg, `${p.aog ? `AOG until ${new Date(p.aog.until).toISOString().slice(0, 10)}` : 'In hangar'}: ${p.ata || ''} ${p.text || ''}`]); for (const reg in d.va) if (!down.has(reg)) todo.push([reg, '', d.va[reg].was]); return save;
@@ -385,7 +407,7 @@ async function amlShared(req, env) {
     const n0 = same && b.all === who.ok ? b.n : 0, l = Object.values(d.p), last = (x, n) => x.sort((a, z) => z[1].at - a[1].at).slice(0, n), get = new Set(l.filter(([n, p]) => back.has(p.id) || (n0 ? n > n0 : open(p))));
     if (!n0 && who.ok) for (const x of last(l.filter(([, p]) => !open(p) && p.at > Date.now() - 864e7), 1500)) get.add(x);
     if (!who.ok) for (const r of b.regs) for (const x of last(l.filter(([, p]) => p.reg === r && !open(p)), 60)) get.add(x);
-    const pages = [...get].map(([n, p]) => { if (who.ok || own(p)) return [n, p]; const { pre0, ...q } = p; return [n, { ...q, by: p.src === 'mcc' ? 'MCC' : '' }]; }), res = json(str({ id: who.id, e: d.e, n: d.n, all: who.ok, fresh: !n0, redo: !same, seq: d.seq, no, pages }), 200, 'no-store'); // other pilots see the IJV ID, never the name
+    const pages = [...get].map(([n, p]) => { if (who.ok || own(p)) return [n, p]; const { pre0, ...q } = p; return [n, { ...q, by: p.src === 'mcc' ? 'MCC' : '' }]; }), fl = fleetList(d, who.ok), res = json(str({ id: who.id, ...(fl && fl.v !== b.f ? { fleet: fl } : {}), e: d.e, n: d.n, all: who.ok, fresh: !n0, redo: !same, seq: d.seq, no, pages }), 200, 'no-store'); // other pilots see the IJV ID, never the name
     await env.AML.put(d, save); if (save) setTimeout(amlTick, 0, env); return res;
   }).catch(e => { console.error('aml', e.message); return stop(500, 'The server could not save the AML'); });
 }

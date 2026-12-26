@@ -51,13 +51,14 @@ const limTxt = s => { const l = lims(s), w = (n, t) => n && `${n} ${t}${n > 1 ? 
 function amlUsed(p) { const m = new Map(); for (const q of amlDb().pages) if (q.reg === p.reg && q.fid && q.fid !== p.fid && q.st !== 'void' && q.at > p.at && !(q.pre && !q.wr)) m.set(q.fid, q.ft || 0); return { f: (p.u0?.f || 0) + m.size, h: (p.u0?.h || 0) + [...m.values()].reduce((a, b) => a + b, 0) / 3600 }; }
 const amlDueTxt = p => { const l = lims(p.lim), u = l.f || l.h ? amlUsed(p) : null; return [p.due && 'due ' + amlDay(p.due), l.f && `${u.f} of ${l.f} flight${l.f > 1 ? 's' : ''} used`, l.h && `${u.h.toFixed(1)} of ${l.h} flight hours used`].filter(Boolean).join(' · ') || 'next maintenance'; };
 const amlOver = p => { if (p.st !== 'hil') return false; const l = lims(p.lim), u = l.f || l.h ? amlUsed(p) : null; return !!(p.due && amlIso(Date.now()) > p.due || l.f && u.f >= l.f || l.h && u.h >= l.h); };
+const amlVa = reg => amlDb().fleet?.l.find(a => a.r === reg), AMLVA = { mx: 'maintenance', aog: 'AOG', out: 'hidden' }; // aircraft in vAMSYS; k = out of service there for another reason than the AML
 const amlAogOf = reg => amlPages(reg, 'shop').filter(p => p.aog).sort((a, b) => b.aog.until - a.aog.until)[0];
 const amlSpan = ms => { const m = Math.max(0, Math.floor(ms / 6e4)); return m >= 2880 ? `${Math.floor(m / 1440)} days` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 const amlLate2 = p => p.st === 'shop' && !!p.aog && Date.now() > p.aog.until; // AOG longer than expected
 const amlLeft = p => p.st !== 'shop' ? amlSpan(amlDl(p) - Date.now()) + ' left' : p.aog ? amlLate2(p) ? amlSpan(Date.now() - p.aog.until) + ' overdue' : amlSpan(p.aog.until - Date.now()) + ' left' : amlSpan(Date.now() - (p.inAt || p.at)) + ' in hangar';
 function amlStatus(reg) {
-  const a = amlPages(reg, 'shop', 'review', 'hil'), g = amlAogOf(reg), has = s => a.some(p => p.st === s);
-  return g ? { k: 'bad', t: `Unserviceable · AOG, expected back ${amlDay(amlIso(g.aog.until))}` } : has('shop') ? { k: 'bad', t: 'Unserviceable · in hangar' } : has('review') ? { k: 'bad', t: 'Waiting for MCC review' } : a.some(amlOver) ? { k: 'bad', t: 'Unserviceable · HIL overdue' } : has('hil') ? { k: 'warn', t: 'Serviceable · MEL' } : { k: 'ok', t: 'Serviceable' };
+  const a = amlPages(reg, 'shop', 'review', 'hil'), g = amlAogOf(reg), v = amlVa(reg)?.k, has = s => a.some(p => p.st === s);
+  return g ? { k: 'bad', t: `Unserviceable · AOG, expected back ${amlDay(amlIso(g.aog.until))}` } : has('shop') ? { k: 'bad', t: 'Unserviceable · in hangar' } : v === 'mx' || v === 'aog' ? { k: 'bad', t: `Unserviceable · ${AMLVA[v]} in vAMSYS` } : has('review') ? { k: 'bad', t: 'Waiting for MCC review' } : a.some(amlOver) ? { k: 'bad', t: 'Unserviceable · HIL overdue' } : v ? { k: 'warn', t: 'Hidden in vAMSYS, ask MCC' } : has('hil') ? { k: 'warn', t: 'Serviceable · MEL' } : { k: 'ok', t: 'Serviceable' };
 }
 const amlState = p => p.st === 'nil' ? ['', 'NIL'] : p.st === 'review' ? ['warn', 'Waiting for MCC'] : p.st === 'shop' ? ['bad', p.aog ? 'AOG' : 'In hangar'] : p.st === 'hil' ? amlOver(p) ? ['bad', 'HIL overdue'] : ['warn', 'HIL'] : p.st === 'void' ? ['', 'Withdrawn'] : ['ok', p.cl ? `Closed, seq ${amlSeq(p.cl.seq)}` : 'Closed'];
 // ETOPS approval after the Hold Item List: '' = the type never flies under ETOPS here
