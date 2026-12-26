@@ -81,6 +81,13 @@ const amlStep = (p, k, at) => { (p.log ??= []).push([k, at]); }; // when the pag
 function amlHil(p, at, by, note = '') { p.st = 'hil'; amlStep(p, 'hil', at); p.due = amlDueOf(p); amlAct(p, `TRANSFERRED TO HIL. ${p.mel || p.cat ? `REF MEL ${p.mel || ''} CAT ${p.cat}.`.replace('  ', ' ') : 'NON-AIRWORTHINESS ITEM, NEXT MAINTENANCE.'}${p.due ? ` DUE ${amlDay(p.due)}.` : ''}${p.lim && !/^\d+d$/.test(p.lim) ? ` LIMIT ${limTxt(p.lim).toUpperCase()}.` : ''}${note ? ' ' + note : ''}`, at, by); }
 function amlShop(p, at, by, note = '') { p.st = 'shop'; p.inAt = at; delete p.aog; amlStep(p, 'shop', at); amlAct(p, `${note ? note + ' ' : ''}TROUBLESHOOTING, AIRCRAFT TO HANGAR.`, at, by); }
 function amlAog(p, at, by, days, part) { if (p.st !== 'shop') p.inAt = at; p.st = 'shop'; p.aog = { days, until: at + days * 864e5, part }; amlStep(p, 'aog', at); amlAct(p, `AIRCRAFT ON GROUND, SPARE PART NOT AVAILABLE${part ? ': ' + part : ''}. EXPECTED BACK ${amlDay(amlIso(p.aog.until))}.`, at, by); }
+// Hard landing (user, 2026-12-26): limits and expected time of the inspection, the same as in the tool vamsys-tdz. The server (hardStep in worker.js) opens a page for each PIREP beyond a limit;
+// the aircraft is in the hangar until MCC returns it to service
+const AMLHARD = [{ t: 'SEVERE HARD LANDING', fpm: -800, g: 2.3, h: 72 }, { t: 'HARD LANDING', fpm: -600, g: 2, h: 24 }], amlHardOf = (fpm, g) => AMLHARD.find(x => fpm != null && fpm <= x.fpm || g != null && g >= x.g);
+function amlHard(p) { // p: page with hl { fpm, g }; false = within the limits
+  const x = amlHardOf(p.hl.fpm, p.hl.g); if (!x) return false; const v = [p.hl.fpm != null && p.hl.fpm + ' FPM', p.hl.g != null && p.hl.g + ' G'].filter(Boolean).join(' / ');
+  Object.assign(p, { ata: '05', text: `${x.t}${p.arr ? ' AT ' + p.arr : ''}, ${v}.`, sub: 'HARD LANDING', src: 'mcc', by: 'ACARS', ...amlMel() }); amlShop(p, p.at, 'AUTO', `INSPECTION REQUIRED, ABOUT ${x.h} HOURS.`); return true;
+}
 function amlAdd(d, p) { // gives the next number of the aircraft and sends the page on its way
   const n = d.seq[p.reg] || 0; p.id ??= Date.now().toString(36) + Math.random().toString(36).slice(2, 7); p.seq = n; d.seq[p.reg] = (n + 1) % 100; p.at ??= Date.now();
   if (!p.st) { if (!p.text) p.st = 'nil'; else { const [st, why] = amlFate(d, p); if (st === 'hil') amlHil(p, p.at, 'AUTO'); else if (st === 'shop') amlShop(p, p.at, 'AUTO', p.cat === '–' ? 'NO DISPATCH UNDER MEL.' : 'MEL LIMIT REACHED.'); else { p.st = 'review'; amlStep(p, 'review', p.at); } } }
@@ -127,7 +134,7 @@ function amlGen(p) {
   const a = rnd(p.id), k = rnd([p.reg, p.ata, p.mel, p.text].join('|')), dg = (r, n) => Array.from({ length: n }, (_, i) => i ? r(10) : 1 + r(9)).join(''), L = 'ABCDEFGHJKLMNPRSTUVWXY', T = p.text.toUpperCase(), A = p.act.text || '';
   const g = { wo: 'WO' + amlDate(p.act.at).slice(4) + dg(a, 7), ms: 'MS' + dg(a, 6), insp: L[a(L.length)] + dg(a, 2) }, pn = (p.ata || '00') + dg(k, 5) + '-' + (1 + k(9)), e = T.match(/ENG(?:INE)?\.?\s*(?:NO\.?|#)?\s*([12])\b/);
   if (p.rel) {
-    g.mh = '0' + (1 + a(6)) + ['00', '15', '30', '45'][a(4)]; if (/REPLAC|INSTALL/i.test(A) || !/RESET|CLEAN|NO FAULT|TEST(ED)? OK|ADJUST/i.test(A)) Object.assign(g, { pn, pos: e ? 'E' + e[1] : /\bLEFT\b|\bLH\b/.test(T) ? 'LH' : /\bRIGHT\b|\bRH\b/.test(T) ? 'RH' : '0' + (1 + k(2)), sin: L[a(L.length)] + L[a(L.length)] + dg(a, 6), sout: L[a(L.length)] + L[a(L.length)] + dg(a, 6) });
+    g.mh = '0' + (1 + a(6)) + ['00', '15', '30', '45'][a(4)]; if (/REPLAC|INSTALL/i.test(A) || !p.hl && !/RESET|CLEAN|NO FAULT|TEST(ED)? OK|ADJUST/i.test(A)) Object.assign(g, { pn, pos: e ? 'E' + e[1] : /\bLEFT\b|\bLH\b/.test(T) ? 'LH' : /\bRIGHT\b|\bRH\b/.test(T) ? 'RH' : '0' + (1 + k(2)), sin: L[a(L.length)] + L[a(L.length)] + dg(a, 6), sout: L[a(L.length)] + L[a(L.length)] + dg(a, 6) });
   } else if (p.st !== 'shop' || p.aog) { g.pn = pn; g.mh = ['0030', '0045', '0100'][a(3)]; } // deferred or AOG: the part is ordered, nothing is replaced yet
   return g;
 }

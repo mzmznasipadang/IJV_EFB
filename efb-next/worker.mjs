@@ -211,23 +211,38 @@ function fleetList(d, staff) {
 }
 
 // vAMSYS follows the AML: an aircraft in the hangar or AOG is out of service there until MCC returns it to service. Called every minute by server.mjs and after each change.
+// Every 5 minutes it also reads the newest PIREPs: a hard landing of an aircraft of OCC opens a page in the AML (amlHard in gia/js/amldb.js). d.hl = start of this check, older PIREPs are left alone.
 // d.va = { reg: { was } } holds the aircraft that were taken out of service here; was = already hidden before, for another reason, so it stays hidden afterwards
+let hardAt = 0;
+async function hardStep(env, use) {
+  if (!env.AML.hard || !P.ok || !P.occ || Date.now() - hardAt < 3e5) return; hardAt = Date.now(); const rows = (await opsGet(env, '/pireps?sort=-id&page[size]=100')).data || [], hits = []; let from = 0, known = {};
+  await use(d => { from = d.hl; known = Object.fromEntries(rows.map(r => ['hl' + r.id, Object.hasOwn(d.p, 'hl' + r.id)])); if (from) return false; d.hl = hardAt; return true; }); if (!from) return;
+  for (const r of rows) {
+    const reg = P.regs.get(r.aircraft_id), a = P.occ.get(reg), id = 'hl' + r.id, at = Date.parse(r.landing_time || r.on_blocks_time || r.created_at); if (!a || vaIds(reg)[0] !== r.aircraft_id || known[id] || !(Date.parse(r.created_at) >= from) || !at || /reject|invalid/i.test(r.status || '') || r.type === 'claim') continue;
+    const p = { id, reg: a.reg, type: a.type, cs: r.callsign || r.flight_number || '', at: Math.min(at, hardAt), day: Date.parse(r.off_blocks_time || r.departure_time) || at, ft: r.flight_length || 0, hl: { fpm: r.landing_rate, g: r.landing_g, at: hardAt } }; if (!env.AML.hard({ ...p })) continue;
+    for (const [k, i] of [['dep', r.departure_airport_id], ['arr', r.arrival_airport_id]]) try { const x = i && (await opsGet(env, '/airports/' + i)).data; p[k] = x?.iata || x?.icao || ''; } catch (e) { p[k] = ''; }
+    env.AML.hard(p); hits.push(p);
+  }
+  if (hits.length) await use(d => { for (const p of hits.reverse()) { if (Object.hasOwn(d.p, p.id)) continue; p.seq = d.seq[p.reg] || 0; d.seq[p.reg] = (p.seq + 1) % 100; d.p[p.id] = [++d.n, p]; console.log('aml: hard landing', p.reg, p.cs, p.hl.fpm, p.hl.g); } return true; });
+}
 let vaBusy = false; const vaWait = new Map();
 export async function amlTick(env) {
   if (vaBusy || !env.AML || !env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return; vaBusy = true;
   const use = fn => { const r = amlJob.then(async () => { const d = await env.AML.get(); await env.AML.put(d, !!d && fn(d)); }); amlJob = r.catch(() => { }); return r; };
   try {
     try { await fleetLoad(env, 6e5); } catch (e) { if (e.message !== 'loading') console.error('aml: fleet', e.message); } // aircraft of vAMSYS, read again every 10 min
+    try { await hardStep(env, use); } catch (e) { console.error('aml: hard landing', e.message); }
     if (env.VAMSYS_WRITE !== 'on') return; const todo = [];
     await use(d => {
-      const save = amlAge(env, d), down = new Map(); d.va ??= {}; for (const [, p] of Object.values(d.p)) if (p.st === 'shop' && (!down.has(p.reg) || p.aog)) down.set(p.reg, p);
-      for (const [reg, p] of down) if (!Object.hasOwn(d.va, reg)) todo.push([reg, `${p.aog ? `AOG until ${new Date(p.aog.until).toISOString().slice(0, 10)}` : 'In hangar'}: ${p.ata || ''} ${p.text || ''}`]); for (const reg in d.va) if (!down.has(reg)) todo.push([reg, '', d.va[reg].was]); return save;
+      const save = amlAge(env, d), down = new Map(); d.va ??= {}; for (const [, p] of Object.values(d.p)) if (p.st === 'shop' && (!down.has(p.reg) || p.aog) && !(p.hl && !d.va[p.reg] && Date.now() - p.hl.at < 9e5)) down.set(p.reg, p); // a hard landing waits 15 min: the tool vamsys-tdz hides the aircraft first, otherwise it would leave it hidden afterwards
+      const shown = reg => { const a = P.ac.get(vaIds(reg.replace(/[^A-Z0-9]/g, ''))[0]); return !!a && !a.hide && vaLines({ internal_remarks: a.rem }).some(l => l.startsWith(MCCTAG)); }; // another tool has shown it again, but our line is still there: not yet returned to service by MCC
+      for (const [reg, p] of down) if (!Object.hasOwn(d.va, reg) || shown(reg)) todo.push([reg, `${p.aog ? `AOG until ${new Date(p.aog.until).toISOString().slice(0, 10)}` : 'In hangar'}: ${p.ata || ''} ${p.text || ''}`]); for (const reg in d.va) if (!down.has(reg)) todo.push([reg, '', d.va[reg].was]); return save;
     });
     for (const [reg, note, hid] of todo) {
       if ((vaWait.get(reg + !note) || 0) > Date.now()) continue;
       try {
         const path = await vaPath(env, reg.replace(/[^A-Z0-9]/g, '')), a = (await opsGet(env, path)).data, own = vaLines(a).some(l => l.startsWith(MCCTAG)), was = !!a.hide_in_phoenix && !own;
-        if (note) { if (!a.hide_in_phoenix || !own) await vaSet(env, path, a, true, note, 'AML'); await use(d => { d.va[reg] = { was }; return true; }); }
+        if (note) { if (!a.hide_in_phoenix || !own) await vaSet(env, path, a, true, note, 'AML'); await use(d => { d.va[reg] = { was: a.hide_in_phoenix && d.va[reg] ? d.va[reg].was : was }; return true; }); }
         else { await vaSet(env, path, a, !!a.hide_in_phoenix && (hid || vaLines(a).some(vaHeld)), '', ''); await use(d => { delete d.va[reg]; return true; }); }
         console.log('aml: vAMSYS', reg, note ? 'out of service' : 'in service');
       } catch (e) { if (e.message !== 'loading') vaWait.set(reg + !note, Date.now() + 6e5); console.error('aml: vAMSYS', reg, e.message); } // not again for 10 min

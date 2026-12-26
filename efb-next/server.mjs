@@ -52,11 +52,11 @@ const PILOTS = {
 };
 // AML of all aircraft in one file, kept in memory. get hands it over and put gives it back, so after an error the file is read again
 // shortcut: the whole file is written after each change; split it by aircraft when it grows beyond some 10 MB
-const amFile = () => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'aml.json'), { amlLate } = runInNewContext(readFileSync(join(import.meta.dirname, 'gia/js/amldb.js'), 'utf8') + ';({ amlLate })'); let aml = null;
+const amFile = () => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'aml.json'), { amlLate, amlHard } = runInNewContext(readFileSync(join(import.meta.dirname, 'gia/js/amldb.js'), 'utf8') + ';({ amlLate, amlHard })'); let aml = null;
 const AML = {
   get: async () => { const d = aml ?? JSON.parse(await readFile(amFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })); aml = null; return d; },
   put: async (d, save) => { if (save) { await writeFile(amFile() + '.tmp', JSON.stringify(d), { mode: 0o600 }); await rename(amFile() + '.tmp', amFile()); } aml = d; },
-  late: p => amlLate({ pages: [p] })
+  late: p => amlLate({ pages: [p] }), hard: p => amlHard(p)
 };
 const env = { ...process.env, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
 
