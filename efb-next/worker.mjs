@@ -56,12 +56,12 @@ async function pilot(req, env) { // the vAMSYS key of the pilot is checked at vA
   if (staffKeys.size > 200) staffKeys.clear(); const p = { id, ok: !!id && list.includes(id), until: now + 3e5 }; staffKeys.set(a, p); return p;
 }
 const isStaff = async (req, env) => (await pilot(req, env)).ok;
-async function opsGet(env, path, put) {
+async function opsGet(env, path, put, how = 'PUT') {
   if (ops.until < Date.now()) {
     const r = await fetch(VAMSYS + '/oauth/token', { method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.VAMSYS_OPS_ID, client_secret: env.VAMSYS_OPS_SECRET, scope: env.VAMSYS_WRITE === 'on' ? '*' : 'ops:read' }) }), j = r.ok ? await r.json() : null;
     if (!j?.access_token) throw new Error('sign-in'); ops = { key: j.access_token, until: Date.now() + (j.expires_in - 300) * 1000 };
   }
-  const r = await fetch(VAMSYS + '/api/v3/operations' + path, { method: put ? 'PUT' : 'GET', headers: { Authorization: 'Bearer ' + ops.key, Accept: 'application/json', ...(put ? { 'Content-Type': 'application/json' } : {}) }, body: put ? JSON.stringify(put) : undefined }); if (r.status === 401) ops.until = 0; if (!r.ok) throw new Error('status ' + r.status); return put ? null : r.json();
+  const r = await fetch(VAMSYS + '/api/v3/operations' + path, { method: put ? how : 'GET', headers: { Authorization: 'Bearer ' + ops.key, Accept: 'application/json', ...(put ? { 'Content-Type': 'application/json' } : {}) }, body: put ? JSON.stringify(put) : undefined }); if (r.status === 401) ops.until = 0; if (!r.ok) throw new Error('status ' + r.status); return put ? null : r.json();
 }
 async function flightMap(env) { if (Date.now() - live.at > 30000) live = { at: Date.now(), data: (await opsGet(env, '/flight-map')).data || [] }; return live.data; }
 async function liveFlights(req, env) { // answers are kept for 30 s, because vAMSYS allows 100 requests a minute for the whole airline
@@ -78,13 +78,17 @@ async function liveFlights(req, env) { // answers are kept for 30 s, because vAM
 }
 
 // Position of every aircraft = arrival aerodrome of its last PIREP. The work is done in steps of 12 requests (limits of vAMSYS and of Cloudflare); more = ask again
-const P = { at: 0, regsAt: 0, regs: new Map(), fleet: new Map(), ac: new Map(), run: 0, fly: 0, ok: false, last: new Map(), ap: new Map(), top: 0, jobs: [] };
+const P = { at: 0, regsAt: 0, regs: new Map(), fleet: new Map(), ac: new Map(), occ: null, run: 0, fly: 0, ok: false, last: new Map(), ap: new Map(), top: 0, jobs: [] };
 async function fleetStep(j, page) { // fleets and aircraft of vAMSYS
   if (j.k === 'fleet') { if (!j.c) P.run++; const r = await page('/fleet?', j.c), next = r.meta?.next_cursor; if (next) P.jobs.unshift({ k: 'fleet', c: next }); for (const f of r.data || []) P.jobs.unshift({ k: 'ac', f: f.id, t: f.code || '', n: f.name || '', h: !!f.hide_in_phoenix, p: f.max_pax }); return; }
   const r = await page('/fleet/' + j.f + '/aircraft?', j.c), next = r.meta?.next_cursor; if (next) P.jobs.unshift({ ...j, c: next });
-  for (const a of r.data || []) { const reg = String(a.registration || '').toUpperCase().trim(); P.fleet.set(a.id, j.f); P.regs.set(a.id, reg.replace(/[^A-Z0-9]/g, '')); P.ac.set(a.id, { run: P.run, reg, type: j.t, fn: j.n, name: a.name || '', pax: a.passengers ?? j.p ?? '', selcal: a.selcal || '', hex: a.hexcode || '', fh: j.h, hide: !!a.hide_in_phoenix, rem: a.internal_remarks || '' }); }
+  for (const a of r.data || []) { const reg = String(a.registration || '').toUpperCase().trim(); P.fleet.set(a.id, j.f); P.regs.set(a.id, reg.replace(/[^A-Z0-9]/g, '')); P.ac.set(a.id, { run: P.run, reg, type: j.t, fn: j.n, name: a.name || '', pax: a.passengers ?? j.p ?? '', selcal: a.selcal || '', hex: a.hexcode || '', fh: j.h, hide: !!a.hide_in_phoenix, rem: a.internal_remarks || '', at: a.created_at || '' }); }
 }
+// Two aircraft can have the same registration: the one of today and an old one for heritage flights (PK-GFS = 737 and F28). The first of the list is the one that MCC means:
+// same type as in OCC, then the one created last in vAMSYS (user, 2026-12-26)
+const vaIds = reg => [...P.regs].filter(([, r]) => r === reg).map(([i]) => i).sort((x, y) => { const a = P.ac.get(x), b = P.ac.get(y), t = P.occ?.get(reg)?.type; return (b?.type === t) - (a?.type === t) || String(b?.at).localeCompare(String(a?.at)) || y - x; });
 async function fleetLoad(env, age = 216e5) {
+  if (env.AIRCRAFT) try { P.occ = new Map((await env.AIRCRAFT.get()).map(a => [a.reg.replace(/[^A-Z0-9]/g, ''), a])); } catch (e) { console.error('fleet: OCC', e.message); }
   const now = Date.now(); let n = 25; if (now - P.regsAt > age && !P.jobs.some(j => /^(fleet|ac)$/.test(j.k))) { P.regsAt = now; P.jobs.unshift({ k: 'fleet' }); }
   while (n-- && regJob()) { const j = P.jobs.shift(); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } } if (regJob()) throw new Error('loading');
 }
@@ -106,7 +110,7 @@ async function positions(req, env) {
     if (!await isStaff(req, env)) return stop(403, 'staff only'); const now = Date.now();
     if (!P.jobs.length && now - P.at > 6e5) { P.at = now; if (now - P.regsAt > 216e5) { P.regsAt = now; P.jobs.push({ k: 'fleet' }); } P.jobs.push({ k: 'pirep', n: 1, stop: P.top, max: 0 }); }
     for (let i = 0; i < 12 && P.jobs.length; i++) { const j = P.jobs.shift(); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } }
-    const data = {}; for (const [a, v] of P.last) if (P.regs.get(a) && P.ap.has(v.ap)) data[P.regs.get(a)] = { ...P.ap.get(v.ap), from: P.ap.get(v.dp)?.icao || '', off: v.off, cs: v.cs, at: v.at };
+    const data = {}; for (const [a, v] of P.last) if (P.regs.get(a) && P.ap.has(v.ap) && vaIds(P.regs.get(a))[0] === a) data[P.regs.get(a)] = { ...P.ap.get(v.ap), from: P.ap.get(v.dp)?.icao || '', off: v.off, cs: v.cs, at: v.at };
     return json(JSON.stringify({ more: P.jobs.length > 0, data }), 200, 'no-store');
   } catch (e) { return stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
 }
@@ -120,7 +124,7 @@ async function aircraftLog(req, env, url) {
     if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); const now = Date.now(), send = o => json(JSON.stringify(o), 200, 'no-store'); let n = 25;
     if (now - P.regsAt > 216e5 && !P.jobs.some(j => /^(fleet|ac)$/.test(j.k))) { P.regsAt = now; P.jobs.unshift({ k: 'fleet' }); }
     while (n && regJob()) { n--; const j = P.jobs.shift(); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } }
-    const ids = [...P.regs].filter(([, r]) => r === reg).map(([i]) => i).slice(0, 2); if (!ids.length) return send({ more: regJob(), known: false, data: [] });
+    const ids = vaIds(reg).slice(0, 1); if (!ids.length) return send({ more: regJob(), known: false, data: [] });
     let e = LOGS.get(reg);
     if (!e || now - e.at > 6e5) {
       e = { at: now, rows: [], total: { flights: 0, air: 0 } };
@@ -145,30 +149,39 @@ async function aircraftState(req, env, url) {
   if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
   try {
     const who = await pilot(req, env); if (!who.ok) return stop(403, 'staff only'); const post = req.method === 'POST', b = post ? await req.json().catch(() => null) : null;
-    const reg = String((post ? b?.reg : url.searchParams.get('reg')) || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!/^[A-Z0-9]{4,7}$/.test(reg) || post && typeof b.out !== 'boolean') return stop(400, 'bad request'); const write = env.VAMSYS_WRITE === 'on'; if (post && !write) return stop(503, 'read only');
+    const reg = String((post ? b?.reg : url.searchParams.get('reg')) || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); const add = post ? b?.add === true : url.searchParams.has('add'); if (!/^[A-Z0-9]{4,7}$/.test(reg) || post && !add && typeof b.out !== 'boolean') return stop(400, 'bad request'); const write = env.VAMSYS_WRITE === 'on'; if (post && !write) return stop(503, 'read only');
+    if (add) { const n = await vaNew(env, reg); if (post) { vaAdded.add(reg); try { await opsGet(env, `/fleet/${n.id}/aircraft`, n.ac, 'POST'); } catch (e) { if (/^status 4/.test(e.message)) vaAdded.delete(reg); throw e; } P.regsAt = 0; console.log('fleet: added', reg, who.id); } return json(JSON.stringify({ fleet: n.fleet, ac: n.ac, write }), 200, 'no-store'); }
     const path = await vaPath(env, reg), get = async () => (await opsGet(env, path)).data; let a = await get(); if (post) { await vaSet(env, path, a, b.out, b.out ? b.note || 'Out of service' : '', who.id); a = await get(); }
     const l = vaLines(a); return json(JSON.stringify({ out: !!a.hide_in_phoenix, mcc: l.find(x => x.startsWith(MCCTAG)) || '', held: l.filter(vaHeld), write }), 200, 'no-store');
-  } catch (e) { return e.message === 'loading' ? stop(503, 'loading') : /^(double|unknown)$/.test(e.message) ? stop(404, e.message) : stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
+  } catch (e) { return e.message === 'loading' ? stop(503, 'loading') : /^(double|unknown|exists|no fleet)$/.test(e.message) ? stop(404, e.message) : stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
+// An aircraft of OCC that is not in vAMSYS yet: the fleet and the name are those of the aircraft of the same type and seats there. An unclear answer of vAMSYS is not repeated, or it would be there twice
+const vaAdded = new Set();
+async function vaNew(env, reg) {
+  await fleetLoad(env); const a = P.occ?.get(reg), seats = x => ['sf', 'sc', 'sw', 'sy'].reduce((s, k) => s + (+x[k] || 0), 0); if (!a) throw new Error('unknown'); if (vaIds(reg).length || vaAdded.has(reg)) throw new Error('exists');
+  const like = [...P.occ].filter(([, o]) => o.type === a.type).map(([r, o]) => ({ o, id: vaIds(r)[0] })).filter(x => P.ac.get(x.id)?.type === a.type), top = l => { const n = new Map(); for (const x of l) n.set(x, (n.get(x) || 0) + 1); return [...n].sort((x, y) => y[1] - x[1])[0]?.[0]; };
+  const id = top(like.filter(x => seats(x.o) === seats(a)).map(x => P.fleet.get(x.id))) ?? top(like.map(x => P.fleet.get(x.id))); if (!id) throw new Error('no fleet'); const same = like.filter(x => P.fleet.get(x.id) === id);
+  return { id, fleet: P.ac.get(same[0].id).fn, ac: { name: top(same.filter(x => x.o.name === a.name).map(x => P.ac.get(x.id).name)) || a.name || a.type, registration: a.reg, selcal: String(a.selcal || '').replace(/[^A-Z]/g, '') || null, hexcode: a.hex || null, passengers: seats(a) || null, hide_in_phoenix: false } };
 }
 const vaLines = a => String(a.internal_remarks || '').split('\n').filter(Boolean), vaHeld = l => /^\[(MX|AOG)-AUTO\]/.test(l);
 async function vaPath(env, reg) { // address of an aircraft in vAMSYS
-  await fleetLoad(env); const ids = [...P.regs].filter(([, r]) => r === reg).map(([i]) => i); if (ids.length !== 1) throw new Error(ids.length ? 'double' : 'unknown'); return `/fleet/${P.fleet.get(ids[0])}/aircraft/${ids[0]}`;
+  await fleetLoad(env); const ids = vaIds(reg); if (!ids.length || ids.length > 1 && !P.occ) throw new Error(ids.length ? 'double' : 'unknown'); return `/fleet/${P.fleet.get(ids[0])}/aircraft/${ids[0]}`;
 }
 async function vaSet(env, path, a, hide, note, by) {
   const rem = [...vaLines(a).filter(l => !l.startsWith(MCCTAG)), ...(note ? [`${MCCTAG} ${note.replace(/[^\x20-\x7E]+/g, ' ').trim().slice(0, 120)} (${by}, ${new Date().toISOString().slice(0, 16)}Z)`] : [])].join('\n'); await opsGet(env, path, { hide_in_phoenix: hide, internal_remarks: rem || null });
   const x = P.ac.get(a.id); if (x) Object.assign(x, { hide, rem });
 }
 // Aircraft of vAMSYS for MCC and vGIA, sent with the AML when something has changed. k: why it cannot be booked: mx = maintenance and aog = AOG (marks of the tool vamsys-tdz or of staff), out = hidden without a reason,
-// '' = in service, or hidden only because the AML says so (d.va). Pilots get only the aircraft with a k, without the remarks.
+// '' = in service, or hidden only because the AML says so (d.va). Pilots get only the aircraft with a k, without the remarks. o: another aircraft with the same registration, after the one that MCC means (vaIds).
 const FL = { true: { s: '', v: '' }, false: { s: '', v: '' } };
 function fleetList(d, staff) {
   if (!P.ok) return null; const m = new Map();
-  for (const a of P.ac.values()) {
-    const l = vaLines({ internal_remarks: a.rem }), held = l.find(vaHeld) || '', own = l.find(x => x.startsWith(MCCTAG)) || '', key = Object.keys(d.va || {}).find(r => r.replace(/[^A-Z0-9]/g, '') === a.reg.replace(/[^A-Z0-9]/g, ''));
-    const k = !a.hide && !a.fh ? '' : held ? held.startsWith('[MX') ? 'mx' : 'aog' : key && !d.va[key].was && !a.fh ? '' : own ? 'aog' : 'out', o = m.get(a.reg);
-    if (o) { o.d = (o.d || 1) + 1; if (!k) Object.assign(o, { k: '', w: '' }); } else m.set(a.reg, { r: a.reg, t: a.type, f: a.fn, n: a.name, p: a.pax, s: a.selcal, x: a.hex, k, w: k ? (held || own).replace(/^\[[^\]]*\] ?/, '').replace(/ ?\(auto\)$/, '') : '' });
+  for (const [id, a] of P.ac) {
+    const ids = vaIds(P.regs.get(id)), main = ids[0] === id, l = vaLines({ internal_remarks: a.rem }), held = l.find(vaHeld) || '', own = l.find(x => x.startsWith(MCCTAG)) || '', key = Object.keys(d.va || {}).find(r => r.replace(/[^A-Z0-9]/g, '') === a.reg.replace(/[^A-Z0-9]/g, ''));
+    const k = !a.hide && !a.fh ? '' : held ? held.startsWith('[MX') ? 'mx' : 'aog' : main && key && !d.va[key].was && !a.fh ? '' : own ? 'aog' : 'out';
+    m.set(id, { ...(main ? {} : { o: 1 }), ...(ids.length > 1 ? { c: a.at.slice(0, 10) } : {}), r: a.reg, t: a.type, f: a.fn, n: a.name, p: a.pax, s: a.selcal, x: a.hex, k, w: k ? (held || own).replace(/^\[[^\]]*\] ?/, '').replace(/ ?\(auto\)$/, '') : '' });
   }
-  const l = [...m.values()].filter(a => a.r && (staff || a.k)).map(a => staff ? a : { r: a.r, k: a.k }), s = JSON.stringify(l), c = FL[staff]; if (s !== c.s) Object.assign(c, { s, v: crypto.randomUUID().slice(0, 8) }); return { v: c.v, l };
+  const l = [...m.values()].filter(a => a.r && (staff || a.k && !a.o)).sort((a, b) => (a.o || 0) - (b.o || 0)).map(a => staff ? a : { r: a.r, k: a.k }), s = JSON.stringify(l), c = FL[staff]; if (s !== c.s) Object.assign(c, { s, v: crypto.randomUUID().slice(0, 8) }); return { v: c.v, l };
 }
 
 // vAMSYS follows the AML: an aircraft in the hangar or AOG is out of service there until MCC returns it to service. Called every minute by server.mjs and after each change.

@@ -131,11 +131,11 @@ function acSort(l) {
 }
 // Aircraft of vAMSYS that are not in the database, by airline and fleet (user, 2026-12-26): own tab, read only
 const AC_TABS = [['', 'Current Garuda Fleet'], ['history', 'History Garuda Fleet'], ['others', 'Other Airlines']];
-const vfAll = tab => { const k = r => r.replace(/[^A-Z0-9]/g, ''), have = new Set(acDb().map(a => k(a.reg))); return (amlDb().fleet?.l || []).filter(a => a.t !== undefined && !have.has(k(a.r)) && (mcAir(a.r) === 'GIA') === (tab === 'history')); };
+const vfAll = tab => { const k = r => r.replace(/[^A-Z0-9]/g, ''), have = new Set(acDb().map(a => k(a.reg))); return (amlDb().fleet?.l || []).filter(a => a.t !== undefined && (a.o || !have.has(k(a.r))) && (mcAir(a.r) === 'GIA') === (tab === 'history')); };
 const VF = { GIA: 'History Garuda Fleet', CTV: 'Citilink', PAS: 'Pelita Air', SJY: 'Sriwijaya Air and NAM Air', '': 'Other aircraft' };
 function vfCard(k, l) {
-  let f = null; const rows = l.map(a => { const g = a.f || a.t || 'Fleet without a name', p = posText(posOf({ reg: a.r })), h = g === f ? '' : `<tr class="acg"><th colspan="8" scope="colgroup">${esc(g)} <small>${l.filter(x => (x.f || x.t || 'Fleet without a name') === g).length}</small></th></tr>`; f = g;
-    return `${h}<tr data-a="stGo" data-k="mcc/ac/${esc(a.r)}/data"><td><a href="#mcc/ac/${esc(a.r)}/data">${esc(a.r)}</a></td><td>${esc(a.t || '–')}</td><td>${esc(a.n || '–')}${a.d ? '<small>registered twice</small>' : ''}</td><td>${esc(a.p === '' ? '–' : a.p)}</td><td>${esc(a.s || '–')}</td><td>${esc(a.x || '–')}</td><td>${p}</td><td><span class="pill ${!a.k ? 'ok' : a.k === 'out' ? 'warn' : 'bad'}">${{ mx: 'Maintenance', aog: 'AOG', out: 'Hidden' }[a.k] || 'In service'}</span></td></tr>`; }).join('');
+  let f = null; const rows = l.map(a => { const g = a.f || a.t || 'Fleet without a name', p = a.o ? '–' : posText(posOf({ reg: a.r })), h = g === f ? '' : `<tr class="acg"><th colspan="8" scope="colgroup">${esc(g)} <small>${l.filter(x => (x.f || x.t || 'Fleet without a name') === g).length}</small></th></tr>`; f = g;
+    return `${h}<tr data-a="stGo" data-k="mcc/ac/${esc(a.r)}/data"><td><a href="#mcc/ac/${esc(a.r)}/data">${esc(a.r)}</a></td><td>${esc(a.t || '–')}</td><td>${esc(a.n || '–')}${a.c ? `<small>${a.o ? `same registration as ${esc(amlVa(a.r)?.n || '')}, ` : ''}created ${esc(a.c)}</small>` : ''}</td><td>${esc(a.p === '' ? '–' : a.p)}</td><td>${esc(a.s || '–')}</td><td>${esc(a.x || '–')}</td><td>${p}</td><td><span class="pill ${!a.k ? 'ok' : a.k === 'out' ? 'warn' : 'bad'}">${{ mx: 'Maintenance', aog: 'AOG', out: 'Hidden' }[a.k] || 'In service'}</span></td></tr>`; }).join('');
   return `<div class="card tw"><h2>${VF[k]} <em>${l.length}</em></h2><table><thead><tr>${['Registration', 'Type', 'Aircraft', 'Seats', 'SELCAL', 'Mode S', 'Current position', 'Status in vAMSYS'].map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 function vfList() {
@@ -151,8 +151,9 @@ function acList() {
   const all = acSort([...acDb()]), left = $('#acl .tw')?.scrollLeft || 0, types = [...new Set(all.map(a => a.type))].sort(); if (!types.includes(LS.type)) LS.type = '';
   $('#act').innerHTML = ['', ...types].map(t => `<option value="${esc(t)}"${t === LS.type ? ' selected' : ''}>${t ? esc(t) : 'All types'}</option>`).join('');
   const q = LS.q.trim().toUpperCase(), l = all.filter(a => (!LS.type || a.type === LS.type) && [a.reg, a.reg.replace('-', ''), a.type, a.name, a.eng, a.thr, a.msn, posOf(a)?.icao, sfpText(a)].some(v => String(v).toUpperCase().includes(q)));
-  $('#acl').innerHTML = !all.length ? `<div class="card none"><b>No aircraft yet</b><span>${ACC.err ? 'The database could not be loaded: ' + esc(ACC.err) : 'Add the first aircraft, or import a database file.'}</span></div>` : !l.length ? '<div class="card none"><b>No match</b><span>No aircraft fits this search.</span></div>'
-    : `<div class="card tw"><table><thead><tr>${AC_COLS.map(([k, t]) => `<th aria-sort="${k !== LS.k ? 'none' : LS.d > 0 ? 'ascending' : 'descending'}"><button data-a="acSortBy" data-k="${k}" title="Sort by ${t}">${t}<i aria-hidden="true">${k !== LS.k ? '↕' : LS.d > 0 ? '▲' : '▼'}</i></button></th>`).join('')}</tr></thead><tbody>${l.map(a => `<tr data-a="stGo" data-k="occ/aircraft/${esc(a.id)}">${AC_COLS.map(c => `<td>${c[3](a)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const fl = amlDb().fleet?.l, no = fl ? acDb().filter(a => a.airline === 'GIA' && !fl.some(x => x.r === a.reg)) : [], add = no.map(a => `<div class="card" style="margin-bottom:12px"><b>${esc(a.reg)} is not in vAMSYS.</b> Pilots cannot book it. <button class="btn s" data-a="vaAdd" data-k="${esc(a.reg)}">Add to vAMSYS</button></div>`).join('');
+  $('#acl').innerHTML = add + (!all.length ? `<div class="card none"><b>No aircraft yet</b><span>${ACC.err ? 'The database could not be loaded: ' + esc(ACC.err) : 'Add the first aircraft, or import a database file.'}</span></div>` : !l.length ? '<div class="card none"><b>No match</b><span>No aircraft fits this search.</span></div>'
+    : `<div class="card tw"><table><thead><tr>${AC_COLS.map(([k, t]) => `<th aria-sort="${k !== LS.k ? 'none' : LS.d > 0 ? 'ascending' : 'descending'}"><button data-a="acSortBy" data-k="${k}" title="Sort by ${t}">${t}<i aria-hidden="true">${k !== LS.k ? '↕' : LS.d > 0 ? '▲' : '▼'}</i></button></th>`).join('')}</tr></thead><tbody>${l.map(a => `<tr data-a="stGo" data-k="occ/aircraft/${esc(a.id)}">${AC_COLS.map(c => `<td>${c[3](a)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
   if (left && $('#acl .tw')) $('#acl .tw').scrollLeft = left; $('#acn').textContent = all.length ? POS.note : '';
 }
 function acEdit(id) {
@@ -172,7 +173,16 @@ function acSeats() { const e = $('#acs'); if (e) e.textContent = 'Total ' + seat
 // Leaving a changed aircraft asks first; false keeps the page
 function occLeave(p) { if (!ED.dirty || p === 'occ/aircraft/' + ED.id) return true; if (!confirm('Leave without saving the changes to this aircraft?')) { location.hash = 'occ/aircraft/' + ED.id; return false; } ED.dirty = false; ED.id = ''; return true; }
 
+async function vaAdd(reg) { // shows what will be created and asks before it is sent
+  const ask = async body => { const r = await fetch('api/aircraft-state' + (body ? '' : `?add&reg=${encodeURIComponent(reg)}`), { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key(), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }), j = await r.json().catch(() => null); if (!r.ok || !j?.ac) throw new Error({ exists: 'it is already in vAMSYS', loading: 'the fleet is loading, try again in a minute', 'no fleet': 'vAMSYS has no fleet for this type', 'read only': 'changes are switched off on the server' }[j?.error] || 'no answer from vAMSYS, look there before you try again'); return j; };
+  try {
+    const { ac, fleet, write } = await ask(); if (!write) throw new Error('changes are switched off on the server');
+    if (!confirm(`Add ${ac.registration} to vAMSYS?\n\nFleet: ${fleet}\nName: ${ac.name}\nSeats: ${ac.passengers || 'as the fleet'}\nSELCAL: ${ac.selcal || 'none'}\nMode S: ${ac.hexcode || 'none'}\n\nPilots can book it at once.`)) return;
+    await ask({ reg, add: true }); toast(`${reg} added to vAMSYS. The list follows in about a minute.`);
+  } catch (e) { toast('Not added: ' + e.message); }
+}
 const STAFF_ACT = {
+  vaAdd: b => vaAdd(b.dataset.k),
   psDir: b => { PS.dir = b.dataset.k; document.querySelectorAll('.psb button').forEach(x => x.setAttribute('aria-pressed', x === b)); psLoad(); },
   stLight: () => { if (!$('#mcc').hidden) { H.mccTheme = mcTheme() === 'light' ? 'dark' : 'light'; save(); return stTheme(); } H.occTheme = occTheme() === 'light' ? 'dark' : 'light'; if (H.map) delete H.map.light; save(); stTheme(); omDraw(); },
   stGo: e => { location.hash = e.dataset.k; },
