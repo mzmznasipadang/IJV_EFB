@@ -52,6 +52,9 @@ const rFree = (d, prev) => { // d: duty that ends in Jakarta, prev: the duties o
 };
 const rOwed = (acc, day) => acc.some(d => { const n = day - rDay(d.end); return n > 0 && n < 3 && d.legs?.at(-1)?.to === 'CGK' && n <= rFree(d, acc); });
 
+// After a duty that brings the pilot home to Jakarta late (it ends between 21:00 and 04:00 WIB) the next day is off, or its duty begins in the evening, with the report at 16:00 at the earliest (user)
+const R_EVE = 16, rEve = d => { const h = (d.end + WIB) % R_D / R_H; return d.legs?.at(-1)?.to === 'CGK' && (h >= 21 || h < 4) ? rMs(rDay(d.end - 4 * R_H) + 1) + R_EVE * R_H : 0; }, rLate = (a, b) => b.rep > a.rep && b.rep < rEve(a);
+
 // ---- making a roster ----
 function rRnd(seed) { let h = 2166136261; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 // One pattern from Jakarta back to Jakarta, or null. The crew stays on the rotation of an aircraft; sometimes it leaves it earlier, after any sector. Away from base that is a night stop (RON),
@@ -77,7 +80,7 @@ function rDead(f, t, a, b) { // flights of any fleet from f to t that leave at a
 function rTrip(fleet, day, r, maxDays, at = 'CGK', t0 = 0) { // at, t0: where the pilot is and from when, after a flight that ended away from Jakarta
   const wide = fleet !== '737', turn = (wide ? 60 : 45) * R_M, duties = [], occ = (l, d) => ({ no: l.no, from: l.f, to: l.t, std: rMs(d) + l.d * R_M, sta: rMs(d) + (l.d + l.b) * R_M, ac: l.ac }); let t = Math.max(rMs(day) + 90 * R_M, t0), flown = 0, go = wide && at !== 'CGK' && rInd(at); // go: the next duty is the way home
   for (let n = 0; n < 6; n++) {
-    const c = []; for (let d = rDay(t) - 1; d <= rDay(t) + (!n ? 1 : wide ? 6 : 2); d++) for (const rot of rRots(d)) if (R_FLEET[fleet][1].includes(rot[0].ac)) rot.forEach((l, k) => { const std = occ(l, d).std; if (l.f === at && std >= t && std < t + (!n ? 24 : wide ? 144 : 20) * R_H) c.push({ rot, k, d, std, first: !rot.slice(0, k).some(x => x.f === at) }); });
+    const c = []; for (let d = rDay(t) - 1; d <= rDay(t) + (!n ? 1 : wide ? 6 : 2); d++) for (const rot of rRots(d)) if (R_FLEET[fleet][1].includes(rot[0].ac)) rot.forEach((l, k) => { const std = occ(l, d).std; if (l.f === at && std >= t && std < t + (!n ? (t0 && at === 'CGK' ? 8 : 24) : wide ? 144 : 20) * R_H) c.push({ rot, k, d, std, first: !rot.slice(0, k).some(x => x.f === at) }); });
     c.sort((a, b) => a.std - b.std);
     if (go) {
       const h = c.find(x => x.rot[x.k].t === 'CGK' && x.std < t + 16 * R_H); if (h) c.splice(0, c.length, h);
@@ -91,7 +94,7 @@ function rTrip(fleet, day, r, maxDays, at = 'CGK', t0 = 0) { // at, t0: where th
     // After a long flight the crew takes the first flight home after the rest. Longer than 36 h only where there is no daily service at all (Amsterdam): there it waits for the next aircraft.
     if (n && wide) { const f = c[0].std, home = c.find(x => x.rot[x.k].t === 'CGK' && x.std < f + 12 * R_H); if (f - duties.at(-1).end > 36 * R_H && !R_SLIP.includes(at)) return null; c.splice(0, c.length, home || c[0]); }
     const own = c.filter(x => x.first), from = !n && own.length && r() < .75 ? own : c, x = lead ? lead.x : from[Math.floor((n ? r() ** 2 : r()) * from.length)], legs = lead ? [lead.dh] : [], rep = lead ? lead.dh.std - 90 * R_M : x.std - (at === 'CGK' ? 90 : 60) * R_M;
-    const q = r(), far = l => l.b >= R_LONG, easy = !wide && duties.at(-1)?.legs.length > 4 && rDay(x.std) - rDay(duties.at(-1).legs[0].std) < 2, goal = wide ? 4 : easy ? (q < .5 ? 1 : 2) : far(x.rot[x.k]) ? 2 : at !== 'CGK' ? (q < .5 ? 5 : 3) : q < .4 ? 4 : q < .92 ? 5 : 6; let { rot, k, d: dd } = x;
+    const q = r(), far = l => l.b >= R_LONG, easy = !wide && !n && at === 'CGK' && t0 > 0 || !wide && duties.at(-1)?.legs.length > 4 && rDay(x.std) - rDay(duties.at(-1).legs[0].std) < 2, goal = wide ? 4 : easy ? (q < .5 ? 1 : 2) : far(x.rot[x.k]) ? 2 : at !== 'CGK' ? (q < .5 ? 5 : 3) : q < .4 ? 4 : q < .92 ? 5 : 6; let { rot, k, d: dd } = x;
     for (;;) {
       legs.push(occ(rot[k], dd)); const last = legs.at(-1); at = last.to; if (!wide && rBdo(legs)) break; if (at !== 'BDO' && legs.length >= goal || !wide && !easy && goal === 2 && at === 'CGK' || r() < (wide ? .12 : at !== 'CGK' && at !== 'BDO' ? .02 : 0)) break;
       const fits = (l, e, a, b) => { const y = occ(l, e), gap = (y.std - last.sta) / R_M; return l.f === at && gap >= a && gap <= b && (goal === 2 && !easy || wide || !far(l)) && (l.t !== 'BDO' || legs.length < 2) && rCrew([...legs, y], rep, wide) === 2 ? gap : 0; };
@@ -116,7 +119,7 @@ const rCourse = (list, at, fleet, r, max = 8) => { const l = R_COURSE.filter(c =
 function rMake(from, d1, fleet, seed, busy) { // new items for the days from ... d1; busy: duties and flights that stay
   const r = rRnd(seed), out = [], acc = [...busy], goal = (58 + r() * 24) * (d1 - from + 1) / 31 * R_H; let hours = rBlk(busy.flatMap(d => d.legs || []).filter(l => l.std >= rMs(from) && l.std < rMs(d1 + 1))), gnd = 0, day = from, streak = 0, max = 3 + Math.floor(r() * 3);
   const put = (k, duties, more = {}) => { out.push({ id: seed + '-' + out.length, k, s: duties[0].rep, e: duties.at(-1).end, duties, ...more }); acc.push(...duties); };
-  const ground = (k, name, a, h) => { const s = rMs(day) + a * R_H, d = [{ rep: s, end: s + h * R_H, rest: 12 * R_H, name }]; if (rDay(d[0].end - 1) > d1 || rCheck(acc, d, false)) return false; put(k, d, { name }); return true; };
+  const ground = (k, name, a, h) => { const s = rMs(day) + a * R_H, d = [{ rep: s, end: s + h * R_H, rest: 12 * R_H, name }]; if (rDay(d[0].end - 1) > d1 || rCheck(acc, d, false) || acc.some(a => rLate(a, d[0]))) return false; put(k, d, { name }); return true; };
   while (day <= d1) {
     if (streak >= max) { day += 2 + (r() < .35 ? 1 : 0); streak = 0; max = 3 + Math.floor(r() * 3); continue; }
     // No new duty on a day with a flight of the pilot, nor on the days off after a long flight has come home
@@ -124,8 +127,8 @@ function rMake(from, d1, fleet, seed, busy) { // new items for the days from ...
     // A flight that ended away from Jakarta: wait for the booked flight from there, otherwise the next duty starts there
     const legs = acc.flatMap(d => (d.legs || []).map(l => ({ ...l, ok: d.end + (d.rest || RHM) + 60 * R_M }))).sort((a, b) => a.std - b.std), last = legs.filter(l => l.sta < rMs(day + 1)).at(-1), away = last && last.to !== 'CGK' && R_DEP.has(last.to) && last.sta > rMs(day) - R_AWAY ? last : null;
     if (away && legs.some(l => l.std > away.sta && l.from === away.to && l.std < rMs(day + 5))) { day++; streak = 0; continue; }
-    const x = out.length && !away ? r() : 0, n0 = out.length, twice = r() < R_SAME; // drawn once a day, not for every try
-    if (x < .7 && (hours < goal || away)) for (let i = 0; i < 60; i++) { const fl = away && i > 19 ? Object.keys(R_FLEET)[i % 3] : fleet, t = rTrip(fl, day, r, Math.min(fl === '737' ? 4 : 7, d1 - day + 1), away?.to, away?.ok); if (t && !rCheck(acc, t) && (twice || !t.some(b => [...acc, ...t].some(a => rSame(a, b)))) && !acc.some(d => rFull(d, t[0]) || rFull(t.at(-1), d) || !away && d.rep > t.at(-1).end && rDay(d.rep) - rDay(t.at(-1).end) <= rFree(t.at(-1), t))) { put('fly', t); hours += rBlk(t.flatMap(d => d.legs)); break; } }
+    const x = out.length && !away ? r() : 0, n0 = out.length, twice = r() < R_SAME, eve = away ? 0 : Math.max(0, ...acc.filter(d => d.rep < rMs(day)).map(rEve)); // drawn once a day, not for every try
+    if (x < .7 && (hours < goal || away)) for (let i = 0; i < 60; i++) { const fl = away && i > 19 ? Object.keys(R_FLEET)[i % 3] : fleet, t = rTrip(fl, day, r, Math.min(fl === '737' ? 4 : 7, d1 - day + 1), away?.to, away ? away.ok : eve > rMs(day) ? eve + 90 * R_M : 0); if (t && !rCheck(acc, t) && (twice || !t.some(b => [...acc, ...t].some(a => rSame(a, b)))) && !acc.some(d => rLate(d, t[0]) || rLate(t.at(-1), d) || rFull(d, t[0]) || rFull(t.at(-1), d) || !away && d.rep > t.at(-1).end && rDay(d.rep) - rDay(t.at(-1).end) <= rFree(t.at(-1), t))) { put('fly', t); hours += rBlk(t.flatMap(d => d.legs)); break; } }
     if (out.length === n0 && away) { day++; continue; }
     if (out.length === n0 && x > .84 && gnd < 3) { const c = rCourse(acc, rMs(day), fleet, r); if (c && ground('gnd', c[0], 8, c[1])) gnd++; }
     if (out.length === n0 && r() < .3) ground('rsv', 'Reserve at the airport', r() < .5 ? 5 : 12, 6);
@@ -194,7 +197,7 @@ function rModel(R = rGet(), now = Date.now(), alone = new Set()) { // alone: pla
     if (!hit && o) { gone.push({ p: i, why: 'Replaced by your flight ' + (o.duties[0].legs[0].cs || '') }); continue; }
     const at = !hit && i.s > now && acc.flatMap(d => d.legs || []).filter(l => l.sta <= i.s && l.sta > i.s - R_AWAY).sort((a, b) => b.sta - a.sta)[0]; // a booked flight has left the pilot at another aerodrome
     if (at && at.own && R_DEP.has(at.to) && at.to !== (i.duties[0].legs?.[0]?.from || 'CGK')) { gone.push({ p: i, why: 'Removed: you are in ' + at.to + ' on this day', back: rDay(at.sta) + 1 }); continue; }
-    if (!hit && future && i.s > now) { const why = rCheck(acc, real(i)) || (rOwed(acc, rDay(i.s)) ? 'this is a day off after a night or long flight' : ''); if (why) { gone.push({ p: i, why: 'Removed: ' + why }); continue; } }
+    if (!hit && future && i.s > now) { const why = rCheck(acc, real(i)) || (rOwed(acc, rDay(i.s)) ? 'this is a day off after a night or long flight' : '') || (acc.some(d => rLate(d, i.duties[0]) || rLate(i.duties.at(-1), d)) ? 'too early after a duty that ends late in the evening' : ''); if (why) { gone.push({ p: i, why: 'Removed: ' + why }); continue; } }
     keep.push(i); acc.push(...real(i));
   }
   for (const m of mine) if (m.duties[0].legs[0].bk) { const d = real(m); m.warn = rCheck(acc.filter(x => !d.some(y => y.rep === x.rep && y.end === x.end)), d); }
