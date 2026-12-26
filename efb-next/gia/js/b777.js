@@ -39,7 +39,7 @@ function o7Calc(f) {
   const w = tkWind(x, r), len = r.len - num(x.shift), T = typeOf(f), n = +x.rtg, base = { flap: +x.flap, elev: r.elev, qnh: x.qnh, oat: x.oat, hw: w.tail ? -w.tail : w.h, len, slope: r.slope || 0, cond: x.cond, ac: x.ac, ai: x.ai, w: x.w || 0, cg: o7Cg(f), mtow: T.mtow };
   const R = B777.calc({ ...base, r: n, atm: B777.CONT[x.cond] ? 'NONE' : x.atm }), all = [0, 1, 2].map(q => { const o = B777.calc({ ...base, r: q, atm: B777.CONT[x.cond] ? 'NONE' : 'MAX' }); return { flap: o.flap, lim: o.lim, code: o.code, atm: o.maxAtm ?? null, n1: o.n1, bad: !!o.error }; });
   if (x.sent) { tkDrop(f); delete f.to.n1; x.sent = 0; }
-  x.res = { ...R, cmp: all.some(c => c.n1) ? all : null, at: Date.now(), in: { r: n, flap: String(R.flap || x.flap), rwy: r.id, shift: num(x.shift), len, w: x.w || 0, tail: w.tail, gx: w.gx, cg: base.cg } }; save(); opSync();
+  x.res = { ...R, cmp: all.some(c => c.n1) ? all : null, at: Date.now(), in: { r: n, flap: String(R.flap || x.flap), rwy: r.id, shift: num(x.shift), len, w: x.w || 0, tail: w.tail, gx: w.gx, cg: base.cg } }; save(); opSync(); opAuto(f);
 }
 act.o7Atm = () => { const f = F(), x = f.tk, had = x.res; x.atm = x.atm === 'NONE' ? 'MAX' : 'NONE'; opChanged(f); if (had) act.opCalc(); };
 

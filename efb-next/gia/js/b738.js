@@ -1,5 +1,5 @@
 // Take-off page for the B737-800 and B737-8: one sheet with inputs, Calculate and results. Uses the runway data and wind helpers of a330.js.
-// Inputs live in f.tk, like the A330 page. SEND OUTPUT copies the results to the flight (f.to).
+// Inputs live in f.tk, like the A330 page. The results go to the flight (f.to) by themselves after Calculate for the departure aerodrome (opAuto), otherwise with SEND OUTPUT.
 'use strict';
 const isB738 = f => !!f && (f.type === 'B738' || f.type === 'B38M'); // both use the same pages, P38(f) gives the calculator of the type
 const OPX = { Dry: 'Dry', Wet: 'Wet', Medium: 'Medium', Poor: 'Poor' }; // braking key for the crosswind limit, slush counts as medium to poor
@@ -99,8 +99,9 @@ act.opCalc = () => {
   const w = tkWind(x, r), len = r.len - num(x.shift), T = typeOf(f), atm = B738.CONT[x.cond] ? 'NONE' : x.atm;
   const M = P38(f), R = M.calc({ rating: M.rating(f.reg), sfp: M.sfp(f.reg), flap: +x.flap, elev: r.elev, qnh: x.qnh, oat: x.oat, hw: w.tail ? -w.tail : w.h, len, slope: r.slope, cond: x.cond, ac: x.ac, ai: x.ai, w: x.w || 0, atm, cg: cgOf(f), mtow: T.mtow });
   if (x.sent) { tkDrop(f); delete f.to.n1; x.sent = 0; }
-  x.res = { ...R, at: Date.now(), in: { flap: x.flap, rwy: r.id, shift: num(x.shift), len, w: x.w || 0, tail: w.tail, gx: w.gx, cg: cgOf(f) } }; save(); opSync();
+  x.res = { ...R, at: Date.now(), in: { flap: x.flap, rwy: r.id, shift: num(x.shift), len, w: x.w || 0, tail: w.tail, gx: w.gx, cg: cgOf(f) } }; save(); opSync(); opAuto(f);
 };
+const opAuto = f => { if (f.tk.apt === f.o.from.icao) act.opSend(); };
 act.opSend = () => {
   const f = F(), x = f.tk, R = x.res; if (!opSend(f)) return;
   Object.assign(f.to, { init: 1, rwy: R.in.rwy, len: R.in.len, wd: x.wd, ws: x.ws, wg: x.wg || '', oat: x.oat, qnh: x.qnh, cond: OPX[x.cond] || 'Medium/Poor', flap: R.in.flap, flex: R.atm ?? '', n1: (R.atm != null ? R.n1r : R.n1).toFixed(1), v1: R.v1, vr: R.vr, v2: R.v2, rtow: R.lim }); x.sent = 1; save(); opSync(); toast('Take-off data sent to the flight');

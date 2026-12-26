@@ -72,7 +72,7 @@ function l7Calc(f) {
   const x = f.lk, r = opRwy(f); if (opMiss(f).length) { U.opm = 1; x.res = null; return ldSync(); }
   const w = tkWind(x, r), T = typeOf(f), add = l7Add(x, w), R = B777.land({ flap: +x.flap, elev: r.elev, qnh: x.qnh, oat: x.oat, hw: w.tail ? -w.tail : w.h, len: r.len, slope: r.slope || 0, cond: x.cond, brk: x.brk, rev: +x.rev, ac: x.ac, ai: x.ai, ga: +x.ga, w: x.w || 0, add, mlw: T.mlw });
   if (x.sent) { LDOUT.forEach(k => delete f.ld[k]); x.sent = 0; }
-  x.res = { ...R, at: Date.now(), in: { flap: x.flap, rwy: r.id, len: r.len, w: x.w || 0, tail: w.tail, gx: w.gx, brk: x.brk, cond: x.cond, add, ga: x.ga } }; save(); ldSync();
+  x.res = { ...R, at: Date.now(), in: { flap: x.flap, rwy: r.id, len: r.len, w: x.w || 0, tail: w.tail, gx: w.gx, brk: x.brk, cond: x.cond, add, ga: x.ga } }; save(); ldSync(); ldAuto(f);
 }
 
 function l7Data(f) {

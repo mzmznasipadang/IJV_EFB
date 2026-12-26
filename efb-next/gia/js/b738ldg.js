@@ -92,8 +92,9 @@ act.ldCalc = () => {
   const f = F(), x = f.lk, r = opRwy(f); if (opMiss(f).length) { U.opm = 1; x.res = null; return ldSync(); }
   const w = tkWind(x, r), T = typeOf(f), M = P38(f), R = M.land({ rating: M.rating(f.reg), sfp: M.sfp(f.reg), air: M.air(f.reg), flap: +x.flap, elev: r.elev, qnh: x.qnh, oat: x.oat, hw: w.tail ? -w.tail : w.h, len: r.len, slope: r.slope || 0, cond: x.cond, brk: x.brk, rev: +x.rev, ac: x.ac, ai: x.ai, w: x.w || 0, add: ldAdd(f, x, w), mlw: T.mlw });
   if (x.sent) { LDOUT.forEach(k => delete f.ld[k]); x.sent = 0; }
-  x.res = { ...R, at: Date.now(), in: { flap: x.flap, rwy: r.id, len: r.len, w: x.w || 0, tail: w.tail, gx: w.gx, brk: x.brk, cond: x.cond } }; save(); ldSync();
+  x.res = { ...R, at: Date.now(), in: { flap: x.flap, rwy: r.id, len: r.len, w: x.w || 0, tail: w.tail, gx: w.gx, brk: x.brk, cond: x.cond } }; save(); ldSync(); ldAuto(f);
 };
+const ldAuto = f => { if (f.lk.apt === f.o.to.icao) act.ldSend(); }; // like opAuto of the take-off page
 act.ldSend = () => {
   const f = F(), x = f.lk, R = x.res; if (!ldSend(f)) return;
   Object.assign(f.ld, { init: 1, rwy: R.in.rwy, len: R.in.len, wd: x.wd, ws: x.ws, wg: x.wg || '', oat: x.oat, qnh: x.qnh, cond: ldXw(x.cond), flap: R.in.flap, vref: R.vref, vapp: R.vapp, law: R.in.w, ab: R.in.brk, n1: R.n1.toFixed(1), req: R.req }); x.sent = 1; save(); ldSync(); toast('Landing data sent to the flight');
