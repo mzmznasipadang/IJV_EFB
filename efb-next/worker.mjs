@@ -175,7 +175,7 @@ async function vaNew(env, reg) {
 async function vaSb(env, path, a, only) { // only = send just these values
   const v = (await opsGet(env, path + '?weight_unit=kg')).data, o = v.simbrief_overrides || {}; if (o.weight_unit && o.weight_unit !== 'kg') throw new Error('unit');
   const all = { ...o, acdata: { ...o.acdata }, dispatch: { ...o.dispatch } }, body = {}, now = {}, next = {}, code = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const put = (to, k, val, read = x => x) => { if (val == null || val === '' || Number.isNaN(val) || only && !only.includes(k)) return; const old = (to === body ? v : to)[k]; now[k] = old == null || old === '' ? null : read(typeof val === 'number' ? +old : String(old)); next[k] = to[k] = val; }, num = x => +x > 0 ? +x : null;
+  const put = (to, k, val, read = x => x) => { if (val == null || val === '' || Number.isNaN(val) || only && !only.includes(k)) return; const old = (to === body ? v : to)[k]; now[k] = old == null || old === '' ? null : read(typeof val === 'number' ? Math.round(old) : String(old)); next[k] = to[k] = val; }, num = x => +x > 0 ? +x : null;
   const i18 = String(a.rmk || '').match(/FPL item 18: *([^\n]*?)\.?(?:\n|$)/)?.[1].split(/, */) || [], ac = all.acdata, d = all.dispatch; // "FPL item 18: NAV/RNP2, PER/C." in the remarks of OCC
   put(body, 'selcal', code(a.selcal), code); put(body, 'hexcode', code(a.hex), code);
   for (const [k, f] of [['oew', 'dow'], ['mzfw', 'mzfw'], ['mtow', 'mtow'], ['mlw', 'mlw'], ['maxfuel', 'fuel'], ['ceiling', 'ceil']]) put(ac, k, num(a[f]));
@@ -183,7 +183,7 @@ async function vaSb(env, path, a, only) { // only = send just these values
   put(ac, 'cat', a.wake); put(ac, 'engines', a.eng); put(ac, 'equip', a.eq); put(ac, 'transponder', a.xpdr); put(ac, 'pbn', a.pbn && 'PBN/' + a.pbn); put(ac, 'per', i18.find(x => /^PER\/[A-E]$/.test(x))?.slice(4)); put(ac, 'extrarmk', i18.filter(x => !x.startsWith('PER/')).join(' '));
   if (typeof a.bias === 'number') put(d, 'fuelfactor', (1 + a.bias / 100).toFixed(3), x => (+x).toFixed(3));
   put(d, 'climb', a.clb); put(d, 'descent', a.des); put(d, 'etopsruleselector', a.etops ? String(a.etops) : ''); put(d, 'contpct', '0.05/15'); put(d, 'resvrule', '30'); // fuel policy: 5 % or 15 minutes, final reserve 30 minutes
-  delete all.weight_unit; const so = filled(all); if (so) body.simbrief_overrides = so; return { now, next, body }; // kilograms are the default of vAMSYS
+  delete all.weight_unit; const so = filled(all); if (so) body.simbrief_overrides = so; return { now, next, body }; // kilograms are the default of vAMSYS; it keeps pounds, so 43 901 kg comes back as 43 900.9
 }
 // Without empty fields and empty parts: vAMSYS answered 500 when they were sent back
 const filled = o => { const l = Object.entries(o).map(([k, v]) => [k, v && typeof v === 'object' && !Array.isArray(v) ? filled(v) : v]).filter(([, v]) => v != null && v !== ''); return l.length ? Object.fromEntries(l) : null; };
