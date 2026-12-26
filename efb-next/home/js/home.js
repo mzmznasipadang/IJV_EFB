@@ -3,7 +3,7 @@
 const HKEY = 'ijv-home-1', $ = q => document.querySelector(q), p2 = v => String(Math.floor(v)).padStart(2, '0');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
-const H = { src: '', last: '', sb: '', hoppie: '', code: '', how: '', theme: 'auto', ofp: null, va: null, ...read(HKEY) };
+const H = { src: '', last: '', sb: '', code: '', how: '', theme: 'auto', ofp: null, va: null, ...read(HKEY) }; delete H.hoppie; // personal code of older versions, no longer used
 const save = () => { try { localStorage.setItem(HKEY, JSON.stringify(H)); return true; } catch (e) { toast('Data could not be saved in this browser'); return false; } };
 let note = { sb: '', va: '' };
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 2800); }
@@ -121,7 +121,7 @@ function settings() {
 <h2>Dispatch source</h2><div class="card"><div class="row"><span id="vn"></span><em id="vs"></em></div><button class="row lk" data-a="source">Change source</button></div>
 <h2>Appearance</h2><div class="card"><div class="seg" role="group" aria-label="Appearance">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, t]) => `<button data-a="theme" data-k="${k}">${t}</button>`).join('')}</div></div><p>Applies to this Settings page. OCC and each airline EFB have their own theme setting.</p>
 <h2>SimBrief</h2><div class="card">${row('Username', 'sb', 'Username or Pilot ID')}<button class="row lk" data-a="ofp">Load flight plan</button></div><p>Used to load your latest OFP. The menu of the airline appears on the home screen when the plan belongs to an IJV airline.</p>
-<h2>Hoppie</h2><div class="card">${row('Logon code', 'hoppie', 'Hoppie ACARS code', 'type="password"')}${txSettings()}</div><p>Stored in this browser only. It is not used by the EFB yet.${isStaff() ? ' The telex of OCC uses the code of the airline: with telex standby on, telexes to ' + esc(station()) + ' arrive as long as this home page is open.' : ''}</p>
+${isStaff() ? `<h2>Telex</h2><div class="card">${txSettings()}</div><p>With telex standby on, telexes to ${esc(station())} arrive as long as this home page is open. No Hoppie code is needed.</p>` : ''}
 <h2>App</h2><div class="card"><div class="row"><span>SimBrief</span><em id="ss"></em></div></div>
 <h2>About</h2><div class="card"><div class="row"><span>IJV EFB</span><em>${VERSION}</em></div><a class="row lk" href="privacy.html">Privacy</a></div><p>For flight simulation only. Not affiliated with any real airline.</p></div>`;
   state();
@@ -138,18 +138,16 @@ function login() {
   $('#login').innerHTML = `<div class="lgc"><form class="lgf" id="lf" novalidate><div class="lgh"><img src="img/ijv-logo.png?v=1" alt="Indonesia Journey Virtual"><h1>${id ? 'Sign in to IJV EFB' : 'Flight setup'}</h1><p>${id ? 'Use your IJV account on vAMSYS' : 'Signed in as ' + esc(H.code) + (H.how === 'test' ? ' (test mode)' : '')}</p></div>
 <div class="lgb">${id ? `<button type="button" class="go" data-a="vain" ${!VA.on() || lg.busy ? 'disabled' : ''}>${lg.busy ? 'Please wait…' : 'Sign in with vAMSYS'}</button><p class="hint">${VA.on() ? 'You sign in on the vAMSYS website. The EFB never sees your password.' : 'The vAMSYS sign-in is not set up yet.'}</p><p class="err" role="alert">${esc(lg.err)}</p>${LOCALHOST ? `<fieldset class="tst"><legend>Test mode</legend><p class="hint">Only on this computer, without a check of the ID. It does not exist in the online EFB.</p><label class="lf">IJV ID<input name="code" value="${esc(lg.code)}" placeholder="IJV0123" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="go alt" ${lg.busy ? 'disabled' : ''}>Continue in test mode</button></fieldset>` : ''}</div>` : `<fieldset><legend>Dispatch source</legend>${opt('va', 'vAMSYS booking', VA.linked() ? 'Load your active vAMSYS booking' : 'Not available in test mode', !VA.linked())}${opt('sb', 'SimBrief', 'Load your latest SimBrief OFP')}</fieldset>
 ${c === 'sb' ? `<label class="lf">SimBrief username or ID<input name="sb" value="${esc(lg.sb)}" placeholder="123456 or username" autocomplete="off" autocapitalize="off" spellcheck="false"></label>` : ''}
-<label class="lf">ACARS<select name="ac"><option value="">None</option><option value="hoppie"${lg.ac ? ' selected' : ''}>Hoppie ACARS</option></select></label>
-${lg.ac ? `<label class="lf">Hoppie logon code<input name="hoppie" type="password" value="${esc(lg.hoppie)}" autocomplete="off"></label><p class="hint">Stored in this browser only. ACARS messages are not available in the EFB yet.</p>` : ''}
 <p class="err" role="alert">${esc(lg.err)}</p><button class="go" ${lg.busy ? 'disabled' : ''}>${lg.busy ? 'Please wait…' : 'Continue'}</button><button type="button" class="out" data-a="signout">Sign out</button></div>`}
 <div class="lgn"><b>For flight simulation use only. Not for real-world navigation or flight operations.</b><span>© 2026 Indonesia Journey Virtual · <a href="privacy.html">Privacy</a></span></div></form>
 <div class="lga" aria-hidden="true"><svg viewBox="0 0 1000 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="k1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2a63"/><stop offset=".45" stop-color="#4a63ac"/><stop offset=".7" stop-color="#c79a6b"/><stop offset=".78" stop-color="#e8bd7c"/><stop offset=".785" stop-color="#2c3560"/><stop offset="1" stop-color="#0d1330"/></linearGradient><radialGradient id="k2" cx=".7" cy=".77" r=".45"><stop offset="0" stop-color="#ffe3ae" stop-opacity=".85"/><stop offset="1" stop-color="#ffe3ae" stop-opacity="0"/></radialGradient></defs><path fill="url(#k1)" d="M0 0h1000v900H0z"/><path fill="url(#k2)" d="M0 0h1000v706H0z"/><path fill="#26305f" d="M0 706V682l120-26 90 14 130-62 70 34 60-14 110 40 160 20 260 18z" opacity=".85"/><g class="wing" fill="url(#w2)" stroke="url(#w3)" transform="translate(60 40) scale(.8)"><use href="#wf"/><use href="#wf" transform="translate(1186 580) scale(.789) translate(-1186 -580)"/><use href="#wf" transform="translate(1186 580) scale(.578) translate(-1186 -580)"/></g></svg><div><b>Welcome aboard.</b><span>Indonesia Journey Virtual</span></div></div></div>`;
 }
-function askLogin(err = '') { lg = { src: VA.linked() && H.last !== 'sb' ? 'va' : 'sb', sb: H.sb, code: H.code, ac: !!H.hoppie, hoppie: H.hoppie, err, busy: false }; }
+function askLogin(err = '') { lg = { src: VA.linked() && H.last !== 'sb' ? 'va' : 'sb', sb: H.sb, code: H.code, err, busy: false }; }
 function setup(err) { clearTimeout(wait); wait = 0; H.last = H.src || H.last; H.src = ''; H.va = H.ofp = null; note = { sb: '', va: '' }; save(); askLogin(err); history.replaceState(null, '', location.pathname); $('#login').hidden = true; show(''); }
 function signOut(err) { if (!occLeave('')) return; H.how = H.code = ''; Object.assign(OM, { sel: 0, telex: false, text: '', to: '', l: [], at: 0 }); clearTimeout(OM.poll); OM.poll = 0; TX.length = 0; txShow(); localStorage.removeItem(TXKEY); localStorage.removeItem(VKEY); setup(err); }
 act.signout = () => signOut(); act.source = () => setup();
 act.vain = () => { if (lg.busy) return; lg.err = ''; lg.busy = true; login(); VA.login().catch(() => { lg.busy = false; lg.err = 'The sign-in page of vAMSYS could not be opened.'; login(); }); };
-document.addEventListener('change', ev => { if (!ev.target.closest('#lf')) return; const n = ev.target.name; if (n === 'src') lg.src = ev.target.value; else if (n === 'ac') lg.ac = !!ev.target.value; else return; lg.err = ''; login(); $(n === 'src' ? '#lf [name=src]:checked' : '#lf [name=ac]').focus(); });
+document.addEventListener('change', ev => { if (!ev.target.closest('#lf')) return; if (ev.target.name !== 'src') return; lg.src = ev.target.value; lg.err = ''; login(); $('#lf [name=src]:checked').focus(); });
 document.addEventListener('submit', async ev => {
   ev.preventDefault(); if (ev.target.id !== 'lf' || lg.busy) return; const fail = (t, n) => { lg.err = t; lg.busy = false; login(); $(`#lf [name=${n}]`)?.focus(); };
   if (!signedIn(H)) { // test mode
@@ -157,8 +155,7 @@ document.addEventListener('submit', async ev => {
     H.how = 'test'; H.code = id; save(); askLogin(); login(); return $('#lf [name=src]:checked')?.focus();
   }
   if (lg.src === 'sb' && !/^[\w.-]+$/.test(lg.sb)) return fail(lg.sb ? 'Use letters, numbers and . _ - only.' : 'Enter your SimBrief username or ID.', 'sb');
-  if (lg.ac && !lg.hoppie) return fail('Enter your Hoppie logon code, or choose None.', 'hoppie');
-  H.hoppie = lg.ac ? lg.hoppie : ''; lg.err = ''; lg.busy = true; login();
+  lg.err = ''; lg.busy = true; login();
   if (lg.src === 'va') { H.src = 'va'; lg.busy = false; save(); show(location.hash.slice(1)); return loadVa(); }
   H.sb = lg.sb; await loadOfp(true); if (!signedIn(H)) return; if (note.sb === NOUSER) return fail(NOUSER + '.', 'sb');
   H.src = 'sb'; H.va = null; save(); show(location.hash.slice(1));
@@ -183,7 +180,7 @@ act.flight = () => { const a = booked(), f = flight(); if (!useVa() && !H.sb) re
 let wait = 0; function flush() { if (wait) { clearTimeout(wait); wait = 0; loadOfp(); } }
 function saved() { const e = $('#sv'); if (!e) return; e.textContent = 'Saved'; clearTimeout(saved.t); saved.t = setTimeout(() => { e.textContent = ''; }, 1800); }
 document.addEventListener('input', ev => {
-  if (ev.target.closest('#lf') && ['sb', 'code', 'hoppie'].includes(ev.target.name)) { lg[ev.target.name] = ev.target.value.trim(); return; }
+  if (ev.target.closest('#lf') && ['sb', 'code'].includes(ev.target.name)) { lg[ev.target.name] = ev.target.value.trim(); return; }
   const k = ev.target.dataset.s; if (!k) return;
   H[k] = ev.target.value.trim(); if (k === 'sb') { H.ofp = null; note.sb = ''; clearTimeout(wait); wait = setTimeout(flush, 1200); }
   if (save()) saved(); state();
