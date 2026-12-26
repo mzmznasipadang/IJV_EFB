@@ -72,7 +72,13 @@ const SAFETY = {
   get: async () => { const d = saf ?? JSON.parse(await readFile(saFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })); saf = null; return d; },
   put: async (d, save) => { if (save) { await writeFile(saFile() + '.tmp', JSON.stringify(d), { mode: 0o600 }); await rename(saFile() + '.tmp', saFile()); } saf = d; }
 };
-const env = { ...process.env, SAFETY, LOGBOOK, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
+// company routes of OCC: one file that staff bring in
+const roFile = () => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'routes.json');
+const ROUTES = {
+  get: async () => JSON.parse(await readFile(roFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })),
+  put: async d => { await writeFile(roFile() + '.tmp', JSON.stringify(d), { mode: 0o600 }); await rename(roFile() + '.tmp', roFile()); }
+};
+const env = { ...process.env, ROUTES, SAFETY, LOGBOOK, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
 
 const wx = new Map(); // Node ignores the Cloudflare cache options of worker.mjs, so the weather answers are kept here
 async function weather(req) {
@@ -88,7 +94,7 @@ async function weather(req) {
 
 export const server = createServer(async (req, res) => {
   try {
-    const read = req.method === 'GET' || req.method === 'HEAD', most = /^\/api\/(state|aml)$/.test(req.url) ? 4e6 : 65536, chunks = []; let size = 0;
+    const read = req.method === 'GET' || req.method === 'HEAD', most = /^\/api\/(state|aml|routes)$/.test(req.url) ? 4e6 : 65536, chunks = []; let size = 0;
     if (!read && req.method !== 'POST') { res.writeHead(405).end(); return; }
     for await (const c of req) { if ((size += c.length) > most) { res.writeHead(413, { Connection: 'close' }).end(); return; } chunks.push(c); }
     const url = 'http://efb/' + req.url.replace(/^\/+/, ''), headers = Object.entries(req.headers).filter(([, v]) => typeof v === 'string');

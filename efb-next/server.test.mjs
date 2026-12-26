@@ -309,7 +309,7 @@ test('judges an approach from the position reports', async () => {
 });
 test('keeps a safety record of every PIREP for staff', async t => {
   const { default: w, amlTick: tick } = await import('./worker.mjs?safety'), now = Date.UTC(2026, 11, 27, 9), iso = m => new Date(now + m * 6e4).toISOString(); t.mock.timers.enable({ apis: ['Date'], now });
-  const pir = (id, m, x) => ({ id, pilot_id: 8, aircraft_id: 1, departure_airport_id: 5, arrival_airport_id: 6, callsign: 'GIA415', status: 'accepted', off_blocks_time: iso(m - 120), landing_time: iso(m - 10), on_blocks_time: iso(m - 5), created_at: iso(m), landing_rate: -150, landing_g: 1.2, points: 100, ...x }), first = [pir(9, -5), pir(8, -60, { landing_g: 1.9 }), pir(7, -90, { type: 'claim' })], second = [pir(6, -9000), pir(5, -200000)]; let fail = true; const asked = [];
+  const pir = (id, m, x) => ({ id, pilot_id: 8, aircraft_id: 1, departure_airport_id: 5, arrival_airport_id: 6, callsign: 'GIA415', status: 'accepted', off_blocks_time: iso(m - 120), landing_time: iso(m - 10), on_blocks_time: iso(m - 5), created_at: iso(m), landing_rate: -150, landing_g: 1.2, points: 100, ...x }), first = [pir(9, -5), pir(8, -60, { landing_g: 1.9 }), pir(7, -90, { type: 'claim' })], second = [pir(6, -9000), pir(5, -600000)]; let fail = true; const asked = [];
   t.mock.method(globalThis, 'fetch', async (u, o = {}) => {
     const p = String(u).replace(/^https:\/\/vamsys\.io(\/api\/v3\/operations)?/, ''); asked.push(p); if (p === '/oauth/token') return Response.json({ access_token: 'k', expires_in: 86400 }); if (p.endsWith('/pilot/profile')) return Response.json({ data: { username: o.headers.Authorization.split('-')[1] } });
     const one = /^\/pireps\/(\d+)(\/.*)?$/.exec(p); if (one) { if (one[1] === '6' && fail) return new Response('', { status: 429 }); const r = [...first, ...second].find(x => x.id === +one[1]); return Response.json({ data: one[2] ? approach(Date.parse(r.landing_time)) : { ...r, pirep_data: { scores: [{ name: 'Smooth', points: 5 }], touchdowns: [{ runway: 'RW07', distance_from_start_ft: 1200, lda: 10000 }] }, log: [{ message: 'x' }] } }); }
@@ -323,6 +323,23 @@ test('keeps a safety record of every PIREP for staff', async t => {
   assert.equal((await ask('IJV0008'))[0], 403); assert.equal((await ask('IJV0008', '', { id: 8, k: 'hard', note: 'x' }))[0], 403); assert.equal((await ask('IJV0001', '', { id: 8, k: 'other', note: 'x' }))[0], 404);
   assert.equal((await ask('IJV0001', '', { id: 8, k: 'hard', note: ' Simulator  fault ' }))[1].w.hard.note, 'Simulator fault'); const one = (await ask('IJV0001', '?id=8'))[1]; assert.deepEqual([one.w.hard.by, one.ap.s, one.sc, one.name], ['IJV0001', 'ok', [['Smooth', 5]], 'A']); assert.deepEqual((await ask('IJV0001'))[1].rows.map(r => r.w), [[], ['hard'], []]); await ask('IJV0001', '', { id: 8, k: 'hard' }); assert.deepEqual(file.w, {});
   assert.deepEqual([(await ask('IJV0001', '?raw=8'))[1].log.length, (await ask('IJV0001', '?raw=x'))[0], (await ask('IJV0001', '?id=99'))[0], (await ask('IJV0001', '?q=2026-3'))[1].rows.length], [1, 400, 404, 0]);
+});
+
+test('gives the FOQA records of a quarter, of 6 and of 12 months', async t => {
+  const { default: w } = await import('./worker.mjs?periods'); t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 27) });
+  t.mock.method(globalThis, 'fetch', async (u, o = {}) => String(u).endsWith('/pilot/profile') ? Response.json({ data: { username: o.headers.Authorization.split('-')[1] } }) : String(u).endsWith('/oauth/token') ? Response.json({ access_token: 'k', expires_in: 86400 }) : Response.json({ data: [] }));
+  const rec = (id, by, y, m, d) => ({ id, by, in: Date.UTC(y, m, d), ap: { s: 'na' }, fi: [], ev: [] }), r = Object.fromEntries([rec(1, 'IJV0008', 2026, 11, 1), rec(2, 'IJV0008', 2026, 7, 1), rec(3, 'IJV0009', 2026, 1, 1), rec(4, 'IJV0008', 2025, 11, 2)].map(x => [x.id, x]));
+  const env = { VAMSYS_OPS_ID: '1', VAMSYS_OPS_SECRET: 's', SAFETY: { get: async () => ({ r, w: {} }), put: async () => { } }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } }, ask = async q => (await w.fetch(new Request('http://efb/api/safety' + q, { headers: { Authorization: 'Bearer perkey-IJV0001' } }), env)).json(), ids = async q => (await ask(q)).rows.map(x => x.id);
+  assert.deepEqual([await ids('?q=2026-4'), await ids('?q=2026-1'), await ids('?q=6m'), await ids('?q=12m'), await ids('?q=12m&pilot=IJV0008')], [[1], [3], [1, 2], [1, 2, 3], [1, 2]]);
+  assert.deepEqual((await ask('')).qs, ['2026-4', '2026-3', '2026-1']); // December 2025 alone is no quarter
+});
+
+test('keeps the company routes for staff only', async t => {
+  const { default: w } = await import('./worker.mjs?routes'); t.mock.method(globalThis, 'fetch', async (u, o = {}) => Response.json({ data: { username: o.headers.Authorization.split('-')[1] } }));
+  let file = null; const env = { ROUTES: { get: async () => file, put: async d => { file = d; } }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } }, ask = async (id, body) => { const r = await w.fetch(new Request('http://efb/api/routes', { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer rtekey-' + id }, body: body && JSON.stringify(body) }), env); return [r.status, await r.json()]; };
+  const d = { made: '2026-12-27', ofps: 1, routes: [{ from: 'WIII', to: 'WADD', route: 'CA T3 MOVMO' }], alternates: [], enroute: [], taxi: [], rom: [], romEnroute: ['VCBI', '<b>'], other: 1 };
+  assert.deepEqual([(await ask('IJV0008'))[0], (await ask('IJV0008', d))[0], (await ask('IJV0001', { ...d, routes: [{ from: 'x' }] }))[0], (await ask('IJV0001'))[1], file], [403, 403, 400, {}, null]);
+  assert.equal((await ask('IJV0001', d))[0], 200); const [, r] = await ask('IJV0001'); assert.deepEqual([r.routes.length, r.by, r.romEnroute, r.other], [1, 'IJV0001', ['VCBI'], undefined]);
 });
 
 test('finds the FOQA events in three levels', async () => {

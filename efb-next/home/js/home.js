@@ -116,7 +116,7 @@ const appBtn = x => { const s = `<i style="background:linear-gradient(160deg,${x
 function draw() { tick(); widget(); $('#apps').innerHTML = apps().map(appBtn).join(''); const st = staffApps(); $('#staff').innerHTML = st.map(appBtn).join(''); $('#staff').hidden = !st.length; txShow(); if (!$('#settings').hidden) state(); }
 
 // ---- settings ----
-const act = { ...STAFF_ACT, ...MCC_ACT, ...SF_ACT, ...ROSTER_ACT };
+const act = { ...STAFF_ACT, ...CDB_ACT, ...MCC_ACT, ...SF_ACT, ...ROSTER_ACT };
 function theme() { document.documentElement.dataset.theme = H.theme === 'auto' ? matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark' : H.theme; stTheme(); }
 function settings() {
   const row = (l, k, ph, at = '') => `<label class="row"><span>${l}</span><input data-s="${k}" value="${esc(H[k])}" placeholder="${ph}" autocomplete="off" autocapitalize="off" spellcheck="false" ${at}></label>`;

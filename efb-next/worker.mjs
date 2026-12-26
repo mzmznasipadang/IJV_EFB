@@ -190,6 +190,16 @@ async function vaSb(env, path, a, only) { // only = send just these values
 // Taxi-out minutes of an aerodrome to vAMSYS (user, 2026-12-26). vAMSYS has no taxi fuel for an aircraft: the fuel of the plan = these minutes x taxi fuel flow of the SimBrief profile.
 // Minutes = taxi fuel in the company OFPs of 2025 and 2026 / flow of the type (B738 12, A330 25, B77W 33 kg/min); those of the 737 where it flies. Aerodromes not listed stay as they are
 const TAXI = { WIII: 29, WADD: 22, WARR: 21, WIMM: 22, WICC: 22, WIPP: 19, WITT: 18, WIBB: 18, WIOO: 19, WIHH: 20, WIEE: 24, WAAA: 23, WAHH: 23, WAHI: 19, WAHS: 20, WAJJ: 20, WAKK: 18, WALL: 18, WALS: 20, WSSS: 30, VTBS: 23, VHHH: 33, VOHS: 29, OJAI: 29, OEJN: 29, OEMA: 27, EHAM: 39, EGSS: 25 };
+// Company routes of OCC (user, 2026-12-27): routes, alternates, enroute alternates and taxi fuel from the company OFPs, made by database/mkroutes.py. Staff bring the file in; it replaces the one before
+async function companyRoutes(req, env) {
+  if (!env.ROUTES) return stop(503, 'not set up');
+  try {
+    const who = await pilot(req, env); if (!who.ok) return stop(403, 'staff only'); if (req.method === 'GET') return json(JSON.stringify(await env.ROUTES.get() || {}), 200, 'no-store');
+    const t = await req.text(), b = t.length < 3e6 ? (() => { try { return JSON.parse(t); } catch { return null; } })() : null, L = ['routes', 'alternates', 'enroute', 'taxi', 'rom'], ap = x => /^[A-Z]{4}$/.test(x);
+    if (!b || !/^\d{4}-\d\d-\d\d$/.test(b.made) || L.some(k => !Array.isArray(b[k])) || !b.routes.length || b.routes.some(r => !ap(r?.from) || !ap(r.to) || typeof r.route !== 'string') || !Array.isArray(b.romEnroute)) return stop(400, 'bad request');
+    const d = { made: b.made, ofps: +b.ofps || 0, by: who.id, at: Date.now(), romEnroute: b.romEnroute.filter(ap), ...Object.fromEntries(L.map(k => [k, b[k]])) }; await env.ROUTES.put(d); console.log('company routes', who.id, d.routes.length); return json(JSON.stringify(d), 200, 'no-store');
+  } catch (e) { return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
 async function taxiTimes(req, env) {
   if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
   try {
@@ -292,7 +302,7 @@ async function logbook(req, env, url) {
 }
 // FOQA, first called Safety Suite (user, 2026-12-27): one record per PIREP, worked out here from the ACARS data in vAMSYS (position reports, touchdowns, events), for staff only (OM-A 25.4). vAMSYS gives the data, not the verdict.
 // env.SAFETY keeps { r: { PIREP: record }, w: { PIREP: { finding: { by, at, note } } }, done }; w = findings taken back by staff, they do not count for the grade. SAFV goes up when the rules change: all records are then worked out again.
-const SAFV = 3, SAF0 = Date.UTC(2026, 9, 1), FTM = .3048, HARDG = 1.8; // HARDG = AMLHARD in gia/js/amldb.js
+const SAFV = 3, SAF0 = Date.UTC(2025, 11, 1), FTM = .3048, HARDG = 1.8; // HARDG = AMLHARD in gia/js/amldb.js
 export const AP = { sink: 1000, tol: 100, ias: 20, spd: 25, lo: 2.2, hi: 4, trk: 5 }; // OM-A 11.6.1 as far as the data shows it. tol = accuracy of the position reports, ias = VREF to VREF + 20 as change of airspeed, spd = the same for ground speed with 5 kt for wind when there is no airspeed, lo to hi = descent angle
 const SQ = new Map(); let safJob = Promise.resolve(), safBusy = false, safBack = { c: '', end: false }, safErr = '';
 const arr = x => Array.isArray(x) ? x : x && typeof x === 'object' ? Object.values(x) : [], numOf = x => x === null || x === '' || x === undefined || !Number.isFinite(+x) ? null : +x;
@@ -387,8 +397,9 @@ export async function safStep(env, rows, n = 24) { // the newest PIREPs first, t
   } catch (e) { safErr = e.message; console.error('safety', e.message); }
   try { await keep(); } catch (e) { console.error('safety: not saved', e.message); } finally { safBusy = false; }
 }
-// GET: q = quarter such as 2026-4, the records without the details; id = one record; raw = what vAMSYS holds for one PIREP. POST { id, k, note }: takes a finding back or, without a note, puts it in force again
+// GET: q = quarter such as 2026-4, or the last months such as 6m and 12m; pilot = only this IJV ID; the records without the details; id = one record; raw = what vAMSYS holds for one PIREP. POST { id, k, note }: takes a finding back or, without a note, puts it in force again
 const safQ = ms => { const d = new Date(ms); return d.getUTCFullYear() + '-' + (Math.floor(d.getUTCMonth() / 3) + 1); };
+const safIn = q => { if (!/^(6|12)m$/.test(q)) return ms => safQ(ms) === q; const d = new Date(); d.setUTCMonth(d.getUTCMonth() - parseInt(q)); return ms => ms >= +d; };
 async function safety(req, env, url) {
   if (!env.SAFETY || !env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up'); const send = o => json(JSON.stringify(o), 200, 'no-store'), id = url.searchParams.get('id'), raw = url.searchParams.get('raw'), num = x => /^\d{1,12}$/.test(x); let out;
   try {
@@ -402,8 +413,8 @@ async function safety(req, env, url) {
       d: { no: d.flight_number, net: d.network, type: d.booking_type || d.type, dist: d.flight_distance, fuel: d.fuel_used, cred: d.credited_time, sim: d.simulator_version, acars: d.acars_version, std: b.departure_time, sta: b.arrival_time || b.estimated_arrival_time, pax: b.passengers, cargo: b.cargo, ci: b.cost_index || t.cost_index, fl: b.altitude || t.altitude, route: b.user_route || t.route, notes: arr(d.comments).map(c => ({ by: c.hide_name ? '' : c.commenter_name, at: c.created_at, t: String(c.comment || '').slice(0, 2000) })) } }); }
     if (!names.size) await usersNeed(env, [0]); const name = r => ({ name: names.get(r.by) || '' });
     if (id) { await safUse(env, d => { const r = d.r[id]; if (r) out = { ...structuredClone(r), ...name(r), w: { ...d.w[id] } }; return false; }); if (!out) return stop(404, 'unknown'); return send({ ...out, kept: !!env.LOGBOOK && await env.LOGBOOK.has(+id) }); }
-    const q = url.searchParams.get('q') || safQ(Date.now()), kept = new Set(await env.LOGBOOK?.ids?.() || []);
-    await safUse(env, d => { const l = Object.values(d.r); out = { q, qs: [...new Set([safQ(Date.now()), ...l.map(r => safQ(r.in))])].sort().reverse(), lim: EVL, left: SQ.size, end: safBack.end, err: safErr, rows: l.filter(r => safQ(r.in) === q).sort((a, b) => b.in - a.in).map(({ ap, sc, bo, v, ...r }) => ({ ...r, ...name(r), kept: kept.has(r.id), ap: ap.s, w: Object.keys(d.w[r.id] || {}) })) }; return false; });
+    const q = url.searchParams.get('q') || safQ(Date.now()), one = url.searchParams.get('pilot'), inQ = safIn(q), kept = new Set(await env.LOGBOOK?.ids?.() || []);
+    await safUse(env, d => { const l = Object.values(d.r); out = { q, qs: [...new Set([safQ(Date.now()), ...l.map(r => safQ(r.in))])].filter(q => Date.UTC(q.slice(0, 4), (q.slice(5) - 1) * 3) >= SAF0).sort().reverse(), lim: EVL, left: SQ.size, end: safBack.end, err: safErr, rows: l.filter(r => inQ(r.in) && (!one || r.by === one)).sort((a, b) => b.in - a.in).map(({ ap, sc, bo, v, ...r }) => ({ ...r, ...name(r), kept: kept.has(r.id), ap: ap.s, w: Object.keys(d.w[r.id] || {}) })) }; return false; });
     return send(out);
   } catch (e) { console.error('safety', e.message); return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
 }
@@ -670,6 +681,7 @@ export default {
     if (url.pathname === '/api/loadsheet') return req.method === 'GET' || req.method === 'POST' ? loadsheet(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/logbook') return req.method === 'GET' ? logbook(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/safety') return req.method === 'GET' || req.method === 'POST' ? safety(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/routes') return req.method === 'GET' || req.method === 'POST' ? companyRoutes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/taxi') return req.method === 'GET' || req.method === 'POST' ? taxiTimes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/stands') return req.method === 'GET' ? standTable(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/stand') return req.method === 'GET' ? stand(req, env, url) : stop(405, 'bad request');
