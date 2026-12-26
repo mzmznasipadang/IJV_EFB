@@ -230,6 +230,11 @@ async function telex(req, env, url) {
     await txPoll(env); const now = Date.now(), day = m => now - m.at < 864e5; TX.l = TX.l.filter(day); return send({ at: now, err: TX.err[url.searchParams.get('st')] || '', data: [...(await received(env)).filter(day), ...TX.l].sort((a, b) => a.at - b.at).slice(-200) });
   } catch (e) { return stop(500, e.message); } // not 502: Cloudflare replaces the text of a 502 with its own page
 }
+// Aircraft database of OCC, for staff only. env.AIRCRAFT gives the text of the file; it never lies in the public folders
+async function aircraft(req, env) {
+  if (!env.AIRCRAFT) return stop(503, 'not set up'); try { if (!(await pilot(req, env)).ok) return stop(403, 'staff only'); } catch (e) { return stop(500, 'No connection to vAMSYS'); }
+  return json(await env.AIRCRAFT(), 200, 'no-store');
+}
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -239,6 +244,7 @@ export default {
     if (url.pathname === '/api/positions') return req.method === 'GET' ? positions(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/aircraft-log') return req.method === 'GET' ? aircraftLog(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/aircraft-state') return req.method === 'GET' || req.method === 'POST' ? aircraftState(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/aircraft') return req.method === 'GET' ? aircraft(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/telex') return req.method === 'GET' || req.method === 'POST' ? telex(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/stand') return req.method === 'GET' ? stand(req, env, url) : stop(405, 'bad request');
     return env.ASSETS.fetch(req);

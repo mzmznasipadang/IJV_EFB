@@ -22,17 +22,17 @@ const AC_FORM = [
 const AC_KEYS = AC_FORM.flatMap(([, l]) => l);
 const acDb = () => { const d = read(DBKEY); return Array.isArray(d?.ac) ? d.ac : []; };
 const acPut = (l, seen = read(DBKEY)?.seen || {}) => { try { localStorage.setItem(DBKEY, JSON.stringify({ v: 1, ac: l, seen })); return true; } catch (e) { toast('Data could not be saved in this browser'); return false; } };
-// On the own computer the local server gives the project file database/ijv-aircraft.json (not part of the web version). New and changed aircraft of the file
+// The server gives the aircraft database of the airline to staff only (api/aircraft; on localhost the project file). New and changed aircraft of the file
 // are taken over by themselves; seen = state of the file last taken over, so an aircraft deleted here stays deleted and values changed here are kept.
 async function acSync() {
-  if (!LOCALHOST || !isStaff()) return; let j; try { const r = await fetch('api/aircraft', { cache: 'no-store' }); if (!r.ok) return; j = await r.json(); } catch (e) { return; }
+  if (!isStaff()) return; let j; try { const key = H.how === 'va' ? await VA.key() : '', r = await fetch('api/aircraft', { cache: 'no-store', headers: key ? { Authorization: 'Bearer ' + key } : {} }); if (!r.ok) return; j = await r.json(); } catch (e) { return; }
   if (!Array.isArray(j?.ac) || ED.id) return; const l = acDb(), seen = { ...read(DBKEY)?.seen }; let add = 0, upd = 0;
   for (const r of j.ac) {
     const { d, bad } = acRead({ ...r, bias: typeof r?.bias === 'number' ? biasText(r.bias) : r?.bias }); if (Object.keys(bad).length) continue;
     const s = JSON.stringify(d), old = seen[d.reg], i = l.findIndex(a => a.reg === d.reg); if (old === s) continue; seen[d.reg] = s;
-    if (i < 0) { if (old) continue; l.push({ ...d, id: 'f' + d.reg.replace(/\W/g, '').toLowerCase(), by: 'project file', at: Date.now() }); add++; continue; }
+    if (i < 0) { if (old) continue; l.push({ ...d, id: 'f' + d.reg.replace(/\W/g, '').toLowerCase(), by: 'airline database', at: Date.now() }); add++; continue; }
     const was = old ? JSON.parse(old) : null, a = l[i], n = { ...a }; for (const k in d) if (d[k] !== '' && (was ? (a[k] ?? '') === (was[k] ?? '') : true)) n[k] = d[k]; // a value typed here after the last take-over is kept
-    if (Object.keys(d).some(k => n[k] !== a[k])) { l[i] = { ...n, by: 'project file', at: Date.now() }; upd++; }
+    if (Object.keys(d).some(k => n[k] !== a[k])) { l[i] = { ...n, by: 'airline database', at: Date.now() }; upd++; }
   }
   if (JSON.stringify(seen) === JSON.stringify(read(DBKEY)?.seen || {}) || !acPut(l, seen)) return;
   if (add || upd) toast([add && add + ' aircraft added', upd && upd + ' updated'].filter(Boolean).join(', ')); if ($('#acl')) acList(); if ($('#mcsv')) svShow();
@@ -106,7 +106,7 @@ function occ(p) {
   if (id) return acEdit(id);
   ED.id = ''; e.innerHTML = `${occTop('aircraft', '', '<button class="btn s" data-a="acImport">Import</button><button class="btn s" data-a="acExport">Export</button><button class="btn p s" data-a="stGo" data-k="occ/aircraft/new">Add aircraft</button><input type="file" id="acf" accept=".json,application/json" hidden>')}<div class="stm">
 <div class="find"><input id="acq" type="search" value="${esc(LS.q)}" placeholder="Search registration, type or engine" aria-label="Search aircraft"><select id="act" aria-label="Type"></select></div><div id="acl"></div>
-<p id="acn"></p><p>Saved in this browser only. Use Export and Import to move the database to another computer. The airline EFB does not use these values yet.</p></div>`; acList(); acSync(); acPos();
+<p id="acn"></p><p>The aircraft come from the database of the airline. Changes made here are saved in this browser only; use Export and Import to move them to another computer. The airline EFB does not use these values yet.</p></div>`; acList(); acSync(); acPos();
 }
 const acState = a => amlAogOf(a.reg) ? 'AOG' : amlPages(a.reg, 'shop').length ? 'Hangar' : a.status; // the AML decides when the aircraft is in the hangar
 // key, heading, value to sort by, cell. A click on the heading sorts from small to large, the next one from large to small; empty values always come last
