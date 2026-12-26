@@ -16,7 +16,23 @@ function wrapT(s, w = W, ind = '', first = ind) { // ind: indent of continuation
   }); return out;
 }
 const NAVHEAD = ['ETO TIM   AWY     WPT/FRQ      TTK   DIS  TAS  FLV   TD /TP   FBO    PFRM', 'ATO TIM      COORD             MTK   TTL  G/S  GMA   WIND     ABO    AFRM'].map((l, i) => (i ? KEEP : '') + l);
-function navRows(wps, base, marks = []) {
+// What the pilot has entered in the EFB, written on the OFP in blue as by hand (user, 2026-12-26, after a photo of a paper OFP). The entries stand behind PEN at the end of
+// a line as column~text; S~n and E~n are the first and the last line of a direct to waypoint n. ofpSecs draws them
+const PEN = '\u0002', pen = (l, ...m) => { m = m.filter(x => x[1] !== '' && x[1] != null); return m.length ? l + PEN + m.map(x => x.join('~')).join(';') : l; };
+const penFill = (l, ...v) => { const m = []; l = l.replace(/\.\. \.\./g, (d, i) => { const x = v.shift(); if (!x) return d; m.push([i, String(x).padStart(5)]); return '     '; }); return pen(l, ...m); }; // on the dotted lines
+function penLog(f) { // estimate = airborne or the last ATA before it plus the leg times; fuel used = fuel off blocks minus AFOB
+  const out = num(f.fuel.out) || fuelOf(f).block; let t0 = f.t.off || 0;
+  return f.o.wps.map((w, i) => { const l = f.log[i] || {}, eto = t0 ? t0 + w.ttot * 1000 : 0, fob = (l.afob ?? '') === '' ? null : num(l.afob); if (l.ata) t0 = l.ata - w.ttot * 1000; const t = ms => ms ? hm(ms).replace(':', '') : '';
+    return { eto: t(eto), ato: t(l.ata), used: fob == null ? '' : String(Math.round(out - fob)).padStart(5), fob: fob == null ? '' : String(Math.round(fob)).padStart(6), to: f.o.wps.flatMap((_, k) => dctOf(f, k) === i ? [['S', k]] : []), end: dctOf(f, i) == null ? [] : [['E', i]] }; });
+}
+const dctOf = (f, i) => { const j = f.log[i]?.dct; return j == null || j === '' || +j > i - 2 ? null : +j; }; // direct to waypoint i from waypoint j
+function penArrows(p, open) { // arrows of directs on one page; a direct can go over several pages
+  const y = n => (n * 12.05).toFixed(1), s = new Map(open), out = []; for (const k of open.keys()) s.set(k, -.6);
+  const add = (k, a, b, end) => out.push(`<svg class="pena" style="top:${y(a)}pt;height:${y(b - a)}pt" viewBox="0 0 20 ${y(b - a)}" aria-hidden="true"><path d="M10 0V${y(b - a)}${end ? `M3 ${y(b - a - .8)}L10 ${y(b - a)}L17 ${y(b - a - .8)}` : ''}"/></svg>`);
+  p.forEach((l, n) => { for (const m of (l.split(PEN)[1] || '').split(';')) { const [k, v] = m.split('~'); if (k === 'S') s.set(v, n + .2); else if (k === 'E' && s.has(v)) { add(v, s.get(v), Math.max(s.get(v) + 1, n - .4), true); s.delete(v); } } });
+  open.clear(); for (const [k, a] of s) { add(k, a, p.length); open.set(k, 0); } return out.join('');
+}
+function navRows(wps, base, marks = [], log = []) {
   const toc = wps.findIndex(w => w.id === 'TOC'), tod = wps.findIndex(w => w.id === 'TOD');
   return wps.flatMap((w, i) => {
     const st = /^(CLB|CRZ|DSC)$/.test(w.stage) ? w.stage : toc >= 0 && i <= toc ? 'CLB' : tod >= 0 && i > tod ? 'DSC' : 'CRZ', top = w.id === 'TOC' || w.id === 'TOD' || st === 'CRZ';
@@ -28,8 +44,9 @@ function navRows(wps, base, marks = []) {
       ...marks.filter(m => m.time > t0 && m.time <= w.ttot).map(m => ({ ...m, k: at(m.lat, m.lon), s: (m.time - t0) / w.tleg }))].sort((a, b) => a.k - b.k || a.s - b.s);
     const cross = inside.flatMap(q => { const k = Math.max(k0, q.k), s = Math.max(s0, q.s), dk = k - k0, ds = s - s0, rem = q.fob || r0 - (r0 - w.rem) * s; k0 = k; s0 = s;
       return ['', `    ${hhmm(w.tleg * ds)}  ${L(w.awy || 'DCT', 6)} ${L(q.n, 13)} ${z(w.tt, 3)}T  ${z(w.dist * dk, 3)}  ${z(w.tas, 3)}  ${lv}   ${L(td, 7)} ${z(base + u0 + r0 - rem, 5)}  ${z(rem, 6)}`, KEEP + `    ${hhmm(t0 + w.tleg * s)}    ${pos(q.lat, q.lon)}    ${z(w.mt, 3)}M  ${z(w.dt - w.dist * (1 - k), 4)} ${z(w.gs, 3)}  ${gma}   ${wd}`]; });
-    return [...cross, '', `    ${hhmm(w.tleg * (1 - s0))}  ${L(w.awy || 'DCT', 6)} ${L(wptId(w.id) + (w.frq ? ' ' + w.frq : ''), 13)} ${z(w.tt, 3)}T  ${z(w.dist * (1 - k0), 3)}  ${z(w.tas, 3)}  ${top ? z(w.fl, 3) : st}   ${L(td, 7)} ${z(base + w.used, 5)}  ${z(w.rem, 6)}`,
-      KEEP + `    ${hhmm(w.ttot)}    ${pos(w.lat, w.lon)}    ${z(w.mt, 3)}M  ${z(w.dt, 4)} ${z(w.gs, 3)}  ${w.mora ? z(w.mora / 100, 3) : '   '}   ${w.wd || w.ws ? z(w.wd, 3) + z(w.ws, 3) : '......'}`];
+    const h = log[i] || { to: [], end: [] };
+    return [...cross, '', pen(`    ${hhmm(w.tleg * (1 - s0))}  ${L(w.awy || 'DCT', 6)} ${L(wptId(w.id) + (w.frq ? ' ' + w.frq : ''), 13)} ${z(w.tt, 3)}T  ${z(w.dist * (1 - k0), 3)}  ${z(w.tas, 3)}  ${top ? z(w.fl, 3) : st}   ${L(td, 7)} ${z(base + w.used, 5)}  ${z(w.rem, 6)}`, [-1, h.eto], ...h.end, ...h.to),
+      pen(KEEP + `    ${hhmm(w.ttot)}    ${pos(w.lat, w.lon)}    ${z(w.mt, 3)}M  ${z(w.dt, 4)} ${z(w.gs, 3)}  ${w.mora ? z(w.mora / 100, 3) : '   '}   ${w.wd || w.ws ? z(w.wd, 3) + z(w.ws, 3) : '......'}`, [-1, h.ato], [61, h.used], [68, h.fob])];
   });
 }
 function windAt(wl, fl) { // forecast between two levels of the plan: [direction, speed, temperature]
@@ -172,18 +189,18 @@ function ofpSections(f) {
 
   // The company OFP gives the highest level of the profile in the summary and the mean cruise TAS over the route
   const top = Math.max(o.fl, ...o.wps.map(w => w.fl)), cr = o.wps.filter(w => w.tas && w.fl >= 250 && (w.stage ? w.stage === 'CRZ' : 1) && w.id !== 'TOC').reduce((s, w) => { const h = w.dist / (w.gs || w.tas); return [s[0] + h, s[1] + h * w.tas]; }, [0, 0]), atas = cr[0] ? cr[1] / cr[0] : o.tas;
-  const fl = (v, s, n) => `${z(v, 6)}       .. ..     ${s == null ? '     ' : hh(s)}    ${n}`, { req, dt, tk } = planEnd(f), est = z(u.trip / Math.max(1, o.wt.tow) * 950, 4), corr = [0, 1].map(i => o.corr?.[i] == null ? est : z(o.corr[i], 4));
+  const ut = ms => ms ? hm(ms).replace(':', '') : '', fl = (v, s, n) => `${z(v, 6)}       .. ..     ${s == null ? '     ' : hh(s)}    ${n}`, { req, dt, tk } = planEnd(f), est = z(u.trip / Math.max(1, o.wt.tow) * 950, 4), corr = [0, 1].map(i => o.corr?.[i] == null ? est : z(o.corr[i], 4));
   const sumRow = (c, burn, tm, level) => `${L(c, 12)}${z(o.wt.zfw + u.tkof, 6)}   ${z(burn, 6)}      ${hh(tm)}     ${z(level, 3)}`, eet = o.fpl?.match(/EET\/((?:[A-Z]{4}\d{4}\s*)+)/);
   const firs = eet ? eet[1].trim().split(/\s+/).map(x => x.slice(0, 4) + '/' + x.slice(4)) : []; if (!eet) o.wps.forEach((w, i) => { if (w.fir && i && w.fir !== o.wps[i - 1].fir) firs.push(`${w.fir}/${hhmm(w.ttot)}`); });
   const wc = `${o.wc >= 0 ? 'P' : 'M'}${z(Math.abs(o.wc), 3)}`, cont = o.fpl ? fplLines(fplSrc(f), f.type, tk, cap) : ['ICAO FLIGHT PLAN NOT AVAILABLE IN THIS PLAN'];
   const cfp = [RULE, ' '.repeat(24) + 'COMPUTERIZED FLIGHT PLAN', RULE, `${L(`PLAN ${plan} / REV NUM ${o.release}`, 29)}${o.from.icao} TO ${o.to.icao}  ${f.type}  ${crz}${sb ? '/F' : ''}  IFR  ${d6}`, ...(sb ? [`NONSTOP COMPUTED ${hm(o.gen).replace(':', '')} ETD ${zt(f.std)} PROGS ${progs(f.std, o.gen, end)} ${f.reg}    KGS`] : [`NONSTOP COMPUTED ${hm(o.gen).replace(':', '')} ETD ${zt(f.std)} ${f.reg}    KGS`]), '', 'GARUDA INDONESIA CFP', '',
     ...(o.prof ? [`SPD SKD   CLB-${o.prof[0].split('/').map(mach2).join('/')}  CRZ-${crz}   DSC-${o.prof[2].split('/').map(mach2).join('/')}`, ''] : []), ...(etops === 'YES' ? [`ETOPS FLTPLN ${emin} MINUTES`, ''] : []),
-    'FUEL         CORR      ENDUR', '', fl(u.trip, o.ete, o.perf ? `TRIPF INCL ${o.perf > 0 ? '+' : ''}${o.perf.toFixed(1)}PCT ${o.perf > 0 ? 'HIGH' : 'LOW'} CONS` : 'TRIPF'), fl(u.cont, t.cont, 'CONTINGENCY/RR'), fl(u.res, t.res, 'FINAL RESERVE FUEL'), fl(u.altn, t.altn, `ALTN ${a[0]?.icao || 'NONE'}`), fl(u.hold, t.hold, 'EXTRA HOLDING FUEL'), fl(u.add, t.add, 'ADDITIONAL FUEL'), fl(u.req, req, 'REQ'), fl(u.tank || 0, t.tank || 0, 'TANKERING'), fl(u.dsc, dt, 'DISCRETIONARY FUEL'), fl(u.tkof, tk, 'TKOF'), fl(u.taxi, null, 'TAXI'), fl(u.block, tk, 'BLOCK  FUEL REM .. ..'), '',
-    '                ARR  .. ..     TDN   .. ..', '                DEP  .. ..     A/B   .. ..', '                FLT  .. ..     AIR   .. ..', '', '',
+    'FUEL         CORR      ENDUR', '', fl(u.trip, o.ete, o.perf ? `TRIPF INCL ${o.perf > 0 ? '+' : ''}${o.perf.toFixed(1)}PCT ${o.perf > 0 ? 'HIGH' : 'LOW'} CONS` : 'TRIPF'), fl(u.cont, t.cont, 'CONTINGENCY/RR'), fl(u.res, t.res, 'FINAL RESERVE FUEL'), fl(u.altn, t.altn, `ALTN ${a[0]?.icao || 'NONE'}`), fl(u.hold, t.hold, 'EXTRA HOLDING FUEL'), fl(u.add, t.add, 'ADDITIONAL FUEL'), fl(u.req, req, 'REQ'), fl(u.tank || 0, t.tank || 0, 'TANKERING'), fl(u.dsc, dt, 'DISCRETIONARY FUEL'), fl(u.tkof, tk, 'TKOF'), fl(u.taxi, null, 'TAXI'), penFill(fl(u.block, tk, 'BLOCK  FUEL REM .. ..'), '', num(f.fuel.in) || ''), '',
+    penFill('                ARR  .. ..     TDN   .. ..', ut(f.t.in), ut(f.t.on)), penFill('                DEP  .. ..     A/B   .. ..', ut(f.t.out), ut(f.t.off)), penFill('                FLT  .. ..     AIR   .. ..', f.t.in > f.t.out && f.t.out ? hhmm((f.t.in - f.t.out) / 1000) : '', f.t.on > f.t.off && f.t.off ? hhmm((f.t.on - f.t.off) / 1000) : ''), '', '',
     `FBURN ADJUSTMENT FOR 1000KGS INCR/DECR IN TOW ${corr[0]}KGS/${corr[1]}KGS`, '', 'FL SUMMARIES', 'CRZ          TOW      TRF         TIM      FL', sumRow(crz, u.trip, o.ete, top), ...[1, 2].filter(i => o.lvls?.[i]).map(i => sumRow(crz, o.lvls[i].burn, o.lvls[i].time, top + o.lvls[i].fl - o.fl)), '',
     `FLT NBR ${f.callsign}   DTE ${d6}`, '', ' EZF       PLD        ELW       ETW     CRZ', `${z(o.wt.zfw, 6)}    ${z(o.payload, 6)}     ${z(o.wt.zfw + u.land, 6)}    ${z(o.wt.zfw + u.tkof, 6)}   ${crz}`, '', ...(sb ? [] : ['ESTIMATE WITHOUT WIND - NOT A SIMBRIEF OFP', '']),
     ...(E ? etopsPart(oe) : []),
-    ...NAVHEAD, KEEP, KEEP + `${L('        ' + o.from.icao, 61)}${z(u.taxi, 5)}  ${z(u.tkof, 6)}`, KEEP + `        ELEV ${z(o.from.elev, 5)} FT`, KEEP + `        ${pos(o.from.lat, o.from.lon)}`, ...navRows(o.wps, u.taxi, E ? etopsMarks(oe) : []), KEEP + `        ELEV ${z(o.to.elev, 5)} FT`, '', '',
+    ...NAVHEAD, KEEP, KEEP + `${L('        ' + o.from.icao, 61)}${z(u.taxi, 5)}  ${z(u.tkof, 6)}`, KEEP + `        ELEV ${z(o.from.elev, 5)} FT`, KEEP + `        ${pos(o.from.lat, o.from.lon)}`, ...navRows(o.wps, u.taxi, E ? etopsMarks(oe) : [], penLog(f)), KEEP + `        ELEV ${z(o.to.elev, 5)} FT`, '', '',
     ...(firs.length ? [...Array.from({ length: Math.ceil(firs.length / 5) }, (_, i) => 'FIRS  ' + firs.slice(i * 5, i * 5 + 5).join('  ')), ''] : []), ...(sb ? ['TRACK USED = -OPT', ''] : []), `G/C DIST ${o.from.icao}/${o.to.icao}  ${z(o.gc, 4)} NM`, '', `ROUTE DIST ${z(o.dist, 4)}NM`, '', `MAX FL / AVG.TAS  ${z(top, 3)} / ${z(atas, 3)}`, '', `AVG COMP ${wc}`, '',
     ...(a.length ? ['         GMA  DIST  TTK  W/C   FL   TIME   FUEL BOF', ...a.flatMap(x => [`${L(x.icao, 9)}     ${z(x.dist, 4)}  ${z(x.ttk ?? gc(o.to, x).t, 3)}  ${wcT(x.wc)}  ${x.fl ? z(x.fl, 3) : '...'}  ${hh(x.time).replace(':', '.')}  ${z(x.burn, 6)}`, ...wrapT(`${o.to.icao} ${x.route || 'DCT'} ${x.icao}`, W, '         ').map(l => KEEP + l)]), '', ''] : []),
     ...(a[0]?.wps.length ? [' '.repeat(29) + 'ALTERNATE DATA', KEEP, KEEP + NAVHEAD[0], NAVHEAD[1], KEEP, ...navRows(a[0].wps, 0).map((x, i) => i < 2 ? KEEP + x : x), KEEP + `        ELEV ${z(a[0].elev, 5)} FT`, ''] : []),
@@ -215,8 +232,8 @@ act.zmGo = b => { // the middle of the screen stays where it is
 };
 window.addEventListener('resize', zmSet);
 function ofpSecs(f) { // also part of the briefing package
-  const p = ofpPages(f);
-  return p.map((l, i) => `<section class="paper"${i ? '' : ' id="bp-ofp-1"'}><div class="ph">GARUDA INDONESIA BRIEF PAGE ${i + 1} OF ${p.length}</div><pre>${esc(l.join('\n'))}</pre><div class="pf l">FLIGHT SIMULATION ONLY</div><div class="pf">PAGE ${i + 1} OF ${p.length}</div></section>`).join('');
+  const p = ofpPages(f), open = new Map(), row = (l, n) => { const [t, m] = l.split(PEN); return m ? esc(t) + m.split(';').map(x => x.split('~')).filter(x => !/^[SE]$/.test(x[0])).map(([c, x]) => `<span class="pen" style="left:${(c * 6.63).toFixed(1)}pt;width:${(x.length * 6.63).toFixed(1)}pt;top:${(n * 12.05).toFixed(1)}pt">${esc(x.trim())}</span>`).join('') : esc(l); };
+  return p.map((l, i) => `<section class="paper"${i ? '' : ' id="bp-ofp-1"'}><div class="ph">GARUDA INDONESIA BRIEF PAGE ${i + 1} OF ${p.length}</div><pre>${l.map(row).join('\n')}${penArrows(l, open)}</pre><div class="pf l">FLIGHT SIMULATION ONLY</div><div class="pf">PAGE ${i + 1} OF ${p.length}</div></section>`).join('');
 }
 function ofpHTML(f) {
   return `<div class="${zmCls()}" style="${zmVars()}">${ofpSecs(f)}</div>`;

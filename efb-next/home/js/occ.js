@@ -74,7 +74,7 @@ const stHead = (t, up = '', right = '', area = 'Operational Control Center') => 
 const stDeny = t => `${stHead(t, '', '', t)}<div class="stm"><div class="card none"><b>Staff only</b><span>${STAFF.length || LOCALHOST ? 'The IJV ID ' + esc(ijvId() || '(none)') + ' is not on the staff list.' : 'No staff list has been set up yet.'}</span></div></div>`;
 const stEmpty = (id, t, s) => { $('#' + id).innerHTML = isStaff() ? `${stHead(t, '', '', t)}<div class="stm"><div class="card none"><b>Nothing here yet</b><span>${s}</span></div></div>` : stDeny(t); };
 const safety = () => stEmpty('safety', 'Safety Suite', 'The safety functions will be added here.');
-const OCC_TABS = [['', 'Live Map'], ['telex', 'Telex'], ['stands', 'Parking Stand'], ['aircraft', 'Aircraft Database'], ['ci', 'Cost Index']];
+const OCC_TABS = [['', 'Live Map'], ['telex', 'Telex'], ['stands', 'Parking Stand'], ['aircraft', 'Aircraft Database'], ['ci', 'Cost Index & Taxi']];
 const occTabs = (on, right = '') => `<nav class="stb" aria-label="OCC">${OCC_TABS.map(([k, t]) => `<button class="${k === on ? 'on' : ''}" data-a="stGo" data-k="occ${k && '/' + k}"${k === on ? ' aria-current="page"' : ''}>${t}${k === 'telex' ? txMark(txUn()) : ''}</button>`).join('')}${right ? `<span class="sr">${right}</span>` : ''}</nav>`;
 // Wall of the control center: name in metal letters and five digital clocks (user, 2026-12-26, after a photo of a real control center); the clocks follow summer time
 const OCC_CLOCKS = [['TYO', 'Asia/Tokyo'], ['AMS', 'Europe/Amsterdam'], ['JKT', 'Asia/Jakarta'], ['UTC', 'UTC'], ['JED', 'Asia/Riyadh'], ['HKG', 'Asia/Hong_Kong'], ['SYD', 'Australia/Sydney']];
@@ -108,7 +108,7 @@ function occ(p) {
   txListen();
   if (mod === 'telex') { ED.id = ''; OM.telex = true; OM.tab = id === 'loadsheet' ? '/loadsheet' : ''; if (OM.tab && txOn()) { clearTimeout(OM.poll); OM.poll = setTimeout(omPoll, 300); } e.innerHTML = `${occTop('telex', '', OM.tab ? '' : '<button class="btn p s" data-a="txNew">New telex</button>')}<div class="stm">${txPage()}</div>`; txThread(); return; } // occmap.js
   if (mod === 'stands') { ED.id = ''; e.innerHTML = `${occTop('stands')}<div class="stm">${psPage()}</div>`; psLoad(); return; }
-  if (mod === 'ci') { ED.id = ''; e.innerHTML = `${occTop('ci')}<div class="stm">${ciPage()}</div>`; ciShow(); return; } // costindex.js
+  if (mod === 'ci') { ED.id = ''; e.innerHTML = `${occTop('ci')}<div class="stm">${ciPage()}</div>`; ciShow(); txLoad(); return; } // costindex.js
   if (mod !== 'aircraft') { ED.id = ''; e.innerHTML = `${occTop('')}<div class="stm">${omPage()}</div>`; omMount(); omPanel(); acSync(); return; } // map and flights: occmap.js
   if (id && !AC_TABS.some(t => t[0] === id)) return acEdit(id);
   LS.va = id || ''; ED.id = ''; e.innerHTML = `${occTop('aircraft', '', LS.va ? '' : '<button class="btn s" data-a="acImport">Import</button><button class="btn s" data-a="acExport">Export</button><button class="btn p s" data-a="stGo" data-k="occ/aircraft/new">Add aircraft</button><input type="file" id="acf" accept=".json,application/json" hidden>')}<div class="stm"><nav class="txn" id="actb" aria-label="Aircraft Database"></nav>
@@ -194,7 +194,7 @@ async function vaAdd(reg) { // shows what will be created and asks before it is 
   } catch (e) { toast('Not added: ' + e.message); }
 }
 const STAFF_ACT = {
-  vaAdd: b => vaAdd(b.dataset.k),
+  vaAdd: b => vaAdd(b.dataset.k), txSend: () => txSend(),
   vaSend: () => { const a = acDb().find(x => x.id === ED.id); if (isStaff() && a) vaSend(a.reg); },
   psDir: b => { PS.dir = b.dataset.k; document.querySelectorAll('.psb button').forEach(x => x.setAttribute('aria-pressed', x === b)); psLoad(); },
   stLight: () => { if (!$('#mcc').hidden) { H.mccTheme = mcTheme() === 'light' ? 'dark' : 'light'; save(); return stTheme(); } H.occTheme = occTheme() === 'light' ? 'dark' : 'light'; if (H.map) delete H.map.light; save(); stTheme(); omDraw(); },

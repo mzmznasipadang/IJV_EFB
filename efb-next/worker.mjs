@@ -171,7 +171,7 @@ async function vaNew(env, reg) {
   return { id, fleet: P.ac.get(same[0].id).fn, ac: { name: top(same.filter(x => x.o.name === a.name).map(x => P.ac.get(x.id).name)) || a.name || a.type, registration: a.reg, selcal: String(a.selcal || '').replace(/[^A-Z]/g, '') || null, hexcode: a.hex || null, passengers: seats(a) || null, hide_in_phoenix: false } };
 }
 // Data of OCC as SimBrief override of the aircraft (user, 2026-12-26). now = values in vAMSYS, next = those of OCC (empty fields are left out), body = what is sent: the overrides as they are there with next put in.
-// Cost index: that of the aircraft, otherwise the plan value of the type (CI_TYPE in js/costindex.js). vAMSYS has no field for the taxi fuel: it stands in the SimBrief profile.
+// Cost index: that of the aircraft, otherwise the plan value of the type (CI_TYPE in js/costindex.js). The taxi fuel goes by aerodrome, see TAXI.
 const CIPLAN = { B738: 13, B38M: 14, A333: 17, B77W: 22 };
 async function vaSb(env, path, a, only) { // only = send just these values
   const v = (await opsGet(env, path + '?weight_unit=kg')).data, o = v.simbrief_overrides || {}; if (o.weight_unit && o.weight_unit !== 'kg') throw new Error('unit');
@@ -186,6 +186,21 @@ async function vaSb(env, path, a, only) { // only = send just these values
   if (a.crz === 'CI' && (num(a.ci) || CIPLAN[a.type])) { put(d, 'cruisemode', 'CI'); put(d, 'cruisesub', String(num(a.ci) || CIPLAN[a.type])); }
   put(d, 'climb', a.clb); put(d, 'descent', a.des); put(d, 'etopsruleselector', a.etops ? String(a.etops) : ''); put(d, 'contpct', '0.05/15'); put(d, 'resvrule', '30'); // fuel policy: 5 % or 15 minutes, final reserve 30 minutes
   delete all.weight_unit; const so = filled(all); if (so) body.simbrief_overrides = so; return { now, next, body }; // kilograms are the default of vAMSYS; it keeps pounds, so 43 901 kg comes back as 43 900.9
+}
+// Taxi-out minutes of an aerodrome to vAMSYS (user, 2026-12-26). vAMSYS has no taxi fuel for an aircraft: the fuel of the plan = these minutes x taxi fuel flow of the SimBrief profile.
+// Minutes = taxi fuel in the company OFPs of 2025 and 2026 / flow of the type (B738 12, A330 25, B77W 33 kg/min); those of the 737 where it flies. Aerodromes not listed stay as they are
+const TAXI = { WIII: 29, WADD: 22, WARR: 21, WIMM: 22, WICC: 22, WIPP: 19, WITT: 18, WIBB: 18, WIOO: 19, WIHH: 20, WIEE: 24, WAAA: 23, WAHH: 23, WAHI: 19, WAHS: 20, WAJJ: 20, WAKK: 18, WALL: 18, WALS: 20, WSSS: 30, VTBS: 23, VHHH: 33, VOHS: 29, OJAI: 29, OEJN: 29, OEMA: 27, EHAM: 39, EGSS: 25 };
+async function taxiTimes(req, env) {
+  if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
+  try {
+    const who = await pilot(req, env); if (!who.ok) return stop(403, 'staff only'); const write = env.VAMSYS_WRITE === 'on', post = req.method === 'POST'; if (post && !write) return stop(503, 'read only');
+    const read = async () => { const l = {}; for (let c = '', i = 0; i < 20; i++) { const j = await opsGet(env, '/airports?page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : '')); for (const a of j.data || []) if (TAXI[a.icao]) l[a.icao] = { id: a.id, now: a.taxi_out_minutes ?? null, next: TAXI[a.icao] }; c = j.meta?.next_cursor; if (!c) return l; } throw new Error('too many'); };
+    let l = await read(), why = ''; if (post) {
+      const b = await req.json().catch(() => null), k = Object.keys(l); if (!b?.now || k.length !== Object.keys(b.now).length || k.some(i => b.now[i] !== l[i].now)) return stop(409, 'changed'); // not what the staff member has seen
+      try { for (const i of k) if (l[i].now !== l[i].next) await opsGet(env, '/airports/' + l[i].id, { taxi_out_minutes: l[i].next }); } catch (e) { why = e.why || e.message; } console.log('taxi times', who.id, why); l = await read();
+    }
+    return json(JSON.stringify({ l, write, why, all: TAXI }), 200, 'no-store');
+  } catch (e) { return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
 }
 // Without empty fields and empty parts: vAMSYS answered 500 when they were sent back
 const filled = o => { const l = Object.entries(o).map(([k, v]) => [k, v && typeof v === 'object' && !Array.isArray(v) ? filled(v) : v]).filter(([, v]) => v != null && v !== ''); return l.length ? Object.fromEntries(l) : null; };
@@ -479,6 +494,7 @@ export default {
     if (url.pathname === '/api/state') return req.method === 'POST' ? state(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/telex') return req.method === 'GET' || req.method === 'POST' ? telex(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/loadsheet') return req.method === 'GET' || req.method === 'POST' ? loadsheet(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/taxi') return req.method === 'GET' || req.method === 'POST' ? taxiTimes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/stands') return req.method === 'GET' ? standTable(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/stand') return req.method === 'GET' ? stand(req, env, url) : stop(405, 'bad request');
     return env.ASSETS.fetch(req);

@@ -249,6 +249,15 @@ test('sends the aircraft data of OCC to vAMSYS and keeps the other overrides', a
   so = { weight_unit: 'kg' }; assert.deepEqual(await call('IJV0001', '', { reg: 'PK-EE1', sb: true, now: { oew: null }, next: { oew: 43880 } }), [200, { now: { oew: 43880 }, next: { oew: 43880 }, write: true }]); assert.deepEqual(put.at(-1)[1], { simbrief_overrides: { acdata: { oew: 43880 } } }); assert.equal((await call('IJV0001', '', { reg: 'PK-EE1', sb: true, now: {}, next: {} }))[0], 400); // a part of the values
   so = { ...so, weight_unit: 'lbs' }; assert.deepEqual(await call('IJV0001', '?sb&reg=PK-EE1'), [404, { error: 'unit' }]);
 });
+test('sends the taxi times of the company to vAMSYS', async t => {
+  const { default: w } = await import('./worker.mjs?taxi'), put = [], ap = [{ id: 1, icao: 'WIII', taxi_out_minutes: null }, { id: 2, icao: 'WADD', taxi_out_minutes: 22 }, { id: 3, icao: 'KLAX', taxi_out_minutes: 9 }];
+  t.mock.method(globalThis, 'fetch', async (u, o = {}) => { u = String(u); if (u.endsWith('/pilot/profile')) return Response.json({ data: { username: o.headers.Authorization.split('-')[1] } }); if (u.endsWith('/oauth/token')) return Response.json({ access_token: 'k', expires_in: 86400 });
+    if (o.method === 'PUT') { const b = JSON.parse(o.body), i = +u.split('/').pop(); put.push([i, b]); Object.assign(ap.find(a => a.id === i), b); return Response.json({}); } return Response.json(u.includes('cursor') ? { data: ap.slice(1) } : { data: ap.slice(0, 1), meta: { next_cursor: 'x' } }); });
+  const env = { VAMSYS_OPS_ID: '1', VAMSYS_OPS_SECRET: 's', VAMSYS_WRITE: 'on', ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } }, call = async (id, b, e = env) => { const r = await w.fetch(new Request('http://efb/api/taxi', { method: b ? 'POST' : 'GET', headers: { Authorization: 'Bearer taxikey-' + id }, body: b && JSON.stringify(b) }), e); return [r.status, await r.json()]; };
+  const now = { WIII: null, WADD: 22 }; assert.deepEqual((await call('IJV0001'))[1].l, { WIII: { id: 1, now: null, next: 29 }, WADD: { id: 2, now: 22, next: 22 } });
+  assert.equal((await call('IJV0300', { now }))[0], 403); assert.equal((await call('IJV0001', { now }, { ...env, VAMSYS_WRITE: '' }))[0], 503); assert.equal((await call('IJV0001', { now: { ...now, WADD: 1 } }))[0], 409); assert.deepEqual(put, []);
+  assert.equal((await call('IJV0001', { now }))[1].l.WIII.now, 29); assert.deepEqual(put, [[1, { taxi_out_minutes: 29 }]]);
+});
 test('keeps the parking stands of each day for OCC', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 26, 9) }); const db = new Map(), day = (d, l) => l.map(([f, o, s]) => `<tr valign="top"><td>${[d, f, o, '', '', '', s, '', '', '', ''].join('</td><td>')}</td></tr>`).join(''); let page = '', reads = 0;
   t.mock.method(globalThis, 'fetch', async (u, o) => {
