@@ -1,4 +1,4 @@
-// Flight Manager: current flight, open and closed flights, import. Flights come from SimBrief or vAMSYS only.
+// Flight Manager: current flight, open and closed flights, import. Flights come from vAMSYS, SimBrief or the pilot's own OFP as a PDF (ofppdf.js).
 'use strict';
 TABS.flights = () => [['open', 'OPEN'], ['closed', 'CLOSED']]; TABS.flights.free = true;
 function flightCard(f, big) {
@@ -24,7 +24,7 @@ const pickCur = () => { const l = Object.values(S.flights).filter(f => !f.closed
 function autoCur() { const c = S.flights[S.cur]; if (c && !c.closed) return; const f = pickCur(); if (f) { S.cur = f.id; if (!S.flights[S.view]) S.view = f.id; save(); } }
 function addFlight(f) { S.flights[f.id] = f; if (!S.flights[S.cur] || S.flights[S.cur].closed) S.cur = f.id; S.view = f.id; ac(f.reg, f.type); save(); }
 
-act.importFlight = () => dialog('Import flight', `<p class="mu">Load your latest SimBrief plan.</p><div class="row" style="justify-content:start;margin:0 0 14px;align-items:end"><div style="flex:1">${field('SimBrief username or pilot ID', 'sb', S.set.sb)}</div></div><p id="im" class="mu sm"></p>`, [['Cancel'], ['Load from SimBrief', 'p', v => { fetchSb(v.sb); return false; }]]);
+act.importFlight = () => source() === 'pdf' ? pdfDialog() : dialog('Import flight', `<p class="mu">Load your latest SimBrief plan.</p><div class="row" style="justify-content:start;margin:0 0 14px;align-items:end"><div style="flex:1">${field('SimBrief username or pilot ID', 'sb', S.set.sb)}</div></div><p id="im" class="mu sm"></p>`, [['Cancel'], ['Load from SimBrief', 'p', v => { fetchSb(v.sb); return false; }]]);
 async function fetchSb(u) {
   const m = $('#im'); if (!u) { m.textContent = 'Enter your SimBrief username first.'; return; }
   m.textContent = 'Loading…';
@@ -38,14 +38,15 @@ async function fetchSb(u) {
 const sameSb = f => Object.values(S.flights).filter(x => !x.closed && x.callsign === f.callsign && x.o.from.icao === f.o.from.icao && x.o.to.icao === f.o.to.icao && Math.abs(x.std - f.std) < 432e5).sort((a, b) => Math.abs(a.std - f.std) - Math.abs(b.std - f.std))[0];
 const sbKey = o => o.rid + '/' + o.gen;
 // Stores a plan and returns what happened: 'new', 'rev' (new edition of a flight), 'same' or '' (left out, automatic loading only)
-function putSb(j, auto) {
-  const h = parseSimbrief(j), f = newFlight(h, h.o), o = f.o, same = sameSb(f), old = same?.o.src === 'SimBrief' ? same.o : null, seen = S.seen ||= [];
+function putSb(j, auto) { // j: answer of SimBrief, or a plan already read from a PDF
+  const h = j.o ? j : parseSimbrief(j), f = newFlight(h, h.o), o = f.o, same = sameSb(f), old = same?.o.src === o.src ? same.o : null, seen = S.seen ||= [];
   if (auto) {
+    if (same?.o.src === 'OFP PDF') return ''; // the pilot flies with the own OFP
     if (!num(j.params?.time_generated) || !/^GIA/.test(f.callsign + ' ') && !/^GIA/.test(h.no) || Math.max(o.gen + 864e5, f.sta + 36e5) < Date.now()) return '';
     if (seen.includes(sbKey(o)) || Object.values(S.flights).some(x => x.o.src === 'SimBrief' && sbKey(x.o) === sbKey(o)) || old && o.gen <= old.gen) return '';
     if (same?.t.out) { if (U.late !== sbKey(o)) { U.late = sbKey(o); toast('A new flight plan is available. The flight has started, so it was not loaded.'); } return ''; }
   }
-  const again = old && o.gen === old.gen, ed = Math.max(old ? (num(old.release) || 1) + (again ? 0 : 1) : 1, num(o.release)); o.release = String(ed);
+  const again = old && o.gen === old.gen, ed = j.o ? num(o.release) : Math.max(old ? (num(old.release) || 1) + (again ? 0 : 1) : 1, num(o.release)); o.release = String(ed);
   if (!seen.includes(sbKey(o))) { seen.push(sbKey(o)); if (seen.length > 30) seen.shift(); }
   if (same) { // new edition: keep times and logs, ask for a new acceptance
     if (same.swap && same.type === f.type && f.reg === same.swap.from) f.reg = same.reg; else { delete same.swap; if (f.reg !== same.reg) acLeave(same); }
@@ -59,11 +60,11 @@ function takeSb(j) { const k = putSb(j); closeDialog(); go('briefing', 'dash'); 
 const AUTO = { at: 0, ok: 0, msg: '', busy: false };
 const sbUrl = u => 'https://www.simbrief.com/api/xml.fetcher.php?json=1&' + (/^\d+$/.test(u) ? 'userid=' : 'username=') + encodeURIComponent(u);
 const typing = () => !!dlg || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
-// Source chosen at the sign-in of the home page: 'va', 'sb', or '' without the home page
+// Source chosen at the sign-in of the home page: 'va', 'sb', 'pdf', or '' without the home page
 const source = () => { try { return HOME ? JSON.parse(localStorage.getItem(IJV))?.src || '' : ''; } catch (e) { return ''; } };
 if (HOME) { let h = null; try { h = JSON.parse(localStorage.getItem(IJV)); } catch (e) { /* not signed in */ } if (!h?.src || !signedIn(h)) location.replace(HOME); } // the sign-in is on the home page
-const hasVa = () => source() !== 'sb' && typeof VA !== 'undefined' && VA.linked();
-const sbUser = () => source() === 'va' ? '' : S.set.sb;
+const hasVa = () => !['sb', 'pdf'].includes(source()) && typeof VA !== 'undefined' && VA.linked();
+const sbUser = () => ['va', 'pdf'].includes(source()) ? '' : S.set.sb;
 async function autoSb(wait = 0) {
   if (AUTO.busy || document.hidden || !navigator.onLine || Date.now() - AUTO.at < wait || !sbUser() && !hasVa()) return;
   AUTO.busy = true; AUTO.at = Date.now(); const plans = [], u = sbUser(); let bad = '';
@@ -77,7 +78,7 @@ async function autoSb(wait = 0) {
     if (k) { const f = U.put; render(); toast(k === 'rev' ? `${f.callsign}: OFP EDNO ${f.o.release} loaded. A new acceptance is needed.` : `${f.callsign} ${f.o.from.icao}–${f.o.to.icao} loaded as ${f.id === S.cur ? 'current' : 'next'} flight`); } else { const e = $('#auto'); if (e) e.textContent = autoText(); }
   } finally { AUTO.busy = false; }
 }
-const autoText = () => !sbUser() && !hasVa() ? source() === 'va' ? 'Sign in with vAMSYS on the IJV home page to load flights automatically' : 'Enter your SimBrief username in Settings to load flights automatically' : AUTO.msg ? 'Automatic loading: ' + AUTO.msg : AUTO.ok ? `Flight plans checked ${hm(AUTO.ok)} UTC` : 'Checking for flight plans…';
+const autoText = () => source() === 'pdf' ? 'Dispatch source: OFP PDF' : !sbUser() && !hasVa() ? source() === 'va' ? 'Sign in with vAMSYS on the IJV home page to load flights automatically' : 'Enter your SimBrief username in Settings to load flights automatically' : AUTO.msg ? 'Automatic loading: ' + AUTO.msg : AUTO.ok ? `Flight plans checked ${hm(AUTO.ok)} UTC` : 'Checking for flight plans…';
 let acAt = 0;
 async function acLoad() { // aircraft database of OCC: at the start, then every 5 min and when the page is used again
   if (document.hidden || Date.now() - acAt < 3e5) return; acAt = Date.now(); try { if (!await acFetch()) return; } catch (e) { return; }
@@ -86,9 +87,10 @@ async function acLoad() { // aircraft database of OCC: at the start, then every 
 function autoStart() {
   const run = () => { autoSb(15000); acLoad(); }; document.addEventListener('visibilitychange', run); window.addEventListener('focus', run); window.addEventListener('online', run);
   setInterval(() => { autoSb(hasVa() ? 3e5 : 12e4); acLoad(); }, 30000); autoSb(); acLoad();
+  if (source() === 'pdf' && !Object.values(S.flights).some(f => !f.closed)) pdfDialog(); // nothing to fly yet
 }
 function editFlight(f) {
-  dialog('Edit flight', `<p class="mu sm">Route, fuel and weights come from SimBrief and are changed there.</p><div class="form">${field('Call sign', 'no', f.callsign)}${field('Date (UTC)', 'date', iso(f.std), 'type="date"')}${field('STD (UTC)', 'std', hm(f.std))}${field('Registration', 'reg', f.reg, 'list="regl"')}</div><datalist id="regl">${acDb().filter(a => a.type === f.type).map(a => `<option>${esc(a.reg)}</option>`).join('')}</datalist><p id="cf" class="bad sm"></p>`,
+  dialog('Edit flight', `<p class="mu sm">Route, fuel and weights come from the OFP and are not changed here.</p><div class="form">${field('Call sign', 'no', f.callsign)}${field('Date (UTC)', 'date', iso(f.std), 'type="date"')}${field('STD (UTC)', 'std', hm(f.std))}${field('Registration', 'reg', f.reg, 'list="regl"')}</div><datalist id="regl">${acDb().filter(a => a.type === f.type).map(a => `<option>${esc(a.reg)}</option>`).join('')}</datalist><p id="cf" class="bad sm"></p>`,
     [['Cancel'], ['Save', 'p', v => {
       const err = m => { $('#cf').textContent = m; return false; }, day = Date.parse(v.date + 'T00:00Z'), m = v.std.match(/^(\d{1,2}):?(\d{2})$/);
       if (v.no.length < 4) return err('Enter the call sign, for example GIA410.'); if (isNaN(day) || !m || +m[1] > 23 || +m[2] > 59) return err('Enter date and time as HHMM.');

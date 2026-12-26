@@ -102,15 +102,15 @@ act.acSwap = () => {
   dialog('Change aircraft', l.length ? `<p class="sm">${esc(f.callsign)} · ${esc(acName(f.type))}. The list shows serviceable aircraft of this type whose hold items fit the flight plan. ${esc(f.reg)} keeps its own hold items.</p>${pick('New aircraft', 'reg', l.map(a => [a.reg, `${a.reg} · ${a.n ? `${a.n} hold item${a.n > 1 ? 's' : ''}` : 'no hold items'}`]))}<p class="sm mu">The EFB does not know where each aircraft is. Load sheet, performance and flight acceptance are done again. Change the registration in your booking and in SimBrief too, so that the OFP fits the aircraft.</p>` : '<p>No serviceable aircraft of this type fits this flight plan.</p>', l.length ? [['Cancel'], ['Change aircraft', 'p', v => { if (!l.some(a => a.reg === v.reg) || acStatus(v.reg).k === 'bad') { toast('This aircraft is not available any more'); return false; } acTo(f, v.reg); toast(`Aircraft changed to ${v.reg}. Accept the flight again.`); }]] : [['Close']]);
 };
 // Line of the flight acceptance after a change of aircraft
-const swapRow = f => f.o.src === 'SimBrief' && f.swap && f.swap.from !== f.reg ? [['warn', 'OFP and aircraft', `The OFP was made for ${f.swap.from}. Generate it again for ${f.reg}.`, 'techlog', 'overview']] : [];
+const swapRow = f => f.o.src !== 'Estimate' && f.swap && f.swap.from !== f.reg ? [['warn', 'OFP and aircraft', `The OFP was made for ${f.swap.from}. Generate it again for ${f.reg}.`, 'techlog', 'overview']] : [];
 
 // ---- request to the dispatcher: the OFP is made in SimBrief, so the request lists what to change there ----
 function askText(f) {
   const r = hilCheck(f).filter(x => x.ask), by = new Map(); for (const x of r) { if (!by.has(x.ask)) by.set(x.ask, []); by.get(x.ask).push(hilRef(x.p)); }
-  return [`${f.callsign} ${dmy(f.std)} ${f.o.from.icao}-${f.o.to.icao} ${f.reg}${f.o.src === 'SimBrief' ? ' EDNO ' + p2(num(f.o.release) || 1) : ''}`, 'REQUEST REVISED OFP DUE TO MEL:', ...[...by].map(([t, m]) => `- ${t} (MEL ${m.join(', ')})`)].join('\n');
+  return [`${f.callsign} ${dmy(f.std)} ${f.o.from.icao}-${f.o.to.icao} ${f.reg}${f.o.src !== 'Estimate' ? ' EDNO ' + p2(num(f.o.release) || 1) : ''}`, 'REQUEST REVISED OFP DUE TO MEL:', ...[...by].map(([t, m]) => `- ${t} (MEL ${m.join(', ')})`)].join('\n');
 }
 act.ofpAsk = () => {
-  const f = F(); if (!amlPreOk(f)) return; const est = f.o.src !== 'SimBrief', t = askText(f), lim = +(t.match(/MAXIMUM CRUISE LEVEL FL(\d+)/g) || []).map(x => +x.slice(-3)).sort((a, b) => a - b)[0] || 0, done = () => { f.rev = { at: Date.now(), gen: f.o.gen }; };
+  const f = F(); if (!amlPreOk(f)) return; const est = f.o.src === 'Estimate', t = askText(f), lim = +(t.match(/MAXIMUM CRUISE LEVEL FL(\d+)/g) || []).map(x => +x.slice(-3)).sort((a, b) => a - b)[0] || 0, done = () => { f.rev = { at: Date.now(), gen: f.o.gen }; };
   const can = est && lim && FLEET[f.type];
   dialog('Ask dispatcher to revise the OFP', `<label class="f">Request<textarea rows="7" readonly id="rq">${esc(t)}</textarea></label><p class="sm mu">${can ? 'This is an estimated plan of the EFB. It can be calculated again with the lower level. For all other points use SimBrief.' : 'The dispatcher makes the OFP in SimBrief. Generate the plan again with these changes. The EFB loads the new edition by itself and checks it again.'}</p>`, [['Cancel'], can ? ['Calculate again', 'p', () => {
     const o = f.o, g = o.gen, n = quickPlan({ from: o.from, to: o.to, altn: o.altns[0], type: f.type, std: f.std, pax: o.pax, cargo: o.cargo, max: lim }); f.o = { ...n, gen: Math.max(n.gen, g + 1) }; f.sta = n.sta; f.sign = null; f.log = {}; f.rev = null; toast('New estimate calculated. Accept the flight again.');

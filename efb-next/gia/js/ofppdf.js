@@ -1,0 +1,133 @@
+// Third dispatch source: the pilot's own OFP as a PDF in the Garuda company layout. The file is read in the browser and never sent anywhere.
+// The names of the crew and the dispatcher and the file itself are not kept.
+'use strict';
+const PSTR = String.raw`\((?:\\[\s\S]|[^\\()]|\((?:\\[\s\S]|[^\\()])*\))*\)`;
+const pdfStr = s => s.slice(1, -1).replace(/\\([0-7]{1,3}|[\s\S])/g, (_, c) => /[0-7]/.test(c) ? String.fromCharCode(parseInt(c, 8) & 255) : { n: '\n', r: '', t: ' ', '\n': '' }[c] ?? c);
+async function inflate(bytes) {
+  const d = new DecompressionStream('deflate'), w = d.writable.getWriter(), r = d.readable.getReader(), out = []; w.write(bytes).catch(() => { }); w.close().catch(() => { });
+  try { for (;;) { const { done, value } = await r.read(); if (done) break; out.push(value); } } catch (e) { /* damaged end: keep what was read */ }
+  return new TextDecoder('latin1').decode(await new Blob(out).arrayBuffer());
+}
+// Text of every page as pieces [y, x, text], from the top of the page to the bottom
+async function pdfPages(buf) {
+  const B = new Uint8Array(buf), s = new TextDecoder('latin1').decode(B), at = new Map(), objs = /(?:^|[^\d])(\d+) \d+ obj\b/g; let m;
+  if (!s.slice(0, 1024).includes('%PDF')) throw new Error('This file is not a PDF.');
+  if (/\/Encrypt\s+\d+ \d+ R/.test(s)) throw new Error('This PDF is protected with a password.');
+  while ((m = objs.exec(s))) { const a = objs.lastIndex, e = s.indexOf('endobj', a), b = e < 0 ? s.length : e; at.set(+m[1], { a, b }); objs.lastIndex = b; }
+  const head = n => { const o = at.get(n); if (!o) return ''; if (o.t != null) return o.t; const i = s.indexOf('stream', o.a); return o.h ??= s.slice(o.a, i > 0 && i < o.b ? i : o.b); };
+  const data = async n => {
+    const o = at.get(n), h = head(n); if (!o || o.t != null) return ''; let i = o.a + h.length + 6; if (s[i] === '\r') i++; if (s[i] === '\n') i++;
+    const l = h.match(/\/Length\s+(\d+)(\s+\d+\s+R)?/), k = l && (l[2] ? +head(+l[1]).trim() : +l[1]), e = k ? i + k : s.lastIndexOf('endstream', o.b); return /FlateDecode/.test(h) ? inflate(B.subarray(i, e)) : s.slice(i, e);
+  };
+  for (const n of [...at.keys()]) if (/\/ObjStm/.test(head(n))) { const h = head(n), t = await data(n), c = +h.match(/\/N\s+(\d+)/)[1], f = +h.match(/\/First\s+(\d+)/)[1], q = t.slice(0, f).trim().split(/\s+/).map(Number); for (let i = 0; i < c; i++) if (!at.has(q[2 * i])) at.set(q[2 * i], { t: t.slice(f + q[2 * i + 1], i + 1 < c ? f + q[2 * i + 3] : undefined) }); }
+  const val = (h, k) => { const q = h.match(new RegExp(`/${k}\\s*(?:(\\d+) \\d+ R|(<<))`)); if (!q) return ''; if (q[1]) return head(+q[1]); let n = 0; const a = q.index + q[0].length - 2, r = /<<|>>/g; r.lastIndex = a; for (let x; (x = r.exec(h));) if (!(n += x[0] === '<<' ? 1 : -1)) return h.slice(a, r.lastIndex); return ''; };
+  const TOK = new RegExp(String.raw`(-?[\d.]+) (-?[\d.]+) Td|((?:-?[\d.]+ ){6})(Tm|cm)|(${PSTR})\s*Tj|\[((?:${PSTR}|[^\]()])*)\]\s*TJ|/([\w.+-]+) Do\b|\b(BT)\b|(?:^|\s)([qQ])(?=\s)`, 'g');
+  async function text(h, c, out, dx, dy, deep) {
+    let x = 0, y = 0; const xo = val(val(h, 'Resources'), 'XObject'), st = [];
+    for (const t of c.matchAll(TOK)) {
+      if (t[1]) { x += +t[1]; y += +t[2]; } else if (t[3]) { const v = t[3].trim().split(' ').map(Number); if (t[4] === 'Tm') [x, y] = [v[4], v[5]]; else { dx += v[4]; dy += v[5]; } }
+      else if (t[5] || t[6] != null) out.push([Math.round((y + dy) * 10) / 10, x + dx, t[5] ? pdfStr(t[5]) : (t[6].match(new RegExp(PSTR, 'g')) || []).map(pdfStr).join('')]);
+      else if (t[7]) { const r = xo.match(new RegExp(`/${t[7].replace(/[.+]/g, '\\$&')}\\s+(\\d+) \\d+ R`)), f = r && head(+r[1]); if (f && /\/Form\b/.test(f) && deep < 6) await text(f, await data(+r[1]), out, dx, dy, deep + 1); }
+      else if (t[8]) x = y = 0; else if (t[9] === 'q') st.push([dx, dy]); else if (st.length) [dx, dy] = st.pop();
+    }
+  }
+  const list = [], walk = n => { const h = head(n); if (/\/Type\s*\/Pages\b/.test(h)) for (const k of (h.match(/\/Kids\s*\[([^\]]*)\]/)?.[1] || '').matchAll(/(\d+) \d+ R/g)) walk(+k[1]); else if (/\/Type\s*\/Page\b/.test(h)) list.push(h); };
+  const root = [...at.keys()].filter(n => /\/Type\s*\/Catalog\b/.test(head(n))).pop(); walk(+(head(root).match(/\/Pages\s+(\d+)/)?.[1] || 0));
+  const pages = []; for (const h of list) { const q = h.match(/\/Contents\s*(\[[^\]]*\]|\d+ \d+ R)/), out = []; let c = ''; for (const k of (q?.[1] || '').matchAll(/(\d+) \d+ R/g)) c += await data(+k[1]) + '\n'; await text(h, c, out, 0, 0, 0); pages.push(out.sort((a, b) => b[0] - a[0] || a[1] - b[1])); }
+  return pages;
+}
+const pdfRows = p => { const out = []; let y = null; for (const [q, , s] of p) { if (q === y) out[out.length - 1] += ' ' + s; else out.push(s); y = q; } return out; };
+
+// Company OFP -> the same flight plan object as parseSimbrief in ofp.js
+const PDFTYPE = ['B738', 'B38M', 'A332', 'A333', 'A339', 'B77W'], PDFMON = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC';
+const sHm = t => { const m = String(t || '').match(/(\d\d)[:.]?(\d\d)/); return m ? (+m[1] * 60 + +m[2]) * 60 : 0; }, pm = t => (t[0] === 'M' ? -1 : 1) * num(t.slice(1));
+const dm5 = t => { const m = t.match(/([NS])(\d{2})(\d{3}) ?([EW])(\d{3})(\d{3})/), g = (d, x) => +d + +x / 600; return { lat: g(m[2], m[3]) * (m[1] === 'S' ? -1 : 1), lon: g(m[5], m[6]) * (m[4] === 'W' ? -1 : 1) }; }; // S06074E106397
+const dmF = t => dm5(t.replace(/[.\s]/g, '')); // S0607.4 E10639.7
+
+function pdfLog(lines, taxi, elev, wind) { // navigation log: two lines for each point; FIR boundaries and ETOPS points are joined with the leg they are in
+  const W1 = /^ {4}\d{4}  (.{6}) (.{13}) (\d{3})T +\d+ +(\d+) +(\S+) +(\S+) +(\d+) +(\d+)\s*$/, W2 = /^ {4}(\d{4}) {4}([NS]\d{4}\.\d[EW]\d{5}\.\d) +(\d+)M +(\d+) +(\d+)(?: +(\d{3}))? +(\d{3})(\d{3})\s*$/, out = []; let fx = [], fir = '', phase = 'CLB', wi = 0;
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const a = lines[i].match(W1), b = a && lines[i + 1].match(W2); if (!b) continue; i++; const p = dmF(b[2]), [id, frq = ''] = a[2].trim().split(/\s+/), prev = out[out.length - 1];
+    if (/^FIR\//.test(id)) { fir = id.slice(4); fx.push([fir, p.lat, p.lon]); continue; } if (/^-(E\.|ETP)/.test(id)) continue;
+    const t = a[6].match(/^([PM]\d+)\/(\d+)$/), dt = +b[4], ttot = sHm(b[1]), fl = /^\d+$/.test(a[5]) ? +a[5] : null;
+    const w = wind.findIndex((q, k) => k >= wi && q[0] === id.slice(0, 7)); if (w >= 0) wi = w + 1;
+    out.push({ id, name: '', awy: a[1].trim(), type: 'wpt', ...p, dist: dt - (prev?.dt || 0), dt, tt: +a[3], mt: +b[3], tas: +a[4], gs: +b[5], fl, wd: +b[7], ws: +b[8], oat: 0, dev: t ? pm(t[1]) : null, trop: t ? +t[2] * 1000 : 0, tleg: ttot - (prev?.ttot || 0), ttot, used: +a[7] - taxi, rem: +a[8], mora: num(b[6]) * 100, stage: phase, fir, frq, fx, wl: w >= 0 ? wind[w][1] : [] });
+    if (id === 'TOC') phase = 'CRZ'; if (id === 'TOD') phase = 'DSC'; fx = [];
+  }
+  const end = out[out.length - 1]; if (!end) return out; end.type = 'apt'; end.fl = Math.round(elev[1] / 100);
+  out.forEach((w, i) => { // levels that the OFP prints as CLB or DSC lie between the known ones
+    if (w.fl == null) { let j = i; while (out[j].fl == null) j++; const p = out[i - 1] || { fl: elev[0] / 100, dt: 0 }, q = out[j]; w.fl = Math.round(p.fl + (q.fl - p.fl) * (w.dt - p.dt) / Math.max(1, q.dt - p.dt)); }
+    w.oat = w.dev != null ? Math.round(Math.max(-56.5, 15 - 0.198 * w.fl) + w.dev) : windAt(w.wl, w.fl)?.[2] ?? Math.round(Math.max(-56.5, 15 - 0.198 * w.fl));
+  });
+  return out;
+}
+function pdfNotams(pages) { // two columns on each page, sorted by aerodrome and FIR
+  const apt = {}, firs = {}; let to = null, n = null, size = 0, cut = 0;
+  for (const p of pages) for (const col of [p.filter(q => q[1] < 297), p.filter(q => q[1] >= 297)]) for (const l of pdfRows(col).map(x => x.trim())) {
+    const h = l.match(/(AIRPORT|FIR)\s*:\s*([A-Z]{4})$/), i = l.match(/^([A-Z]\d{4}\/\d\d)\b/);
+    if (h) { n = null; to = (h[1] === 'FIR' ? firs : apt)[h[2]] ||= []; continue; }
+    if (!l || /^(NOTAM (PACKAGE|BRIEFING)|Valid From|PAGE \d|[A-Z]{3}\w{1,4} - \d\d\/\d\d\/\d\d$|NO SIGNIFICANT NOTAM)/.test(l) || !to) continue;
+    if (i && /NOTAM/.test(l)) { n = { id: i[1], text: l, from: '', to: '' }; to.push(n); } else if (n) { n.text += '\n' + l; const d = l.match(/^([BC])\)\s*(\d{10}|PERM)/); if (d) n[d[1] === 'B' ? 'from' : 'to'] = d[2]; }
+  }
+  const uniq = l => [...new Map(l.map(x => [x.id, x])).values()]; for (const k in apt) apt[k] = uniq(apt[k]);
+  for (const k in firs) firs[k] = uniq(firs[k]).filter(x => (size += x.text.length + 60) < 15e4 || (cut++, false));
+  return { apt, firs, cut };
+}
+function pdfWx(pages) { // [kind, ICAO, reports]
+  const out = []; for (const l of pages.flatMap(pdfRows).map(x => x.trim())) { const h = l.match(/^(.*?) ?AIRPORT\s*:\s*([A-Z]{4})$/); if (h) out.push([h[1], h[2], '']); else if (out.length && l && !/^(WEATHER BRIEFING|Upload time|PAGE \d|THE FOLLOWING|BADAN|BIDANG|WHICH)/.test(l)) out[out.length - 1][2] += ' ' + l; }
+  return out.map(([k, i, t]) => { const r = t.trim().split(/(?=\b(?:TAF|METAR|SPECI)\b)/).map(x => x.trim().replace(/=$/, '')), f = q => r.filter(x => q.test(x)).join('\n'); return { k, icao: i, taf: f(/^TAF/), metar: f(/^(METAR|SPECI)/).replace(/^(METAR|SPECI) /, '') }; });
+}
+function parseOfp(pages) {
+  const of = re => pages.filter(p => p.slice(0, 6).some(q => re.test(q[2]))), brief = of(/GARUDA INDONESIA BRIEF PAGE/);
+  const lines = brief.flatMap(p => pdfRows(p).filter(l => !/^\s*(GARUDA INDONESIA BRIEF )?PAGE \d+ OF \d+/.test(l))), T = lines.join('\n'), g = (re, i = 1) => T.match(re)?.[i] ?? '', no = m => { throw new Error(m); };
+  if (!brief.length || !/COMPUTERIZED FLIGHT PLAN/.test(T)) no(pages.some(p => p.length) ? 'No OFP in the Garuda company layout was found in this PDF.' : 'No readable text was found in this PDF. The EFB needs the original company OFP, not a scan or a printed copy.');
+  const r = T.match(/^(\w{3,8}) +(\d\d)([A-Z]{3})(\d\d) ETD (\d{4})Z +ETA (\d{4})Z \/ FT (\d{4}) +IFR (\S+)/m), rt = T.match(/POD\/POA : (\w{4})\/(\w{4})/), type = g(/^-(\w{3,4})\/[HMLJ]-/m); if (!r || !rt) no('The dispatch release in this PDF could not be read.');
+  if (!PDFTYPE.includes(type)) no(`This OFP is for the aircraft type ${type || '(not found)'}, which vGIA does not have.`);
+  const day = Date.UTC(2000 + +r[4], PDFMON.indexOf(r[3]) / 3, +r[2]), std = day + sHm(r[5]) * 1000, blk = sHm(r[7]), sta = std + blk * 1000, comp = day + sHm(g(/COMPUTED (\d{4})/)) * 1000, gen = comp > std ? comp - 864e5 : comp;
+  const fu = l => { const m = T.match(new RegExp(`^(\\d{6}) +\\.\\. \\.\\. +(?:(\\d\\d:\\d\\d) +)?${l}`, 'm')); return m ? [+m[1], sHm(m[2])] : [0, 0]; };
+  const [trip, ete] = fu('TRIPF'), [cont, tc] = fu('CONTINGENCY'), [res, tr] = fu('FINAL RESERVE'), [altn, ta] = fu('ALTN'), [hold, th] = fu('EXTRA HOLDING'), [add, td] = fu('ADDITIONAL'), [tank, tt] = fu('TANKERING'), [disc, ti] = fu('DISCRETIONARY'), [tkof, te] = fu('TKOF'), [taxi] = fu('TAXI'), [block] = fu('BLOCK');
+  if (!trip || !block || !ete) no('The fuel figures in this PDF could not be read.');
+  const lim = k => num(g(new RegExp(`${k} +\\d{6} +MAX (\\d{6})`))), ezf = num(g(/EZF +(\d{6})/)), pax = num(g(/EST PAX .*TOTAL : (\d+)/)), pld = num(g(/EST PLD (\d+)/)), cargo = num(g(/EST CGO (\d+)/));
+  const std2 = paxStd(rt[1], rt[2]), each = pax ? Math.max(0, pld - cargo) / pax : 0, bw = Math.min(std2[1], each), rows = lines.flatMap((l, i) => /^ {8}ELEV +\d+/.test(l) ? [i] : []), elev = rows.map(i => num(lines[i].match(/ELEV +(-?\d+)/)[1]));
+  const wind = [], lv = { l: [] }; for (const l of lines) { if (/^ +(FL\d{3} +){3}/.test(l)) lv.l = l.match(/FL\d{3}/g).map(x => +x.slice(2)); const m = l.match(/^(\S+) +((?:\d{6}[PM]\d\d ?){3,})$/); if (m) wind.push([m[1], m[2].trim().split(/ +/).map((q, i) => [lv.l[i], +q.slice(0, 3), +q.slice(3, 6), pm(q.slice(6))])]); }
+  wind.shift(); // the first row is the departure aerodrome
+  const wps = pdfLog(lines.slice(rows[0], rows[1]), taxi, elev, wind), last = wps[wps.length - 1]; if (wps.length < 3 || last.id !== rt[2]) no('The navigation log in this PDF could not be read.');
+  const iata = i => g(new RegExp(`\\b([A-Z]{3})/${i}\\b`)), wx = pdfWx(of(/WEATHER BRIEFING/)), nt = pdfNotams(of(/NOTAM (PACKAGE|BRIEFING)/)), rep = i => wx.find(x => x.icao === i) || {};
+  const ap = (i, p, e) => { const a = AP[i], d = rwdb().get(i); return { icao: i, iata: iata(i) || a?.iata || d?.iata || '', name: a?.name || d?.name || i, elev: e ?? a?.elev ?? d?.elev ?? 0, ta: a?.ta || 0, tl: 0, lat: p?.lat ?? a?.lat, lon: p?.lon ?? a?.lon, rwy: '', metar: rep(i).metar || '', taf: rep(i).taf || '', notams: nt.apt[i] || [] }; };
+  const from = ap(rt[1], dmF(lines.slice(rows[0], rows[0] + 3).join(' ').match(/[NS]\d{4}\.\d ?[EW]\d{5}\.\d/)[0]), elev[0]), to = ap(rt[2], last, elev[1]);
+  const altns = []; lines.forEach((l, i) => { const m = l.match(/^([A-Z]{4}) +\d{3} +(\d{4}) +(\d{3}) +([PM]\d+) +(\d{3}) +(\d\d\.\d\d) +(\d{6})\s*$/); if (!m) return; let q = ''; while (lines[++i] && /^( {9})?[A-Z]/.test(lines[i])) q += ' ' + lines[i].trim();
+    const w = altns.length ? [] : pdfLog(lines.slice(rows[1] + 1, rows[2]), 0, [elev[1], elev[2] || 0], []); altns.push({ ...ap(m[1], w[w.length - 1], altns.length ? undefined : elev[2]), burn: +m[7], time: sHm(m[6]), dist: +m[2], ttk: +m[3], wc: pm(m[4]), fl: +m[5], wps: w, route: q.trim().replace(new RegExp(`^${rt[2]} | ${m[1]}$`, 'g'), '') }); });
+  const good = altns.filter(a => a.lat != null), toc = wps.find(w => w.id === 'TOC') || wps.reduce((a, b) => b.fl > a.fl ? b : a), top = Math.max(...wps.map(w => w.fl)), crz = g(/CRZ-(\S+)/), sch = T.match(/CLB-(\S+) +CRZ-\S+ +DSC-(\S+)/);
+  const sum = [...T.matchAll(/^(\S+) +\d{6} +(\d{6}) +(\d\d:\d\d) +(\d{3})\s*$/gm)], lvls = [0, 1, 2].map(i => i && sum[i] ? { ci: crz.replace(/\D/g, ''), burn: +sum[i][2], time: sHm(sum[i][3]), fl: +sum[i][4] - top + toc.fl } : null), corr = T.match(/IN TOW (\d+)KGS\/(\d+)KGS/), pf = T.match(/TRIPF INCL +([+-]?[\d.]+)PCT (\w+)/);
+  // ATC flight plan without the name in item 19, or the name behind the remarks
+  let fpl = g(/^(\(FPL-[\s\S]*?\))\s*$/m); const cap = g(/PILOT IN COMMAND +: +CAPT\. (.+)/).trim(); if (cap) fpl = fpl.replace(new RegExp(cap.replace(/[^\w\s]/g, '.').split(/\s+/).join('\\s+'), 'g'), ''); fpl = fpl.replace(/\bC\/(?=[^\n]*\n?[^\n]*\)$)[\s\S]*\)$/, ')').replace(/\n [A-Z .']+\)$/, ')').replace(/\s*\)$/, ')');
+  const f15 = fpl.match(/^-[NKM]\d{3,4}[FASM]\d{3,4} ([\s\S]*?)\n-/m)?.[1] || '', clock = '(\\d\\d:\\d\\d)Z', min = g(/DIVERSION TIME: (\d+)/), yes = /ETOPS FLIGHT: +YES/.test(T), era = (T.match(/ETOPS ALTERNATE:([ A-Z]*)/)?.[1] || '').trim().split(/\s+/).filter(Boolean);
+  let etops = 0;
+  if (yes) {
+    const pts = [...T.matchAll(/^(-E\.(?:ENT|EXT)) (\S+) +\d+ NM (\d\d:\d\d) +(\w{4}) +(\S+)/gm)].map(m => { const p = dm5(m[2]), a = dm5(m[5]); return [m[1], { ...p, time: sHm(m[3]), icao: m[4], alat: a.lat, alon: a.lon }]; }), spot = i => pts.find(p => p[1].icao === i)?.[1];
+    // the three cases of each equal time point stand side by side, 23 characters each
+    const cs = lines.flatMap((l, i) => /^1EO +1ED/.test(l) ? [[0, 1, 2].map(k => { const c = lines.slice(i, i + 13).map(x => x.slice(k * 23, k * 23 + 23).trim()), v = n => c[n].split(/\s+/), ic = v(6), d = v(10).slice(1), w = v(11).slice(1); return [c[0], { ...dm5(c[1].slice(4)), burn: num(v(2).pop()), time: sHm(v(3)[1]), dist: num(v(4)[1]), dt: sHm(v(7)[1]), need: num(v(8)[1]), fl: num(v(9)[1]), apt: ic.map((q, j) => ({ icao: q, dist: num(d[j]), wc: pm(w[j] || 'P0') })) }]; })] : []);
+    const etp = lines.flatMap((l, i) => { const m = l.match(/^ETP\d +(\w{4})\/(\w{4}) +(\d+)\/(\d+) +([PM]\d+)\/([PM]\d+) +(\d+) +(\d+) +-?\d+ +(\d{4})\/(\d{4})/); return m ? [{ ...dmF(lines[i + 1].trim()), time: sHm(m[9]), fob: +m[8], need: +m[7], dt: sHm(m[10]), db: +m[7], apt: [{ icao: m[1], dist: +m[3], wc: pm(m[5]) }, { icao: m[2], dist: +m[4], wc: pm(m[6]) }] }] : []; }); etp.forEach((p, i) => { p.cs = cs[i]; p.fl = cs[i]?.[1][1].fl || 100; });
+    const cr = etp[+g(/SCENARIO AT : ETP(\d)/) - 1];
+    etops = { given: 1, rule: min, pts, entry: pts[0]?.[1] || null, exit: pts[pts.length - 1]?.[1] || null, alts: era.map(i => { const w = T.match(new RegExp(`^${i} VALIDITY WINDOW ${clock} TO ${clock}`, 'm')); return { icao: i, lat: spot(i)?.alat ?? AP[i]?.lat ?? 0, lon: spot(i)?.alon ?? AP[i]?.lon ?? 0, from: w?.[1] || '..:..', to: w?.[2] || '..:..' }; }), etp, crit: cr ? { lat: cr.lat, lon: cr.lon, type: 'etp', fob: cr.fob, need: cr.need } : null };
+  }
+  const own = [rt[1], rt[2], ...good.map(a => a.icao)], more = k => [...new Set([...wx.filter(x => k.test(x.k)).map(x => x.icao), ...(k.test('ENROUTE') ? era : [])])].filter(i => !own.includes(i)).map(i => { const a = ap(i); return { icao: i, iata: a.iata, name: a.name, rwy: '', metar: a.metar, taf: a.taf, notams: nt.apt[i] || null }; });
+  const rmk = g(/13\. REMARKS:([\s\S]*?)\nI HEREBY/).replace(/\s+/g, ' ').trim();
+  const o = { src: 'OFP PDF', gen, airac: '', release: String(num(g(/REV NBR (\d+)/)) || 1), from, to, altns: good, route: f15.replace(/\/[NKM]\d{3,4}[FASM]\d{3,4}/g, '').replace(/\s+/g, ' ').trim(), fl: toc.fl, steps: '', ci: /^CI/.test(crz) ? String(num(crz.slice(2))) : '', mach: /^M/.test(crz) ? '.' + crz.slice(1) : '',
+    dist: num(g(/ROUTE DIST +(\d+)/)) || last.dt, gc: num(g(/G\/C DIST \S+ +(\d+)/)), wc: pm(g(/AVG COMP ([PM]\d+)/) || 'P0'), tas: num(g(/AVG\.TAS +\d+ \/ (\d+)/)), std, sta, ete, taxi: Math.max(0, blk - ete), pax, bags: pax, cargo, frt: 1, payload: pld, pw: each - bw, bw,
+    f: { taxi, trip, cont, altn, res, add, hold, tank, disc, block, tkof, land: tkof - trip }, ft: { cont: tc, res: tr, add: td, hold: th, tank: tt, altn: ta, disc: ti, end: te }, wt: { dow: ezf - pld, zfw: ezf, mzfw: lim('EZF'), tow: ezf + tkof, mtow: lim('ETW'), lw: ezf + tkof - trip, mlw: lim('ELW') },
+    wps, etops, era, tlr: null, rid: g(/REF PLAN (\d+)/), perf: pf ? Math.abs(+pf[1]) * (pf[2] === 'LOW' ? -1 : 1) : 0, lvls, corr: corr ? [+corr[1], +corr[2]] : [null, null], eta: sta, blk, rmk: rmk === 'NONE' ? '' : rmk, prof: sch ? [sch[1], crz, sch[2]] : null, fpl, dx: '', cpt: '', pk: { toa: more(/TAKE ?OFF/), era: more(/ENROUTE/), firs: nt.firs, cut: nt.cut } };
+  return { no: r[1], callsign: r[1], type, reg: r[8], o };
+}
+function ofpDate(o, day) { // the same flight on another date; clock times stay
+  const d = day - Math.floor(o.std / 864e5) * 864e5, x = new Date(day); if (!d) return; o.std += d; o.sta += d; o.eta += d;
+  o.fpl = o.fpl.replace(/DOF\/\d{6}/, 'DOF/' + String(x.getUTCFullYear()).slice(2) + p2(x.getUTCMonth() + 1) + p2(x.getUTCDate()));
+}
+function pdfDialog(err = '') {
+  dialog('Import OFP PDF', `<p class="mu">Choose your OFP in the Garuda company layout. It is read on this device and not uploaded.</p><label class="f">OFP file<input type="file" id="opf" accept="application/pdf,.pdf"></label><p id="im" class="sm ${err ? 'bad' : 'mu'}" role="status">${esc(err)}</p>`, [['Cancel']]);
+  $('#opf').onchange = async e => { const f = e.target.files[0]; if (!f) return; $('#im').className = 'mu sm'; $('#im').textContent = 'Reading…'; try { const h = parseOfp(await pdfPages(await f.arrayBuffer())); if ($('#opf')) pdfConfirm(h); } catch (x) { if ($('#opf')) pdfDialog('Not loaded: ' + (x instanceof TypeError || x instanceof RangeError ? 'the layout of this OFP could not be read.' : x.message)); } };
+}
+function pdfConfirm(h) {
+  const o = h.o, old = o.sta < Date.now(); let day = Math.floor(o.std / 864e5) * 864e5; if (old) { day = Math.floor(Date.now() / 864e5) * 864e5; if (day + o.std % 864e5 < Date.now()) day += 864e5; }
+  dialog(`${h.callsign} ${o.from.icao}–${o.to.icao}`, `<p>${esc(h.reg)} · ${esc(h.type)} · ETD ${hm(o.std)} UTC · FL${o.fl} · block fuel ${n0(o.f.block)} kg<br>${o.wps.length} waypoints, OFP of ${dmy(o.std)}, EDNO ${esc(p2(num(o.release)))}</p>${field('Flight date (UTC)', 'date', iso(day), 'type="date"')}<p class="mu sm">${old ? 'This OFP is for a past date, so the next possible date is filled in. ' : ''}Weather and NOTAMs stay those of the OFP.</p><p id="im" class="bad sm"></p>`, [['Cancel'], ['Import', 'p', v => { const d = Date.parse(v.date + 'T00:00Z'); if (isNaN(d)) { $('#im').textContent = 'Enter the date.'; return false; } ofpDate(o, d); setTimeout(() => takeSb(h)); }]]);
+}

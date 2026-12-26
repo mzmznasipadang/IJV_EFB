@@ -61,6 +61,7 @@ function distAt(wps, pt) { let p = null; for (const w of wps) { if (w.ttot >= pt
 // ETOPS segments. SimBrief gives the first entry and the last exit only. The points between them are where the route
 // leaves or enters the circle around the nearest enroute alternate; its radius is taken from the two given points.
 function etopsPoints(o) {
+  if (o.etops.pts) return o.etops.pts; // printed in the company OFP
   const e = o.etops, given = [e.entry && ['-E.ENT', e.entry], e.exit && ['-E.EXT', e.exit]].filter(Boolean); if (!e.entry || !e.exit) return given;
   const R = [e.entry, e.exit].reduce((s, p) => s + gc(p, { lat: p.alat, lon: p.alon }).d / 2, 0), apt = {};
   const add = (icao, lat, lon) => { if (icao && !apt[icao]) { const q = lat || lon ? { lat, lon } : [o.from, o.to, ...o.altns].find(a => a.icao === icao) || AP[icao]; if (q) apt[icao] = { icao, lat: q.lat, lon: q.lon }; else apt[icao] = null; } };
@@ -96,6 +97,7 @@ function routeAt(o, d) { // position, time and fuel remaining at a distance alon
   return a;
 }
 function etpCases(o, p, type) {
+  if (p.cs) return p.cs; // printed in the company OFP
   const d0 = distAt(o.wps, p), base = { lat: p.lat, lon: p.lon, burn: o.f.tkof - p.fob, time: p.time, dist: d0, dt: p.dt, need: p.need || p.db, fl: p.fl, apt: p.apt }, [a, b] = p.apt, h = p.dt / 3600;
   const V = a && b && h ? ((a.dist / h - a.wc) + (b.dist / h - b.wc)) / 2 : 0;
   const C = type === 'B77W' ? ETPCASE7 : ETPCASE, wt = (o.wt.zfw + p.fob) / 1000; // 777: engine-out level falls with the weight at the point
@@ -111,6 +113,7 @@ function etpCases(o, p, type) {
 // the latest arrival over the three diversion cases, for every equal time point that uses the aerodrome. Times run from the
 // planned take-off. The departure aerodrome is valid from the ETD, another first alternate from the ETOPS entry point.
 function etopsWindows(f, e) {
+  if (e.given) return e.alts; // printed in the company OFP
   const o = f.o, off = f.std + (o.taxi || 0) * 1000, H = 36e5, P = e.etp.filter(p => p.dt > 0 && p.apt.length > 1); if (!P.length) return e.alts;
   const C = P.map(p => etpCases(o, p, f.type).map(c => c[1]));
   return e.alts.map(a => {
@@ -138,7 +141,7 @@ function fplLines(s, type, endur, cap) {
 }
 
 function ofpSections(f) {
-  const o = f.o, u = planFuel(o), t = o.ft, a = o.altns, T = typeOf(f), sg = f.sign, fuelReq = picExtra(f) || num(f.fuel.req) ? num(f.fuel.req) : 0, sb = o.src === 'SimBrief';
+  const o = f.o, u = planFuel(o), t = o.ft, a = o.altns, T = typeOf(f), sg = f.sign, fuelReq = picExtra(f) || num(f.fuel.req) ? num(f.fuel.req) : 0, sb = o.src !== 'Estimate';
   const E = etopsOf(f), oe = E ? { ...o, etops: E } : o, plan = o.rid ? o.rid.slice(-5) : o.src.toUpperCase(), end = o.eta ? o.eta + f.std - o.std : f.std + (o.taxi + o.ete) * 1000, dd = new Date(f.std), d6 = `${p2(dd.getUTCDate())}/${p2(dd.getUTCMonth() + 1)}/${String(dd.getUTCFullYear()).slice(2)}`;
   const id = p => `${p.iata || '...'}/${p.icao}`, wx = p => p.metar || p.taf ? 'CHECKED' : '.......', cap = (sg?.name || cptOf(f) || '').toUpperCase(), dx = crewOf(f).dx, dots = '......................';
   const signed = sg ? `SIGNED IN EFB ${dmy(sg.at)} ${zt(sg.at)}` : dots, foo = `FOO.  ${dx.name.toUpperCase()} - ${dx.id}`, ciP = (o.prof?.[1] || '').match(/^CI\s*(\d*)/i), crz = ciP ? 'CI' + z(num(ciP[1] || o.ci), 3) : o.mach ? 'M' + String(o.mach).replace(/^0?\./, '') : o.ci ? 'CI' + o.ci : '...';

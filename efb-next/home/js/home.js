@@ -11,7 +11,7 @@ const hm = (ms, min = 0) => { const d = new Date(ms + min * 6e4); return p2(d.ge
 const day = ms => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const line = f => (f?.callsign || '').slice(0, 3);
 
-// Source chosen at the sign-in: 'va' = vAMSYS booking with its plan, 'sb' = latest SimBrief plan
+// Source chosen at the sign-in: 'va' = vAMSYS booking with its plan, 'sb' = latest SimBrief plan, 'pdf' = own OFP, loaded in vGIA
 const useVa = () => H.src === 'va' && VA.linked();
 // ---- flight ----
 // The booking in vAMSYS decides. Route, registration and time zones come from the SimBrief plan with the same call sign.
@@ -20,21 +20,25 @@ function flownAll() { // closed flights in the EFB of an airline on this device,
   return Object.values(AIRLINES).flatMap(a => a.store ? Object.values(read(a.store)?.flights || {}) : []).filter(f => f.closed && f.o).sort((a, b) => b.std - a.std).map(f => ({ callsign: f.callsign, reg: f.reg, std: f.t?.out || f.std, sta: f.t?.in || f.sta, from: f.o.from.icao, to: f.o.to.icao, fn: f.o.from.name, tn: f.o.to.name }));
 }
 const flown = () => flownAll()[0] || null;
+function loaded() { // current flight of vGIA, for the source OFP PDF
+  const s = read(AIRLINES.GIA.store), f = s?.flights?.[s.cur]; return f && !f.closed && f.o ? { callsign: f.callsign, reg: f.reg, std: f.std, sta: f.sta, from: f.o.from.icao, to: f.o.to.icao, fn: f.o.from.name, tn: f.o.to.name } : null;
+}
 function flight() {
   const o = H.ofp, join = v => { const m = sameFlight(v, o) ? o : [flown()].find(x => sameFlight(v, x)); return { ...m, ...Object.fromEntries(Object.entries(v).filter(x => x[1])) }; };
   if (useVa()) return !H.va ? null : H.va.next ? { ...join(H.va.next), st: 'Next flight', booked: true } : H.va.last ? { ...join(H.va.last), st: 'Completed' } : null;
+  if (H.src === 'pdf' && loaded()) return { ...loaded(), st: 'Next flight' };
   if (o) return { ...o, st: Date.now() < o.sta + 36e5 ? 'Next flight' : 'Completed' };
   const l = flown(); return l && { ...l, st: 'Completed' };
 }
 // Airline menu: the booked flight, or the SimBrief plan as long as vAMSYS is not linked
-const booked = () => { const f = useVa() ? H.va?.next : H.ofp; return AIRLINES[line(f)] || null; };
+const booked = () => { if (H.src === 'pdf') return AIRLINES.GIA; const f = useVa() ? H.va?.next : H.ofp; return AIRLINES[line(f)] || null; };
 
 const packOfp = j => { // the few values of a SimBrief plan that the home page needs
   const s = x => typeof x === 'string' || typeof x === 'number' ? String(x) : '', t = j.times, n = x => (+s(x) || 0) * 1000, z = x => s(x) === '' || isNaN(+s(x)) ? null : +s(x) * 60;
   return { callsign: (s(j.atc?.callsign) || s(j.general?.icao_airline) + s(j.general?.flight_number)).toUpperCase(), reg: s(j.aircraft?.reg).replace(/^(PK)(?=\w)/, 'PK-'), std: n(t.sched_out) || n(t.est_out), sta: n(t.sched_in) || n(t.est_in), from: s(j.origin.icao_code), to: s(j.destination.icao_code), fn: s(j.origin.name), tn: s(j.destination.name), fz: z(t.orig_timezone), tz: z(t.dest_timezone) };
 };
 async function loadOfp(quiet) {
-  const u = H.sb; if (H.src === 'va') return; if (!u) { H.ofp = null; save(); draw(); return; }
+  const u = H.sb; if (H.src === 'va' || H.src === 'pdf') return; if (!u) { H.ofp = null; save(); draw(); return; }
   note.sb = 'Loading…'; draw();
   try {
     const r = await fetch('https://www.simbrief.com/api/xml.fetcher.php?json=1&' + (/^\d+$/.test(u) ? 'userid=' : 'username=') + encodeURIComponent(u)), j = await r.json().catch(() => null);
@@ -86,7 +90,7 @@ function tick() {
   $('#clocks').innerHTML = clock('UTC', 0, now, here) + clock('Jakarta', 420, now, here) + clock(f?.from ? CITIES[f.from] || f.fn || f.from : 'Departure', zone(f?.from, f?.fz), now, here) + clock(f?.to ? CITIES[f.to] || f.tn || f.to : 'Destination', zone(f?.to, f?.tz), now, here);
 }
 function widget() {
-  const f = flight(), b = $('#flt'); if (!f) { b.innerHTML = `<div class="r"><span>Next flight</span><span>${esc(H.code)}</span></div><div class="e"><b>No flight loaded</b><span>${useVa() ? note.va === 'Signed in' ? 'No booking in vAMSYS' : esc(note.va || 'Tap to load your booking') : H.sb ? esc(note.sb || 'Tap to load your SimBrief plan') : 'Tap to enter your SimBrief username'}</span></div>`; return; }
+  const f = flight(), b = $('#flt'); if (!f) { b.innerHTML = `<div class="r"><span>Next flight</span><span>${esc(H.code)}</span></div><div class="e"><b>No flight loaded</b><span>${useVa() ? note.va === 'Signed in' ? 'No booking in vAMSYS' : esc(note.va || 'Tap to load your booking') : H.src === 'pdf' ? 'Tap to load your OFP PDF in vGIA' : H.sb ? esc(note.sb || 'Tap to load your SimBrief plan') : 'Tap to enter your SimBrief username'}</span></div>`; return; }
   const sec = f.block || (f.std && f.sta > f.std ? (f.sta - f.std) / 1000 : 0), m = Math.round(sec / 60);
   b.innerHTML = `<div class="r"><span>${esc(f.callsign)}${f.reg ? ' · ' + esc(f.reg) : ''}</span><span>${f.st}</span></div>` + (f.from && f.to ? `<div class="rt"><b>${esc(f.from)}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12c0-1-1-1.700-2.200-1.700H15L10 3H8l2.300 7.300H5.500L3.800 8H2.300l1 4-1 4h1.500l1.700-2.300h4.800L8 21h2l5-7.300h4.800C21 13.700 22 13 22 12z"/></svg><b>${esc(f.to)}</b></div><div class="r nm"><span>${esc(f.fn)}</span><span>${esc(f.tn)}</span></div>` : '<div class="e"><b>Booked</b><span>Dispatch the flight in vAMSYS to see the route</span></div>') + `<div class="r tm"><div><span>Departure${f.std ? ' · ' + day(f.std) : ''}</span><b>${zt(f.std)}</b></div><div><span>Block time</span><b>${m ? Math.floor(m / 60) + 'h ' + p2(m % 60) + 'm' : '–'}</b></div><div><span>Arrival</span><b>${zt(f.sta)}</b></div></div>`;
 }
@@ -127,8 +131,8 @@ ${isStaff() ? `<h2>Telex</h2><div class="card">${txSettings()}</div><p>With tele
   state();
 }
 function state() {
-  const c = H.code || 'Pilot'; $('#av').textContent = (c.match(/\d{1,4}$/) || [c.slice(0, 2)])[0]; $('#wn').textContent = c; $('#ws').textContent = H.sb ? 'SimBrief: ' + H.sb : H.src === 'va' ? 'vAMSYS booking' : 'Set your SimBrief username below';
-  $('#ss').textContent = H.sb ? note.sb || 'Not loaded yet' : 'Set your username'; $('#vn').textContent = H.src === 'va' ? 'vAMSYS booking' : 'SimBrief'; $('#vs').textContent = H.src === 'va' ? note.va : note.sb;
+  const c = H.code || 'Pilot'; $('#av').textContent = (c.match(/\d{1,4}$/) || [c.slice(0, 2)])[0]; $('#wn').textContent = c; $('#ws').textContent = H.src === 'pdf' ? 'OFP PDF' : H.sb ? 'SimBrief: ' + H.sb : H.src === 'va' ? 'vAMSYS booking' : 'Set your SimBrief username below';
+  $('#ss').textContent = H.sb ? note.sb || 'Not loaded yet' : 'Set your username'; $('#vn').textContent = { va: 'vAMSYS booking', pdf: 'OFP PDF' }[H.src] || 'SimBrief'; $('#vs').textContent = H.src === 'va' ? note.va : H.src === 'pdf' ? 'Loaded in vGIA' : note.sb;
   document.querySelectorAll('[data-a=theme]').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === H.theme));
 }
 // ---- sign-in: first vAMSYS (who is the pilot), then where the flights come from ----
@@ -136,13 +140,13 @@ let lg = null;
 function login() {
   const id = !signedIn(H), c = lg.src, opt = (k, t, s, off) => `<label class="op${off ? ' off' : ''}"><input type="radio" name="src" value="${k}"${c === k ? ' checked' : ''}${off ? ' disabled' : ''}><span><b>${t}</b>${s}</span></label>`;
   $('#login').innerHTML = `<div class="lgc"><form class="lgf" id="lf" novalidate><div class="lgh"><img src="img/ijv-logo.png?v=1" alt="Indonesia Journey Virtual"><h1>${id ? 'Sign in to IJV EFB' : 'Flight setup'}</h1><p>${id ? 'Use your IJV account on vAMSYS' : 'Signed in as ' + esc(H.code) + (H.how === 'test' ? ' (test mode)' : '')}</p></div>
-<div class="lgb">${id ? `<button type="button" class="go" data-a="vain" ${!VA.on() || lg.busy ? 'disabled' : ''}>${lg.busy ? 'Please wait…' : 'Sign in with vAMSYS'}</button><p class="hint">${VA.on() ? 'You sign in on the vAMSYS website. The EFB never sees your password.' : 'The vAMSYS sign-in is not set up yet.'}</p><p class="err" role="alert">${esc(lg.err)}</p>${LOCALHOST ? `<fieldset class="tst"><legend>Test mode</legend><p class="hint">Only on this computer, without a check of the ID. It does not exist in the online EFB.</p><label class="lf">IJV ID<input name="code" value="${esc(lg.code)}" placeholder="IJV0123" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="go alt" ${lg.busy ? 'disabled' : ''}>Continue in test mode</button></fieldset>` : ''}</div>` : `<fieldset><legend>Dispatch source</legend>${opt('va', 'vAMSYS booking', VA.linked() ? 'Load your active vAMSYS booking' : 'Not available in test mode', !VA.linked())}${opt('sb', 'SimBrief', 'Load your latest SimBrief OFP')}</fieldset>
+<div class="lgb">${id ? `<button type="button" class="go" data-a="vain" ${!VA.on() || lg.busy ? 'disabled' : ''}>${lg.busy ? 'Please wait…' : 'Sign in with vAMSYS'}</button><p class="hint">${VA.on() ? 'You sign in on the vAMSYS website. The EFB never sees your password.' : 'The vAMSYS sign-in is not set up yet.'}</p><p class="err" role="alert">${esc(lg.err)}</p>${LOCALHOST ? `<fieldset class="tst"><legend>Test mode</legend><p class="hint">Only on this computer, without a check of the ID. It does not exist in the online EFB.</p><label class="lf">IJV ID<input name="code" value="${esc(lg.code)}" placeholder="IJV0123" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="go alt" ${lg.busy ? 'disabled' : ''}>Continue in test mode</button></fieldset>` : ''}</div>` : `<fieldset><legend>Dispatch source</legend>${opt('va', 'vAMSYS booking', VA.linked() ? 'Load your active vAMSYS booking' : 'Not available in test mode', !VA.linked())}${opt('sb', 'SimBrief', 'Load your latest SimBrief OFP')}${opt('pdf', 'OFP PDF', 'Load your own OFP in the Garuda layout')}</fieldset>
 ${c === 'sb' ? `<label class="lf">SimBrief username or ID<input name="sb" value="${esc(lg.sb)}" placeholder="123456 or username" autocomplete="off" autocapitalize="off" spellcheck="false"></label>` : ''}
 <p class="err" role="alert">${esc(lg.err)}</p><button class="go" ${lg.busy ? 'disabled' : ''}>${lg.busy ? 'Please wait…' : 'Continue'}</button><button type="button" class="out" data-a="signout">Sign out</button></div>`}
 <div class="lgn"><b>For flight simulation use only. Not for real-world navigation or flight operations.</b><span>© 2026 Indonesia Journey Virtual · <a href="privacy.html">Privacy</a></span></div></form>
 <div class="lga" aria-hidden="true"><svg viewBox="0 0 1000 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="k1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2a63"/><stop offset=".45" stop-color="#4a63ac"/><stop offset=".7" stop-color="#c79a6b"/><stop offset=".78" stop-color="#e8bd7c"/><stop offset=".785" stop-color="#2c3560"/><stop offset="1" stop-color="#0d1330"/></linearGradient><radialGradient id="k2" cx=".7" cy=".77" r=".45"><stop offset="0" stop-color="#ffe3ae" stop-opacity=".85"/><stop offset="1" stop-color="#ffe3ae" stop-opacity="0"/></radialGradient></defs><path fill="url(#k1)" d="M0 0h1000v900H0z"/><path fill="url(#k2)" d="M0 0h1000v706H0z"/><path fill="#26305f" d="M0 706V682l120-26 90 14 130-62 70 34 60-14 110 40 160 20 260 18z" opacity=".85"/><g class="wing" fill="url(#w2)" stroke="url(#w3)" transform="translate(60 40) scale(.8)"><use href="#wf"/><use href="#wf" transform="translate(1186 580) scale(.789) translate(-1186 -580)"/><use href="#wf" transform="translate(1186 580) scale(.578) translate(-1186 -580)"/></g></svg><div><b>Welcome aboard.</b><span>Indonesia Journey Virtual</span></div></div></div>`;
 }
-function askLogin(err = '') { lg = { src: VA.linked() && H.last !== 'sb' ? 'va' : 'sb', sb: H.sb, code: H.code, err, busy: false }; }
+function askLogin(err = '') { lg = { src: H.last === 'pdf' ? 'pdf' : VA.linked() && H.last !== 'sb' ? 'va' : 'sb', sb: H.sb, code: H.code, err, busy: false }; }
 function setup(err) { clearTimeout(wait); wait = 0; H.last = H.src || H.last; H.src = ''; H.va = H.ofp = null; note = { sb: '', va: '' }; save(); askLogin(err); history.replaceState(null, '', location.pathname); $('#login').hidden = true; show(''); }
 function signOut(err) { if (!occLeave('')) return; H.how = H.code = ''; Object.assign(OM, { sel: 0, telex: false, text: '', to: '', l: [], at: 0 }); clearTimeout(OM.poll); OM.poll = 0; TX.length = 0; txShow(); localStorage.removeItem(TXKEY); localStorage.removeItem(VKEY); setup(err); }
 act.signout = () => signOut(); act.source = () => setup();
@@ -157,6 +161,7 @@ document.addEventListener('submit', async ev => {
   if (lg.src === 'sb' && !/^[\w.-]+$/.test(lg.sb)) return fail(lg.sb ? 'Use letters, numbers and . _ - only.' : 'Enter your SimBrief username or ID.', 'sb');
   lg.err = ''; lg.busy = true; login();
   if (lg.src === 'va') { H.src = 'va'; lg.busy = false; save(); show(location.hash.slice(1)); return loadVa(); }
+  if (lg.src === 'pdf') { H.src = 'pdf'; H.va = H.ofp = null; lg.busy = false; save(); return location.assign(AIRLINES.GIA.path + '#flights/open'); } // the file is chosen in vGIA
   H.sb = lg.sb; await loadOfp(true); if (!signedIn(H)) return; if (note.sb === NOUSER) return fail(NOUSER + '.', 'sb');
   H.src = 'sb'; H.va = null; save(); show(location.hash.slice(1));
 });
@@ -173,9 +178,9 @@ for (const k of ['occ', 'mcc', 'safety']) act[k] = () => { location.hash = k; };
 act.settings = () => { location.hash = 'settings'; };
 act.back = () => { const h = location.hash.slice(1); if (h.split('/').length > 2) { location.hash = h.split('/').slice(0, -1).join('/'); return; } flush(); history.replaceState(null, '', location.pathname); show(''); };
 act.theme = e => { H.theme = e.dataset.k; if (save()) saved(); theme(); state(); };
-act.ofp = () => { flush(); if (useVa()) return loadVa(); if (!H.sb) return toast('Enter your SimBrief username first'); loadOfp(); };
+act.ofp = () => { flush(); if (useVa()) return loadVa(); if (H.src === 'pdf') return toast('The dispatch source is OFP PDF'); if (!H.sb) return toast('Enter your SimBrief username first'); loadOfp(); };
 act.soon = e => toast(e.dataset.n + ' is not available yet');
-act.flight = () => { const a = booked(), f = flight(); if (!useVa() && !H.sb) return act.settings(); if (f && a) return a.ready ? location.assign(a.path) : toast(a.name + ' is not available yet'); useVa() ? loadVa() : loadOfp(); };
+act.flight = () => { const a = booked(), f = flight(); if (!useVa() && !H.sb && H.src !== 'pdf') return act.settings(); if (f && a) return a.ready ? location.assign(a.path) : toast(a.name + ' is not available yet'); useVa() ? loadVa() : loadOfp(); };
 // Every change is saved at once; the plan is loaded when typing has stopped
 let wait = 0; function flush() { if (wait) { clearTimeout(wait); wait = 0; loadOfp(); } }
 function saved() { const e = $('#sv'); if (!e) return; e.textContent = 'Saved'; clearTimeout(saved.t); saved.t = setTimeout(() => { e.textContent = ''; }, 1800); }
