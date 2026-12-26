@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -61,11 +61,12 @@ const AML = {
 // logbook: one packed file per PIREP, kept for good (some 30 to 100 kB each)
 const loFile = i => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'logbook', Number(i) + '.json.gz');
 const LOGBOOK = {
+  ids: async () => (await readdir(join(loFile(0), '..')).catch(e => { if (e.code === 'ENOENT') return []; throw e; })).map(f => parseInt(f)).filter(Boolean),
   has: i => access(loFile(i)).then(() => true, () => false),
   get: async i => { const b = await readFile(loFile(i)).catch(e => { if (e.code === 'ENOENT') return null; throw e; }); return b && JSON.parse(gunzipSync(b)); },
   put: async (i, d) => { const f = loFile(i); await mkdir(join(f, '..'), { recursive: true }); await writeFile(f + '.tmp', gzipSync(JSON.stringify(d)), { mode: 0o600 }); await rename(f + '.tmp', f); }
 };
-// Safety Suite: all records in one file, kept in memory like the AML
+// FOQA: all records in one file, kept in memory like the AML
 const saFile = () => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'safety.json'); let saf = null;
 const SAFETY = {
   get: async () => { const d = saf ?? JSON.parse(await readFile(saFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })); saf = null; return d; },

@@ -1,4 +1,4 @@
-// Staff pages of the IJV home page: OCC with the aircraft database. MCC is in mcc.js, the Safety Suite in safety.js.
+// Staff pages of the IJV home page: OCC with the aircraft database. MCC is in mcc.js, FOQA in safety.js.
 // Loaded before home.js; the names $, esc, H, act, toast and show come from there and are used only when a page is open.
 // The IJV ID comes from the vAMSYS sign-in, but the check runs in the browser: it hides the pages and does not protect them. Keep nothing confidential here.
 'use strict';
