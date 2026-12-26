@@ -149,11 +149,16 @@ async function aircraftState(req, env, url) {
   if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
   try {
     const who = await pilot(req, env); if (!who.ok) return stop(403, 'staff only'); const post = req.method === 'POST', b = post ? await req.json().catch(() => null) : null;
-    const reg = String((post ? b?.reg : url.searchParams.get('reg')) || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); const add = post ? b?.add === true : url.searchParams.has('add'); if (!/^[A-Z0-9]{4,7}$/.test(reg) || post && !add && typeof b.out !== 'boolean') return stop(400, 'bad request'); const write = env.VAMSYS_WRITE === 'on'; if (post && !write) return stop(503, 'read only');
+    const reg = String((post ? b?.reg : url.searchParams.get('reg')) || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); const add = post ? b?.add === true : url.searchParams.has('add'), sb = post ? b?.sb === true : url.searchParams.has('sb'); if (!/^[A-Z0-9]{4,7}$/.test(reg) || post && !add && !sb && typeof b.out !== 'boolean') return stop(400, 'bad request'); const write = env.VAMSYS_WRITE === 'on'; if (post && !write) return stop(503, 'read only');
     if (add) { const n = await vaNew(env, reg); if (post) { vaAdded.add(reg); try { await opsGet(env, `/fleet/${n.id}/aircraft`, n.ac, 'POST'); } catch (e) { if (/^status 4/.test(e.message)) vaAdded.delete(reg); throw e; } P.regsAt = 0; console.log('fleet: added', reg, who.id); } return json(JSON.stringify({ fleet: n.fleet, ac: n.ac, write }), 200, 'no-store'); }
+    if (sb) {
+      const path = await vaPath(env, reg), a = P.occ?.get(reg); if (!a) return stop(404, 'unknown'); const d = await vaSb(env, path, a); if (!post) return json(JSON.stringify({ now: d.now, next: d.next, write }), 200, 'no-store');
+      if (JSON.stringify(b.now) !== JSON.stringify(d.now) || JSON.stringify(b.next) !== JSON.stringify(d.next)) return stop(409, 'changed'); // not what the staff member has seen
+      await opsGet(env, path, { weight_unit: 'kg', simbrief_overrides: d.all }); console.log('fleet: SimBrief values', reg, who.id); return json(JSON.stringify({ now: (await vaSb(env, path, a)).now, next: d.next, write }), 200, 'no-store');
+    }
     const path = await vaPath(env, reg), get = async () => (await opsGet(env, path)).data; let a = await get(); if (post) { await vaSet(env, path, a, b.out, b.out ? b.note || 'Out of service' : '', who.id); a = await get(); }
     const l = vaLines(a); return json(JSON.stringify({ out: !!a.hide_in_phoenix, mcc: l.find(x => x.startsWith(MCCTAG)) || '', held: l.filter(vaHeld), write }), 200, 'no-store');
-  } catch (e) { return e.message === 'loading' ? stop(503, 'loading') : /^(double|unknown|exists|no fleet)$/.test(e.message) ? stop(404, e.message) : stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
+  } catch (e) { return e.message === 'loading' ? stop(503, 'loading') : /^(double|unknown|exists|no fleet|unit)$/.test(e.message) ? stop(404, e.message) : stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
 }
 // An aircraft of OCC that is not in vAMSYS yet: the fleet and the name are those of the aircraft of the same type and seats there. An unclear answer of vAMSYS is not repeated, or it would be there twice
 const vaAdded = new Set();
@@ -162,6 +167,13 @@ async function vaNew(env, reg) {
   const like = [...P.occ].filter(([, o]) => o.type === a.type).map(([r, o]) => ({ o, id: vaIds(r)[0] })).filter(x => P.ac.get(x.id)?.type === a.type), top = l => { const n = new Map(); for (const x of l) n.set(x, (n.get(x) || 0) + 1); return [...n].sort((x, y) => y[1] - x[1])[0]?.[0]; };
   const id = top(like.filter(x => seats(x.o) === seats(a)).map(x => P.fleet.get(x.id))) ?? top(like.map(x => P.fleet.get(x.id))); if (!id) throw new Error('no fleet'); const same = like.filter(x => P.fleet.get(x.id) === id);
   return { id, fleet: P.ac.get(same[0].id).fn, ac: { name: top(same.filter(x => x.o.name === a.name).map(x => P.ac.get(x.id).name)) || a.name || a.type, registration: a.reg, selcal: String(a.selcal || '').replace(/[^A-Z]/g, '') || null, hexcode: a.hex || null, passengers: seats(a) || null, hide_in_phoenix: false } };
+}
+// Weights and fuel factor of OCC as SimBrief override of the aircraft (user, 2026-12-26). now = values in vAMSYS, next = those of OCC (empty fields are left out), all = the overrides as they are there with next put in
+async function vaSb(env, path, a) {
+  const o = (await opsGet(env, path + '?weight_unit=kg')).data.simbrief_overrides || {}; if (o.weight_unit && o.weight_unit !== 'kg') throw new Error('unit'); const n = v => v == null || v === '' ? null : +v, next = {}, now = {}, acdata = { ...o.acdata }, dispatch = { ...o.dispatch };
+  for (const [k, f] of [['oew', 'dow'], ['mzfw', 'mzfw'], ['mtow', 'mtow'], ['mlw', 'mlw']]) if (+a[f] > 0) { now[k] = n(o.acdata?.[k]); acdata[k] = next[k] = +a[f]; }
+  if (typeof a.bias === 'number') { now.fuelfactor = n(o.dispatch?.fuelfactor); next.fuelfactor = Math.round(1000 + a.bias * 10) / 1000; dispatch.fuelfactor = next.fuelfactor.toFixed(3); }
+  return { now, next, all: { ...o, acdata, dispatch, weight_unit: 'kg' } };
 }
 const vaLines = a => String(a.internal_remarks || '').split('\n').filter(Boolean), vaHeld = l => /^\[(MX|AOG)-AUTO\]/.test(l);
 async function vaPath(env, reg) { // address of an aircraft in vAMSYS

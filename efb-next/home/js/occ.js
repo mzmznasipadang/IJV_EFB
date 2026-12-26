@@ -163,7 +163,7 @@ function acEdit(id) {
   Object.assign(ED, { id, dirty: false, at: a.at || 0 });
   const box = ([k, l, t, ph, list]) => { const v = t === 'b' ? biasText(a[k]) : a[k] ?? '', at = `id="ac-${k}" data-k="${k}" aria-describedby="ae-${k}"`;
     return `<label class="fd${t === 'a' ? ' full' : ''}" for="ac-${k}"><span>${l}</span>${t === 's' ? `<select ${at}>${list().map(([o, n]) => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : t === 'a' ? `<textarea ${at} rows="3" maxlength="2000">${esc(v)}</textarea>` : `<input ${at} ${t === 'd' ? 'type="date"' : t === 'n' ? 'inputmode="numeric"' : ''}${k === 'type' ? ' list="act-l"' : ''} value="${esc(v)}" placeholder="${/\d|^AB|^PK/.test(ph) ? 'e.g. ' : ''}${esc(ph)}" maxlength="80" autocomplete="off" spellcheck="false">`}<small id="ae-${k}" class="er"></small></label>`; };
-  e.innerHTML = `${occTop('aircraft', 'occ/aircraft', `${id === 'new' ? '' : '<button class="btn d" data-a="acDel">Delete</button>'}<button class="btn p" data-a="acSave">Save</button>`, id === 'new' ? 'Add aircraft' : esc(a.reg))}<div class="stm" id="ace">
+  e.innerHTML = `${occTop('aircraft', 'occ/aircraft', `${id === 'new' ? '' : `<button class="btn" data-a="vaSend">Send to vAMSYS</button><button class="btn d" data-a="acDel">Delete</button>`}<button class="btn p" data-a="acSave">Save</button>`, id === 'new' ? 'Add aircraft' : esc(a.reg))}<div class="stm" id="ace">
 <datalist id="act-l">${Object.entries(AC_TYPES).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</datalist>
 ${AC_FORM.map(([t, l]) => `<section class="card"><h2>${t}${l[0][0] === 'sf' ? ' <em id="acs"></em>' : ''}</h2><div class="form">${l.map(box).join('')}</div></section>`).join('')}
 ${a.at ? `<p>Last change ${esc(new Date(a.at).toISOString().slice(0, 16).replace('T', ' '))} UTC by ${esc(a.by)}</p>` : ''}</div>`; acSeats();
@@ -173,6 +173,17 @@ function acSeats() { const e = $('#acs'); if (e) e.textContent = 'Total ' + seat
 // Leaving a changed aircraft asks first; false keeps the page
 function occLeave(p) { if (!ED.dirty || p === 'occ/aircraft/' + ED.id) return true; if (!confirm('Leave without saving the changes to this aircraft?')) { location.hash = 'occ/aircraft/' + ED.id; return false; } ED.dirty = false; ED.id = ''; return true; }
 
+const VS_NAMES = { oew: 'DOW', mzfw: 'MZFW', mtow: 'MTOW', mlw: 'MLW', fuelfactor: 'Fuel factor' };
+async function vaSend(reg) { // weights and fuel factor of the saved aircraft to vAMSYS; SimBrief plans made from a vAMSYS booking use them
+  if (ED.dirty) return toast('Save the aircraft first'); if (!VA.linked()) return toast('This works in the online EFB only'); if (ED.busy) return; ED.busy = true;
+  const ask = async body => { const r = await fetch('api/aircraft-state' + (body ? '' : `?sb&reg=${encodeURIComponent(reg)}`), { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key(), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }), j = await r.json().catch(() => null); if (!r.ok || !j?.next) throw new Error({ unknown: 'the aircraft is not in vAMSYS', loading: 'the fleet is loading, try again in a minute', unit: 'vAMSYS holds the values of this aircraft in pounds', changed: 'the values have changed in the meantime, try again', 'read only': 'changes are switched off on the server' }[j?.error] || (body ? 'vAMSYS did not accept the values' : 'no answer from vAMSYS')); return j; };
+  const t = (k, v) => v == null ? 'not set' : k === 'fuelfactor' ? `${v.toFixed(3)} (${biasText(Math.round((v - 1) * 1000) / 10)})` : `${String(v).replace(/\B(?=(\d{3})+$)/g, ' ')} kg`, left = j => Object.keys(j.next).filter(k => j.now[k] !== j.next[k]);
+  try {
+    const j = await ask(), l = left(j); if (!l.length) return toast(`vAMSYS already has the values of ${reg}`); if (!j.write) throw new Error('changes are switched off on the server');
+    if (!confirm(`Send ${reg} to vAMSYS?\n\n${Object.keys(j.next).map(k => `${VS_NAMES[k]}: ${l.includes(k) ? `${t(k, j.now[k])}  →  ${t(k, j.next[k])}` : `${t(k, j.now[k])}, no change`}`).join('\n')}\n\nNew SimBrief plans from a vAMSYS booking of this aircraft use these values.`)) return;
+    const bad = left(await ask({ reg, sb: true, now: j.now, next: j.next })); toast(bad.length ? `Check ${reg} in vAMSYS. Not taken over: ${bad.map(k => VS_NAMES[k]).join(', ')}` : `${reg}: vAMSYS has the values of OCC`);
+  } catch (e) { toast('Not sent: ' + e.message); } finally { ED.busy = false; }
+}
 async function vaAdd(reg) { // shows what will be created and asks before it is sent
   const ask = async body => { const r = await fetch('api/aircraft-state' + (body ? '' : `?add&reg=${encodeURIComponent(reg)}`), { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key(), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }), j = await r.json().catch(() => null); if (!r.ok || !j?.ac) throw new Error({ exists: 'it is already in vAMSYS', loading: 'the fleet is loading, try again in a minute', 'no fleet': 'vAMSYS has no fleet for this type', 'read only': 'changes are switched off on the server' }[j?.error] || 'no answer from vAMSYS, look there before you try again'); return j; };
   try {
@@ -183,6 +194,7 @@ async function vaAdd(reg) { // shows what will be created and asks before it is 
 }
 const STAFF_ACT = {
   vaAdd: b => vaAdd(b.dataset.k),
+  vaSend: () => { const a = acDb().find(x => x.id === ED.id); if (isStaff() && a) vaSend(a.reg); },
   psDir: b => { PS.dir = b.dataset.k; document.querySelectorAll('.psb button').forEach(x => x.setAttribute('aria-pressed', x === b)); psLoad(); },
   stLight: () => { if (!$('#mcc').hidden) { H.mccTheme = mcTheme() === 'light' ? 'dark' : 'light'; save(); return stTheme(); } H.occTheme = occTheme() === 'light' ? 'dark' : 'light'; if (H.map) delete H.map.light; save(); stTheme(); omDraw(); },
   stGo: e => { location.hash = e.dataset.k; },
