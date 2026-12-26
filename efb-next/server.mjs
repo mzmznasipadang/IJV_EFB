@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { runInNewContext } from 'node:vm';
-import worker from './worker.mjs';
+import worker, { amlTick } from './worker.mjs';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.pdf': 'application/pdf' };
 const files = new Map(); // only what is in this map can be served, so a path can never leave the two folders
@@ -86,6 +86,6 @@ export const server = createServer(async (req, res) => {
 });
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  server.listen(process.env.PORT || 8080);
+  server.listen(process.env.PORT || 8080); setInterval(amlTick, 60000, env); // hangar and AOG to vAMSYS
   process.on('SIGTERM', () => process.exit());
 }

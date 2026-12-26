@@ -3,7 +3,7 @@
 // and the last flights of an aircraft to signed-in pilots. MCC staff can take an aircraft out of service in vAMSYS and return it.
 // Secrets of the Pages project (never in a file): VAMSYS_OPS_ID and VAMSYS_OPS_SECRET, the client of the vAMSYS Operations API.
 // HOPPIE_LOGON and HOPPIE_LOGON_VATSIM, the Hoppie codes of the airline for the telex of OCC.
-// VAMSYS_WRITE = on allows the only change this server ever makes in vAMSYS (aircraft in or out of service); without it everything is read only.
+// VAMSYS_WRITE = on allows the only change this server ever makes in vAMSYS (aircraft in or out of service; follows the hangar and AOG state of the AML by itself, see amlTick); without it everything is read only.
 const json = (body, status, cache) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': cache } });
 const stop = (status, why) => json(JSON.stringify({ error: why }), status, 'no-store');
 
@@ -138,16 +138,40 @@ async function aircraftState(req, env, url) {
   try {
     const who = await pilot(req, env); if (!who.ok) return stop(403, 'staff only'); const post = req.method === 'POST', b = post ? await req.json().catch(() => null) : null;
     const reg = String((post ? b?.reg : url.searchParams.get('reg')) || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!/^[A-Z0-9]{4,7}$/.test(reg) || post && typeof b.out !== 'boolean') return stop(400, 'bad request'); const write = env.VAMSYS_WRITE === 'on'; if (post && !write) return stop(503, 'read only');
-    const now = Date.now(); let n = 25; if (now - P.regsAt > 216e5 && !P.jobs.some(j => /^(fleet|ac)$/.test(j.k))) { P.regsAt = now; P.jobs.unshift({ k: 'fleet' }); }
-    while (n-- && regJob()) { const j = P.jobs.shift(); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } }
-    if (regJob()) return stop(503, 'loading'); const ids = [...P.regs].filter(([, r]) => r === reg).map(([i]) => i); if (ids.length !== 1) return stop(404, ids.length ? 'double' : 'unknown');
-    const path = `/fleet/${P.fleet.get(ids[0])}/aircraft/${ids[0]}`, get = async () => (await opsGet(env, path)).data; let a = await get();
-    if (post) {
-      const rest = String(a.internal_remarks || '').split('\n').filter(l => l && !l.startsWith(MCCTAG)), note = String(b.note || '').replace(/[^\x20-\x7E]+/g, ' ').trim().slice(0, 120);
-      if (b.out) rest.push(`${MCCTAG} ${note || 'Out of service'} (${who.id}, ${new Date(now).toISOString().slice(0, 16)}Z)`); await opsGet(env, path, { hide_in_phoenix: b.out, internal_remarks: rest.join('\n') || null }); a = await get();
+    const path = await vaPath(env, reg), get = async () => (await opsGet(env, path)).data; let a = await get(); if (post) { await vaSet(env, path, a, b.out, b.out ? b.note || 'Out of service' : '', who.id); a = await get(); }
+    const l = vaLines(a); return json(JSON.stringify({ out: !!a.hide_in_phoenix, mcc: l.find(x => x.startsWith(MCCTAG)) || '', held: l.filter(vaHeld), write }), 200, 'no-store');
+  } catch (e) { return e.message === 'loading' ? stop(503, 'loading') : /^(double|unknown)$/.test(e.message) ? stop(404, e.message) : stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
+const vaLines = a => String(a.internal_remarks || '').split('\n').filter(Boolean), vaHeld = l => /^\[(MX|AOG)-AUTO\]/.test(l);
+async function vaPath(env, reg) { // address of an aircraft in vAMSYS
+  const now = Date.now(); let n = 25; if (now - P.regsAt > 216e5 && !P.jobs.some(j => /^(fleet|ac)$/.test(j.k))) { P.regsAt = now; P.jobs.unshift({ k: 'fleet' }); }
+  while (n-- && regJob()) { const j = P.jobs.shift(); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } }
+  if (regJob()) throw new Error('loading'); const ids = [...P.regs].filter(([, r]) => r === reg).map(([i]) => i); if (ids.length !== 1) throw new Error(ids.length ? 'double' : 'unknown'); return `/fleet/${P.fleet.get(ids[0])}/aircraft/${ids[0]}`;
+}
+const vaSet = (env, path, a, hide, note, by) => opsGet(env, path, { hide_in_phoenix: hide, internal_remarks: [...vaLines(a).filter(l => !l.startsWith(MCCTAG)), ...(note ? [`${MCCTAG} ${note.replace(/[^\x20-\x7E]+/g, ' ').trim().slice(0, 120)} (${by}, ${new Date().toISOString().slice(0, 16)}Z)`] : [])].join('\n') || null });
+
+// vAMSYS follows the AML: an aircraft in the hangar or AOG is out of service there until MCC returns it to service. Called every minute by server.mjs and after each change.
+// d.va = { reg: { was } } holds the aircraft that were taken out of service here; was = already hidden before, for another reason, so it stays hidden afterwards
+let vaBusy = false; const vaWait = new Map();
+export async function amlTick(env) {
+  if (vaBusy || !env.AML || env.VAMSYS_WRITE !== 'on' || !env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return; vaBusy = true;
+  const use = fn => { const r = amlJob.then(async () => { const d = await env.AML.get(); await env.AML.put(d, !!d && fn(d)); }); amlJob = r.catch(() => { }); return r; };
+  try {
+    const todo = [];
+    await use(d => {
+      const save = amlAge(env, d), down = new Map(); d.va ??= {}; for (const [, p] of Object.values(d.p)) if (p.st === 'shop' && (!down.has(p.reg) || p.aog)) down.set(p.reg, p);
+      for (const [reg, p] of down) if (!Object.hasOwn(d.va, reg)) todo.push([reg, `${p.aog ? `AOG until ${new Date(p.aog.until).toISOString().slice(0, 10)}` : 'In hangar'}: ${p.ata || ''} ${p.text || ''}`]); for (const reg in d.va) if (!down.has(reg)) todo.push([reg, '', d.va[reg].was]); return save;
+    });
+    for (const [reg, note, hid] of todo) {
+      if ((vaWait.get(reg + !note) || 0) > Date.now()) continue;
+      try {
+        const path = await vaPath(env, reg.replace(/[^A-Z0-9]/g, '')), a = (await opsGet(env, path)).data, own = vaLines(a).some(l => l.startsWith(MCCTAG)), was = !!a.hide_in_phoenix && !own;
+        if (note) { if (!a.hide_in_phoenix || !own) await vaSet(env, path, a, true, note, 'AML'); await use(d => { d.va[reg] = { was }; return true; }); }
+        else { await vaSet(env, path, a, !!a.hide_in_phoenix && (hid || vaLines(a).some(vaHeld)), '', ''); await use(d => { delete d.va[reg]; return true; }); }
+        console.log('aml: vAMSYS', reg, note ? 'out of service' : 'in service');
+      } catch (e) { if (e.message !== 'loading') vaWait.set(reg + !note, Date.now() + 6e5); console.error('aml: vAMSYS', reg, e.message); } // not again for 10 min
     }
-    const l = String(a.internal_remarks || '').split('\n'); return json(JSON.stringify({ out: !!a.hide_in_phoenix, mcc: l.find(x => x.startsWith(MCCTAG)) || '', held: l.filter(x => /^\[(MX|AOG)-AUTO\]/.test(x)), write }), 200, 'no-store');
-  } catch (e) { return stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
+  } catch (e) { console.error('aml', e.message); } finally { vaBusy = false; }
 }
 
 // Parking stand of a Garuda flight at an Indonesian station, from the public flight schedule of Gapura, for signed-in pilots. The first question of a day (date at
@@ -338,13 +362,14 @@ async function state(req, env) {
 // Shared AML of all aircraft (gia/js/amlsync.js). env.AML keeps { e, n, seq: { reg: next number }, p: { id: [number of the change, page] } }; env.AML.late = the 24-hour rules of gia/js/amldb.js.
 // Pilots may add their own pages and change them until MCC has decided; staff may do everything. put = groups of [number that the device knows, page], a group is taken as a whole or not at all. redo = the device knows another or a newer database (new server, backup): nothing was taken, it sends again.
 let amlJob = Promise.resolve();
+function amlAge(env, d) { let n = false; for (const [, p] of Object.values(d.p)) if (p.st === 'review') { env.AML.late(p); if (p.st !== 'review') { d.p[p.id] = [++d.n, p]; n = true; } } return n; } // no review within 24 hours
 async function amlShared(req, env) {
   if (!env.AML) return stop(503, 'not set up'); let who; try { who = await pilot(req, env); } catch (e) { return stop(500, 'No connection to vAMSYS'); } if (!/^[A-Z]{3}\d{1,6}$/.test(who.id)) return stop(403, 'Sign in with vAMSYS first');
   const b = await req.json().catch(() => null), str = JSON.stringify; if (!b || !Array.isArray(b.put) || !Array.isArray(b.regs) || b.put.length > 2000 || b.regs.length > 10 || !Number.isInteger(b.n)) return stop(400, 'bad request');
   const own = p => String(p.byId || '').toUpperCase().replace(/\s/g, '') === who.id && p.src === 'pilot', open = p => ['review', 'shop', 'hil'].includes(p.st);
   return amlJob = amlJob.then(async () => { // one after the other
     let d = await env.AML.get(), save = !d; d ||= { e: crypto.randomUUID(), n: 0, seq: {}, p: {} }; const mark = p => { d.p[p.id] = [++d.n, p]; save = true; }, cur = id => Object.hasOwn(d.p, id) ? d.p[id] : null;
-    for (const [, p] of Object.values(d.p)) if (p.st === 'review' || p.st === 'shop') { const st = p.st; env.AML.late(p); if (p.st !== st) mark(p); }
+    if (amlAge(env, d)) save = true;
     const may = x => {
       const [n, p] = Array.isArray(x) ? x : []; if (!p || typeof p !== 'object' || !/^[a-z0-9][\w.-]{0,59}$/i.test(p.id) || !/^[A-Z0-9-]{3,8}$/.test(p.reg) || !['nil', 'review', 'hil', 'shop', 'closed', 'void'].includes(p.st) || !Number.isFinite(p.at) || str(p).length > 20000) return false;
       const c = cur(p.id), o = c?.[1]; if ((c?.[0] || 0) !== n) return false; if (who.ok) return true; if (!own(p) || p.act && p.act.by !== 'AUTO' && str(p.act) !== str(o?.act)) return false;
@@ -361,7 +386,7 @@ async function amlShared(req, env) {
     if (!n0 && who.ok) for (const x of last(l.filter(([, p]) => !open(p) && p.at > Date.now() - 864e7), 1500)) get.add(x);
     if (!who.ok) for (const r of b.regs) for (const x of last(l.filter(([, p]) => p.reg === r && !open(p)), 60)) get.add(x);
     const pages = [...get].map(([n, p]) => { if (who.ok || own(p)) return [n, p]; const { pre0, ...q } = p; return [n, { ...q, by: p.src === 'mcc' ? 'MCC' : '' }]; }), res = json(str({ id: who.id, e: d.e, n: d.n, all: who.ok, fresh: !n0, redo: !same, seq: d.seq, no, pages }), 200, 'no-store'); // other pilots see the IJV ID, never the name
-    await env.AML.put(d, save); return res;
+    await env.AML.put(d, save); if (save) setTimeout(amlTick, 0, env); return res;
   }).catch(e => { console.error('aml', e.message); return stop(500, 'The server could not save the AML'); });
 }
 export default {

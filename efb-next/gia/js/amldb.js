@@ -3,7 +3,7 @@
 // hil (deferred), shop (troubleshooting, aircraft in the hangar; with aog = waiting for a spare part), closed, void (withdrawn by the pilot).
 // amlDb reads the copy in this browser, amlEdit changes it; amlsync.js shares it with the server. The server runs amlLate of this file too, so nothing here may need the browser when it is loaded.
 'use strict';
-const AMLKEY = 'ijv-aml-1', AMLWAIT = 864e5, AMLHANG = 864e5; // MCC has 24 hours to review; the hangar stay ends by itself after 24 hours
+const AMLKEY = 'ijv-aml-1', AMLWAIT = 864e5; // MCC has 24 hours to review
 const amlC = { s: null, d: null };
 // Technical handling per station (list of the user, 2026-12-26): maintenance organisation (AMO) and handling company. Not the ground handling, that is BPSTN in briefpkg.js.
 const AMOS = Object.fromEntries(`RKSI|KOREAN AIRLINES|KOREAN AIR LINE CO. LTD
@@ -24,14 +24,11 @@ OTHH|QATAR AIRWAYS|QATAR AIRWAYS GROUP Q.C.S.C.`.split(/\r?\n/).map(l => { const
 const amoOf = i => /^W[AIR]/.test(i || '') ? { amo: 'GMF AEROASIA', co: 'PT GAPURA ANGKASA' } : AMOS[i] || null; // Jakarta stands for all of Indonesia (user)
 const amlNew = () => ({ v: 1, pages: [], seq: {} });
 function amlParse(s) { let d = null; try { d = JSON.parse(s); } catch (e) { /* damaged: start again */ } if (!Array.isArray(d?.pages)) d = amlNew(); d.seq ??= {}; return d; }
-// Nobody reviewed within 24 hours: troubleshooting. Nobody released within 24 hours in the hangar: rectified and released.
+// Nobody reviewed within 24 hours: troubleshooting. An aircraft in the hangar or AOG is unserviceable until MCC returns it to service, never by itself (user, 2026-12-26).
 // Done by the server, and by each browser for its own copy; the result does not depend on when it is done.
-const amlOut = p => p.aog ? p.aog.until : (p.inAt || p.at) + AMLHANG, amlDl = p => (p.rv || p.at) + AMLWAIT; // rv: an item found before the flight is reviewed from the signature after the flight
+const amlDl = p => (p.rv || p.at) + AMLWAIT; // rv: an item found before the flight is reviewed from the signature after the flight
 const amlLate = d => {
-  for (const p of d.pages) {
-    if (p.st === 'review' && Date.now() >= amlDl(p)) amlShop(p, amlDl(p), 'AUTO', 'NO MCC REVIEW WITHIN 24 HOURS.');
-    if (p.st === 'shop' && Date.now() >= amlOut(p)) { const at = amlOut(p); p.st = 'closed'; amlAct(p, p.aog ? `SPARE PART INSTALLED. AIRCRAFT RELEASED AFTER ${p.aog.days} DAY${p.aog.days > 1 ? 'S' : ''} AOG.` : 'RECTIFIED. AIRCRAFT RELEASED AFTER 24 HOURS IN HANGAR.', at, 'AUTO'); p.rel = { at, by: 'AUTO', sta: p.act.sta }; }
-  }
+  for (const p of d.pages) if (p.st === 'review' && Date.now() >= amlDl(p)) amlShop(p, amlDl(p), 'AUTO', 'NO MCC REVIEW WITHIN 24 HOURS.');
   return d;
 };
 function amlDb() { const s = localStorage.getItem(AMLKEY); if (s !== amlC.s || !amlC.d) { amlC.d = amlParse(s); amlC.s = s; } return amlLate(amlC.d); }
@@ -55,10 +52,12 @@ function amlUsed(p) { const m = new Map(); for (const q of amlDb().pages) if (q.
 const amlDueTxt = p => { const l = lims(p.lim), u = l.f || l.h ? amlUsed(p) : null; return [p.due && 'due ' + amlDay(p.due), l.f && `${u.f} of ${l.f} flight${l.f > 1 ? 's' : ''} used`, l.h && `${u.h.toFixed(1)} of ${l.h} flight hours used`].filter(Boolean).join(' · ') || 'next maintenance'; };
 const amlOver = p => { if (p.st !== 'hil') return false; const l = lims(p.lim), u = l.f || l.h ? amlUsed(p) : null; return !!(p.due && amlIso(Date.now()) > p.due || l.f && u.f >= l.f || l.h && u.h >= l.h); };
 const amlAogOf = reg => amlPages(reg, 'shop').filter(p => p.aog).sort((a, b) => b.aog.until - a.aog.until)[0];
-const amlLeft = p => { const m = Math.max(0, Math.floor(((p.st === 'shop' ? amlOut(p) : amlDl(p)) - Date.now()) / 6e4)); return m >= 2880 ? `${Math.ceil(m / 1440)} days left` : `${Math.floor(m / 60)} h ${m % 60} min left`; };
+const amlSpan = ms => { const m = Math.max(0, Math.floor(ms / 6e4)); return m >= 2880 ? `${Math.floor(m / 1440)} days` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const amlLate2 = p => p.st === 'shop' && !!p.aog && Date.now() > p.aog.until; // AOG longer than expected
+const amlLeft = p => p.st !== 'shop' ? amlSpan(amlDl(p) - Date.now()) + ' left' : p.aog ? amlLate2(p) ? amlSpan(Date.now() - p.aog.until) + ' overdue' : amlSpan(p.aog.until - Date.now()) + ' left' : amlSpan(Date.now() - (p.inAt || p.at)) + ' in hangar';
 function amlStatus(reg) {
   const a = amlPages(reg, 'shop', 'review', 'hil'), g = amlAogOf(reg), has = s => a.some(p => p.st === s);
-  return g ? { k: 'bad', t: `AOG · expected back ${amlDay(amlIso(g.aog.until))}` } : has('shop') ? { k: 'bad', t: 'In hangar' } : has('review') ? { k: 'bad', t: 'Waiting for MCC review' } : a.some(amlOver) ? { k: 'bad', t: 'Unserviceable · HIL overdue' } : has('hil') ? { k: 'warn', t: 'Serviceable · MEL' } : { k: 'ok', t: 'Serviceable' };
+  return g ? { k: 'bad', t: `Unserviceable · AOG, expected back ${amlDay(amlIso(g.aog.until))}` } : has('shop') ? { k: 'bad', t: 'Unserviceable · in hangar' } : has('review') ? { k: 'bad', t: 'Waiting for MCC review' } : a.some(amlOver) ? { k: 'bad', t: 'Unserviceable · HIL overdue' } : has('hil') ? { k: 'warn', t: 'Serviceable · MEL' } : { k: 'ok', t: 'Serviceable' };
 }
 const amlState = p => p.st === 'nil' ? ['', 'NIL'] : p.st === 'review' ? ['warn', 'Waiting for MCC'] : p.st === 'shop' ? ['bad', p.aog ? 'AOG' : 'In hangar'] : p.st === 'hil' ? amlOver(p) ? ['bad', 'HIL overdue'] : ['warn', 'HIL'] : p.st === 'void' ? ['', 'Withdrawn'] : ['ok', p.cl ? `Closed, seq ${amlSeq(p.cl.seq)}` : 'Closed'];
 // ETOPS approval after the Hold Item List: '' = the type never flies under ETOPS here

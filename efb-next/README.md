@@ -22,7 +22,7 @@ docker compose --env-file /opt/ijv-efb/.env up -d --build
 | --- | --- | --- |
 | `EFB_NEXT_PORT` | `8082` | Local port, put a reverse proxy with TLS in front |
 | `VAMSYS_OPS_ID`, `VAMSYS_OPS_SECRET` | empty | vAMSYS Operations client for the live map, positions and aircraft log; `ops:read` is enough. Without them the names of the current EFB, `VAMSYS_OPS_CLIENT_ID` and `VAMSYS_OPS_CLIENT_SECRET`, are used |
-| `VAMSYS_WRITE` | empty | `on` lets MCC staff set an aircraft in or out of service in vAMSYS; the client then needs write access too |
+| `VAMSYS_WRITE` | empty | `on` takes aircraft that are in the hangar or AOG in MCC out of service in vAMSYS, and back when MCC returns them to service; the client then needs `ops:config:write` too |
 | `HOPPIE_LOGON`, `HOPPIE_LOGON_VATSIM` | empty | Hoppie codes of the airline for IVAO and VATSIM. All staff send telexes with them, as `IJVOPS` or under a sender name they choose, and read the staff inbox of the current EFB (volume `ijv-efb_acars`, which must exist; its pollers need `ACARS_STAFF_INBOX_ENABLED=1`). Run one container only: it polls the chosen names, and Hoppie gives a message once |
 
 Pilot sign-in uses `VAMSYS_CLIENT` in `home/js/config.js`, the same vAMSYS client as the current EFB. The HTTPS address, with the slash at the end, must be registered there as redirect URI. Until then only the test mode on localhost can sign in.

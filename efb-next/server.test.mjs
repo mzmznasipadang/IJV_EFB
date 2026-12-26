@@ -5,7 +5,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { server } from './server.mjs';
-import worker from './worker.mjs';
+import worker, { amlTick } from './worker.mjs';
 
 let at;
 before(() => new Promise(ok => server.listen(0, '127.0.0.1', () => { at = `http://127.0.0.1:${server.address().port}`; ok(); })));
@@ -167,7 +167,21 @@ test('runs the AML rules of the browser on the server', async t => {
   t.mock.method(globalThis, 'fetch', async (u, o) => String(u).startsWith(at) ? real(u, o) : Response.json({ data: { username: 'IJV0300' } }));
   const ask = async b => (await fetch(at + '/api/aml', { method: 'POST', headers: { Authorization: 'Bearer amlrules-IJV0300' }, body: JSON.stringify({ n: 0, all: false, regs: ['PK-GUC'], put: [], ...b }) })).json(), { e } = await ask({ e: '' });
   const p = { reg: 'PK-GUC', src: 'pilot', byId: 'IJV0300', text: 'PACK', st: 'review' }; await ask({ e, put: [[[0, { ...p, id: 'one', at: Date.now() - 30 * 36e5 }]], [[0, { ...p, id: 'two', at: Date.now() - 50 * 36e5 }]]] });
-  const r = await ask({ e }); assert.deepEqual(r.pages.map(x => [x[1].id, x[1].st]).sort(), [['one', 'shop'], ['two', 'closed']]); assert.equal(JSON.parse(readFileSync(join(dir, 'aml.json'), 'utf8')).p.two[1].rel.by, 'AUTO');
+  const r = await ask({ e }); assert.deepEqual(r.pages.map(x => [x[1].id, x[1].st]).sort(), [['one', 'shop'], ['two', 'shop']]); assert.equal(JSON.parse(readFileSync(join(dir, 'aml.json'), 'utf8')).p.two[1].act.by, 'AUTO'); // never out of the hangar by itself
+});
+test('takes an aircraft in the hangar out of service in vAMSYS until MCC returns it', async t => {
+  const now = Date.UTC(2026, 11, 28, 9); t.mock.timers.enable({ apis: ['Date'], now }); const puts = [], tdz = '[MX-AUTO] check', AC = { 1: { id: 1, registration: 'PK-AA1', hide_in_phoenix: false, internal_remarks: 'Keep me' }, 2: { id: 2, registration: 'PK-AA2', hide_in_phoenix: true, internal_remarks: null }, 3: { id: 3, registration: 'PK-AA3', hide_in_phoenix: false, internal_remarks: null }, 4: { id: 4, registration: 'PK-AA4' }, 5: { id: 5, registration: 'PK-AA4' } };
+  t.mock.method(globalThis, 'fetch', async (u, o = {}) => {
+    const p = String(u).replace(/^https:\/\/vamsys\.io(\/api\/v3\/operations)?/, ''), id = p.match(/^\/fleet\/7\/aircraft\/(\d)$/)?.[1]; if (p === '/oauth/token') return Response.json({ access_token: 'k', expires_in: 86400 });
+    if (id && o.method === 'PUT') { puts.push(id); Object.assign(AC[id], JSON.parse(o.body)); return Response.json({}); } return Response.json({ data: id ? AC[id] : p.startsWith('/fleet?') ? [{ id: 7 }] : Object.values(AC) });
+  });
+  const pg = (id, reg, st, x) => [1, { id, reg, st, at: now, ata: '49', text: 'APU U/S', ...x }], file = { e: 'x', n: 1, seq: {}, p: { a: pg('a', 'PK-AA1', 'shop'), b: pg('b', 'PK-AA2', 'shop', { aog: { until: now + 864e5 } }), c: pg('c', 'PK-AA3', 'hil'), d: pg('d', 'PK-AA4', 'shop'), r: pg('r', 'PK-AA3', 'review') } };
+  const env = { VAMSYS_OPS_ID: '1', VAMSYS_OPS_SECRET: 's', VAMSYS_WRITE: 'on', AML: { get: async () => file, put: async () => { }, late: p => { if (Date.now() > p.at + 864e5) p.st = 'shop'; } } };
+  await amlTick({ ...env, VAMSYS_WRITE: '' }); assert.deepEqual(puts, []);
+  await amlTick(env); assert.deepEqual([puts, file.va], [['1', '2'], { 'PK-AA1': { was: false }, 'PK-AA2': { was: true } }]); assert.match(AC[1].internal_remarks, /^Keep me\n\[MCC\] In hangar: 49 APU U\/S \(AML/); assert.match(AC[2].internal_remarks, /AOG until 2026-12-29/); // twice in vAMSYS = not touched
+  await amlTick(env); assert.equal(puts.length, 2); // only once
+  file.p.a[1].st = 'closed'; file.p.b[1].st = 'hil'; await amlTick(env); assert.deepEqual([AC[1].hide_in_phoenix, AC[1].internal_remarks, AC[2].hide_in_phoenix, AC[2].internal_remarks, file.va], [false, 'Keep me', true, null, {}]); // hidden before for another reason: stays hidden
+  t.mock.timers.setTime(now + 9e7); await amlTick(env); assert.equal(AC[3].hide_in_phoenix, true); AC[3].internal_remarks += '\n' + tdz; file.p.r[1].st = 'closed'; await amlTick(env); assert.deepEqual([AC[3].hide_in_phoenix, AC[3].internal_remarks], [true, tdz]); // no review in 24 h; the mark of the other tool holds it
 });
 test('keeps the parking stands of each day for OCC', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 26, 9) }); const db = new Map(), day = (d, l) => l.map(([f, o, s]) => `<tr valign="top"><td>${[d, f, o, '', '', '', s, '', '', '', ''].join('</td><td>')}</td></tr>`).join(''); let page = '', reads = 0;
