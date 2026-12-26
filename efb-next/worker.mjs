@@ -2,7 +2,6 @@
 // NOAA Aviation Weather Center, which a browser cannot read from there itself, and the data of the weather page (wxData), and gives the live flights of vAMSYS to IJV staff
 // and the last flights of an aircraft to signed-in pilots. MCC staff can take an aircraft out of service in vAMSYS and return it.
 // Secrets of the Pages project (never in a file): VAMSYS_OPS_ID and VAMSYS_OPS_SECRET, the client of the vAMSYS Operations API.
-// HOPPIE_LOGON and HOPPIE_LOGON_VATSIM, the Hoppie codes of the airline for the telex of OCC.
 // VAMSYS_WRITE = on allows the only change this server ever makes in vAMSYS (aircraft in or out of service); without it everything is read only.
 const json = (body, status, cache) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': cache } });
 const stop = (status, why) => json(JSON.stringify({ error: why }), status, 'no-store');
@@ -187,36 +186,6 @@ async function stand(req, env, url) {
     return json(JSON.stringify({ stand: hit.split('|')[2] || '' }), 200, 'no-store');
   } catch (e) { return stop(502, 'no data'); }
 }
-// Telex of OCC through Hoppie's ACARS, for all staff together, with the station and the codes of the current EFB (HOPPIE_LOGON for IVAO, HOPPIE_LOGON_VATSIM).
-// Hoppie gives a message once only, so this server never polls: the pollers of the current EFB do, and env.INBOX reads the staff inbox they write.
-// shortcut: sent messages are in memory and lost on a restart; use a volume when that loses too much
-const HOPPIE = 'https://www.hoppie.nl/acars/system/connect.html', STATION = 'IJVOPS'; let sentTx = [];
-const hopNets = env => [['IVAO', env.HOPPIE_LOGON], ['VATSIM', env.HOPPIE_LOGON_VATSIM]].filter(([, k], i, l) => k && l.findIndex(x => x[1] === k) === i);
-async function hop(logon, type, to, packet = '') { // answers "ok ..." or "error {reason}"
-  let t; try { const r = await fetch(HOPPIE, { method: 'POST', body: new URLSearchParams({ logon, from: STATION, to, type, packet }), signal: AbortSignal.timeout(10000) }); t = r.ok ? (await r.text()).trim() : ''; } catch (e) { throw new Error('No connection to Hoppie'); }
-  if (!/^ok\b/i.test(t)) throw new Error('Hoppie: ' + (t.replaceAll(logon, '').replace(/^error\s*/i, '').replace(/[{}]/g, '').slice(0, 100) || 'no answer')); return t.slice(2).trim();
-}
-async function received(env) { // rows { time (s), from, text, network: ivao or vatsim }
-  return JSON.parse(await env.INBOX()).map(m => ({ id: [m.time, m.network, m.from, m.text].join('|'), at: m.time * 1000, out: false, cs: m.from, text: m.text, net: (m.network || 'ivao').toUpperCase() }));
-}
-async function hopOnline(env, cs) { // the networks on which this call sign is logged on. A ping does not put our station online
-  const bad = [], l = await Promise.all(hopNets(env).map(async ([net, k]) => { try { return (await hop(k, 'ping', 'SERVER', cs)).toUpperCase().split(/[^A-Z0-9_-]+/).includes(cs) ? net : ''; } catch (e) { bad.push(e.message); return ''; } }));
-  const on = l.filter(Boolean); if (!on.length && bad.length) throw new Error(bad[0]); return on;
-}
-async function telex(req, env, url) {
-  const send = o => json(JSON.stringify(o), 200, 'no-store'), okCs = cs => /^[A-Z0-9]{3,10}$/.test(cs); if (!hopNets(env).length || !env.INBOX) return stop(503, 'not set up'); let who;
-  try { who = await pilot(req, env); } catch (e) { return stop(500, 'No connection to vAMSYS'); } if (!who.ok) return stop(403, 'staff only');
-  try {
-    if (req.method === 'POST') {
-      const b = await req.json().catch(() => null), to = String(b?.to || ''), text = String(b?.text || '').toUpperCase().replace(/[^A-Z0-9 .,:/()?+'-]+/g, ' ').replace(/ +/g, ' ').trim(); if (!okCs(to) || !text || text.length > 220) return stop(400, 'Check the call sign and the message');
-      const on = await hopOnline(env, to), net = on.length > 1 ? on.find(n => n === b.net) : on[0]; // the same call sign on both networks can be two pilots
-      if (!net) return stop(409, on.length ? `${to} is online on both networks. Select the flight on the Live Map` : `${to} is not online on Hoppie`);
-      await hop(hopNets(env).find(n => n[0] === net)[1], 'telex', to, text); const m = { id: crypto.randomUUID(), at: Date.now(), out: true, cs: to, text, net, by: who.id }; sentTx.push(m); return send({ m });
-    }
-    const cs = url.searchParams.get('ping'); if (cs != null) return okCs(cs) ? send({ nets: await hopOnline(env, cs) }) : stop(400, 'Check the call sign');
-    const now = Date.now(), day = m => now - m.at < 864e5; sentTx = sentTx.filter(day); return send({ at: now, err: '', data: [...(await received(env)).filter(day), ...sentTx].sort((a, b) => a.at - b.at).slice(-200) });
-  } catch (e) { return stop(500, e.message); } // not 502: Cloudflare replaces the text of a 502 with its own page
-}
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -226,7 +195,6 @@ export default {
     if (url.pathname === '/api/positions') return req.method === 'GET' ? positions(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/aircraft-log') return req.method === 'GET' ? aircraftLog(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/aircraft-state') return req.method === 'GET' || req.method === 'POST' ? aircraftState(req, env, url) : stop(405, 'bad request');
-    if (url.pathname === '/api/telex') return req.method === 'GET' || req.method === 'POST' ? telex(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/stand') return req.method === 'GET' ? stand(req, env, url) : stop(405, 'bad request');
     return env.ASSETS.fetch(req);
   }

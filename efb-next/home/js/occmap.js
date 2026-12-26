@@ -2,11 +2,11 @@
 // Live data: api/live on the own server (deploy/worker.js), which reads the flight map of the vAMSYS Operations API. The key of that API stays on the server.
 // Squawk: vAMSYS does not give it. It comes from the public flight lists of VATSIM and IVAO, for flights with the same call sign near the same position.
 // Weather layers: js/wx.js and the aerodromes of js/airports.js of vGIA (/gia/), so that both maps are the same.
-// Telex: api/telex on the own server talks to Hoppie with the codes of the airline, so that any number of staff can be on duty and all see the same messages.
+// Hoppie: the browser of the staff member talks to the Hoppie server itself, with the own logon code from Settings.
 'use strict';
-const TXKEY = 'ijv-telex-1';
+const HOPPIE = 'https://www.hoppie.nl/acars/system/connect.html', TXKEY = 'ijv-telex-1', POLLKEY = 'ijv-poll-1';
 const OM = { x: .82, y: .5, z: 4, fit: false, l: [], at: 0, sample: false, err: '', sel: 0, hov: 0, telex: false, to: '', text: '', on: '', busy: false, poll: 0, polled: 0, perr: '', hid: 0, timer: 0, wt: false, sqs: {}, sqe: '', em: '' }; // centre in world units 0..1, zoom, flights
-const TX = (() => { const l = read0(TXKEY); return Array.isArray(l) ? l.filter(m => Date.now() - m.at < 864e5) : []; })(); // messages of the last 24 hours: { id, at, out, cs, text, net, by, seen }
+const TX = (() => { const l = read0(TXKEY); return Array.isArray(l) ? l.filter(m => Date.now() - m.at < 864e5) : []; })(); // messages of the last 24 hours: { at, out, cs, text, seen }
 function read0(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 
 // ---- flights ----
@@ -163,11 +163,12 @@ function omShow() { // everything that follows the flights; the text being typed
 }
 
 // ---- selected flight and telex ----
-const station = () => 'IJVOPS'; // the one call sign of all staff, the same as in worker.mjs and in the current EFB
+const station = ijvId; // Hoppie gives a call sign to one logon code at a time, so every staff member has an own one
 const omClean = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 .,:/()?+'-]+/g, ' ').replace(/ +/g, ' ').trim();
 function omPanel() { // builds the panel for another flight or another view
   const f = omSel(), e = $('#omp'); if (!e) return; e.hidden = !f; if (!f) return omDraw();
-  e.innerHTML = `<div class="oph"><b>${esc(f.cs)}</b><button data-a="omClose" aria-label="Close">×</button></div><div id="omi"></div>${!OM.telex ? `<button class="btn p" data-a="omTelex">${txUn(f.cs) ? 'Read telex' + txMark(txUn(f.cs)) : 'Send telex'}</button>` : omForm()}`;
+  e.innerHTML = `<div class="oph"><b>${esc(f.cs)}</b><button data-a="omClose" aria-label="Close">×</button></div><div id="omi"></div>${!OM.telex ? `<button class="btn p" data-a="omTelex">${txUn(f.cs) ? 'Read telex' + txMark(txUn(f.cs)) : 'Send telex'}</button>` : !H.hoppie ? '<p>Enter your Hoppie logon code in Settings before you send a telex.</p><button class="btn p" data-a="settings">Open Settings</button>'
+    : omForm()}`;
   omInfo(); omMsgs(); omState();
 }
 const omCs = () => OM.l.map(f => `<option value="${esc(f.cs)}">${esc(f.from.icao)} → ${esc(f.to.icao)}</option>`).join(''); // active flights offered in the field To
@@ -176,54 +177,53 @@ function omInfo() {
   const f = omSel(), b = $('#omi'); if (!b || !f) return; const r = (a, v) => `<div><span>${a}</span><b>${v}</b></div>`;
   b.innerHTML = r('Route', `${esc(f.from.icao)} → ${esc(f.to.icao)}`) + r('Pilot', omPilot(f)) + (OM.telex ? '' : r('IJV ID', esc(f.user)) + r('Aircraft', `${esc(f.type)}<br>${esc(f.reg)}`) + r('Status', esc(f.phase) || '–') + r('Altitude', omLevel(f)) + r('Ground speed', f.gs == null ? '–' : f.gs + ' kt') + r('Time left', esc(f.ete) || '–') + r('Distance left', f.rem == null ? '–' : omNum(f.rem) + ' NM') + r('Squawk', omEm(f) ? `<span class="emt">${f.sq} · ${omEm(f)}</span>` : esc(f.sq) || '–') + r('Network', esc(f.net) || 'Offline'));
 }
-function omMsgs() { const b = $('#omm'); if (!b) return; const l = TX.filter(m => m.cs === OM.to); b.innerHTML = l.map(m => `<div class="${m.out ? 'ot' : 'in'}"><small>${m.out ? 'Sent' + (m.by ? ' by ' + esc(m.by) : '') : 'Received'} ${hm(m.at)} UTC</small>${esc(m.text)}</div>`).join(''); b.hidden = !l.length; b.scrollTop = b.scrollHeight; txSeen(); }
+function omMsgs() { const b = $('#omm'); if (!b) return; const l = TX.filter(m => m.cs === OM.to); b.innerHTML = l.map(m => `<div class="${m.out ? 'ot' : 'in'}"><small>${m.out ? 'Sent' : 'Received'} ${hm(m.at)} UTC</small>${esc(m.text)}</div>`).join(''); b.hidden = !l.length; b.scrollTop = b.scrollHeight; txSeen(); }
 const omFake = () => OM.sample && OM.l.some(f => f.cs === OM.to);
 function omState(t) { const b = $('#omst'); if (!b) return; b.textContent = t || (omFake() ? 'Sample flight: nothing can be sent.' : OM.on === 'yes' ? OM.to + ' is online on Hoppie.' : OM.on === 'no' ? OM.to + ' is not online on Hoppie. Sending is possible when the pilot logs on.' : OM.on === 'wait' ? 'Checking Hoppie…' : OM.on); $('#omx .btn').disabled = omFake() || OM.on === 'no' || OM.on === 'wait' || OM.on === 'send'; }
-async function txApi(q = '', body) { // staff only, checked by the server with the vAMSYS key
-  if (H.how !== 'va') throw new Error('Telex works in the online EFB only'); let r;
-  try { r = await fetch('api/telex' + q, { cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key() }, signal: AbortSignal.timeout(25000), ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }); } catch (e) { throw new Error('No connection to the server'); }
-  const j = await r.json().catch(() => null); if (r.ok && j) return j; throw new Error(r.status === 403 ? 'The server did not accept your staff sign-in' : r.status === 503 || r.status === 404 ? 'Telex is not set up on the server yet' : j?.error || 'The server gives no answer');
+async function hop(type, to, packet = '') { // one request to the Hoppie server; answers "ok ..." or "error {reason}"
+  let t; try { const r = await fetch(HOPPIE, { method: 'POST', body: new URLSearchParams({ logon: H.hoppie, from: station(), to, type, packet }), signal: AbortSignal.timeout(15000) }); t = (await r.text()).trim(); } catch (e) { throw new Error('No connection to Hoppie'); }
+  if (/in use/i.test(t)) throw new Error(station() + ' is in use with another logon code'); if (!/^ok\b/i.test(t)) throw new Error('Hoppie: ' + (t.replace(/^error\s*/i, '').replace(/[{}]/g, '').slice(0, 100) || 'no answer')); return t.slice(2).trim();
 }
-async function omPing() { // is this call sign logged on?
-  const cs = OM.to; if (!cs || !OM.telex || omFake()) return omState(); OM.on = 'wait'; omState(); let r;
-  try { r = (await txApi('?ping=' + encodeURIComponent(cs))).nets.length ? 'yes' : 'no'; } catch (e) { r = e.message; } if (cs === OM.to) { OM.on = r; omState(); }
+async function omPing() { // is this call sign logged on? A ping does not put our station online
+  const cs = OM.to; if (!cs || !H.hoppie || !OM.telex || omFake()) return omState(); OM.on = 'wait'; omState(); let r;
+  try { r = (await hop('ping', 'SERVER', cs)).toUpperCase().split(/[^A-Z0-9_-]+/).includes(cs) ? 'yes' : 'no'; } catch (e) { r = e.message; } if (cs === OM.to) { OM.on = r; omState(); }
 }
 function txSave() { try { localStorage.setItem(TXKEY, JSON.stringify(TX.slice(-200))); } catch (e) { /* shown on the page only */ } }
-function txMerge(l) { // new messages of the server; an answer by any staff member makes the telexes before it read
-  const known = new Set(TX.map(m => m.id)), add = l.filter(m => !known.has(m.id)).map(m => ({ ...m })); while (TX[0] && Date.now() - TX[0].at > 864e5) TX.shift(); if (!add.length) return;
-  TX.push(...add); TX.sort((a, b) => a.at - b.at); for (const m of add) if (m.out) for (const x of TX) if (!x.out && x.cs === m.cs && x.at <= m.at) x.seen = 1;
-  txSave(); omMsgs(); txShow(); const n = add.filter(m => !m.out && !m.seen).at(-1); if (n) txAlert(n);
-}
+function txAdd(m) { TX.push(m); txSave(); omMsgs(); txShow(); }
 const standby = () => H.standby !== false; // on = telexes are received on every page of the home page, not only in OCC
-const txOn = () => H.how === 'va' && !!H.src && isStaff() && (standby() || !$('#occ').hidden || TX.some(m => m.out && Date.now() - m.at < 72e5));
-async function omPoll() { // telexes of the pilots; the server decides when Hoppie is asked
+const txOn = () => !!H.hoppie && !!H.src && isStaff() && (standby() || !$('#occ').hidden || TX.some(m => m.out && Date.now() - m.at < 72e5));
+const pollAt = () => { const t = +read0(POLLKEY) || 0; return t > Date.now() ? 0 : t; }; // last check by any window of this browser: Hoppie wants about one a minute, and a message is given once only
+async function omPoll() { // telexes of the pilots
   clearTimeout(OM.poll); if (!txOn()) { OM.poll = 0; txState(); return; }
-  try { const j = await txApi(); if (!OM.poll) return; txMerge(j.data); OM.polled = j.at; OM.perr = j.err; } catch (e) { OM.perr = e.message; }
-  txState(); if (OM.poll) OM.poll = setTimeout(omPoll, 30000); // 0 = signed out while waiting for the answer
+  if (Date.now() - pollAt() < 40000) OM.polled = pollAt(); else {
+    OM.polled = Date.now(); try { localStorage.setItem(POLLKEY, OM.polled); } catch (e) { /* only this window */ } while (TX[0] && Date.now() - TX[0].at > 864e5) TX.shift();
+    try { for (const [, cs, type, text] of (await hop('poll', 'SERVER')).matchAll(/\{([\w-]+) (\w+) \{([^}]*)\}\}/g)) if (type.toLowerCase() === 'telex') { const m = { at: Date.now(), out: false, cs: cs.toUpperCase(), text }; txAdd(m); txAlert(m); } OM.perr = ''; } catch (e) { OM.perr = e.message; }
+  }
+  txState(); if (OM.poll) OM.poll = setTimeout(omPoll, 45000 + Math.random() * 30000); // 0 = signed out while waiting for the answer
 }
 function txAlert(m) { // sound, and a notification of the computer when the page is not in front
   try { const a = txAlert.a ??= new AudioContext(); a.resume(); [[880, 0], [1175, .18]].forEach(([f, t]) => { const o = a.createOscillator(), g = a.createGain(), s = a.currentTime + t; o.frequency.value = f; g.gain.setValueAtTime(.0001, s); g.gain.exponentialRampToValueAtTime(.2, s + .02); g.gain.exponentialRampToValueAtTime(.0001, s + .3); o.connect(g).connect(a.destination); o.start(s); o.stop(s + .32); }); } catch (e) { /* no sound in this browser */ }
   if (document.hidden && window.Notification?.permission === 'granted') try { const n = new Notification('Telex from ' + m.cs, { body: m.text, tag: 'ijv-telex-' + m.cs, icon: 'img/favicon.png' }); n.onclick = () => { window.focus(); n.close(); STAFF_ACT.txGo({ dataset: { k: m.cs } }); }; } catch (e) { /* phones allow it for installed pages only */ }
 }
-const txListen = () => { if (!OM.poll && txOn()) OM.poll = setTimeout(omPoll, 500); txHome(); };
+const txListen = () => { if (!OM.poll && txOn()) OM.poll = setTimeout(omPoll, Math.max(500, 45000 - (Date.now() - pollAt()))); txHome(); };
 function txHome() { // line below the staff icons
-  const e = $('#txh'); if (!e) return; e.hidden = !isStaff() || !H.src; e.classList.toggle('bad', standby() && !!OM.perr);
-  e.textContent = H.how !== 'va' ? 'Telex works in the online EFB only.' : !standby() ? 'Telex standby is off. Switch it on in Settings.' : OM.perr ? 'Telex is not received. ' + OM.perr : `Telex standby as ${station()}` + (OM.polled ? `, last check ${hm(OM.polled)}Z` : '');
+  const e = $('#txh'); if (!e) return; e.hidden = !isStaff() || !H.src; e.classList.toggle('bad', !!H.hoppie && standby() && !!OM.perr);
+  e.textContent = !H.hoppie ? 'Telex standby is off. Enter your Hoppie logon code in Settings.' : !standby() ? 'Telex standby is off. Switch it on in Settings.' : OM.perr ? 'Telex is not received. ' + OM.perr : `Telex standby as ${station()}` + (OM.polled ? `, last check ${hm(OM.polled)}Z` : '');
 }
 const txSettings = () => !isStaff() ? '' : `<button class="row lk" data-a="standby" aria-pressed="${standby()}"><span>Telex standby</span><em>${standby() ? 'On' : 'Off'}</em></button>${window.Notification ? `<button class="row lk" data-a="txAsk"><span>Notifications of this computer</span><em>${{ granted: 'Allowed', denied: 'Blocked in the browser' }[Notification.permission] || 'Allow'}</em></button>` : ''}`;
 
 // ---- telex page: all conversations of the last 24 hours. A new telex shows on every page: banner, number on the tab, on the OCC icon and in the title of the window
 const txUn = cs => TX.filter(m => !m.out && !m.seen && (!cs || m.cs === cs)).length, txMark = n => n ? `<span class="bdg" title="New telex">${n}</span>` : '';
-const txPage = () => '<div class="txw"><section class="card"><h2>Messages</h2><div id="txl"></div><p id="txs" role="status"></p></section><section class="card" id="txt"></section></div>';
+const txPage = () => H.hoppie ? '<div class="txw"><section class="card"><h2>Messages</h2><div id="txl"></div><p id="txs" role="status"></p></section><section class="card" id="txt"></section></div>' : '<div class="card none"><b>Telex is not set up</b><span>Enter your Hoppie logon code in Settings to send and receive telexes.</span><button class="btn p" data-a="settings">Open Settings</button></div>';
 function txList() {
   const e = $('#txl'); if (!e) return; const l = new Map(); for (const m of TX) l.set(m.cs, m);
-  e.innerHTML = l.size ? [...l].sort((a, b) => b[1].at - a[1].at).map(([cs, m]) => `<button data-a="txPick" data-k="${esc(cs)}"${cs === OM.to ? ' class="on" aria-current="true"' : ''}><b>${esc(cs)}${txMark(txUn(cs))}</b><small>${hm(m.at)} UTC</small><span>${m.out ? (m.by && m.by !== ijvId() ? esc(m.by) : 'You') + ': ' : ''}${esc(m.text)}</span></button>`).join('') : '<p>No messages in the last 24 hours. Use New telex, or select a flight on the Live Map.</p>';
+  e.innerHTML = l.size ? [...l].sort((a, b) => b[1].at - a[1].at).map(([cs, m]) => `<button data-a="txPick" data-k="${esc(cs)}"${cs === OM.to ? ' class="on" aria-current="true"' : ''}><b>${esc(cs)}${txMark(txUn(cs))}</b><small>${hm(m.at)} UTC</small><span>${m.out ? 'You: ' : ''}${esc(m.text)}</span></button>`).join('') : '<p>No messages in the last 24 hours. Use New telex, or select a flight on the Live Map.</p>';
 }
 function txThread() { // the same form as in the panel of the map
   const e = $('#txt'); txList(); txState(); if (!e) return; const f = OM.l.find(x => x.cs === OM.to);
   e.innerHTML = OM.to || OM.fresh ? `<h2>${esc(OM.to) || 'New telex'}${f ? `<em>${esc(f.from.icao)} → ${esc(f.to.icao)} · ${omPilot(f)}</em>` : ''}</h2>${omForm()}` : '<div class="none"><b>No conversation selected</b><span>Select one on the left, or write a new telex.</span></div>'; omMsgs(); omState(); if (OM.to && !OM.on) omPing();
 }
-function txState() { txHome(); const e = $('#txs'); if (e) e.textContent = H.how !== 'va' ? 'Telex works in the online EFB only.' : OM.perr ? 'Not receiving. ' + OM.perr : `Receiving as ${station()}${OM.polled ? ', last check ' + hm(OM.polled) + ' UTC' : ''}. Hoppie is checked about once a minute.`; }
+function txState() { txHome(); const e = $('#txs'); if (e) e.textContent = OM.perr ? 'Not receiving. ' + OM.perr : `Receiving as ${station()}${OM.polled ? ', last check ' + hm(OM.polled) + ' UTC' : ''}. Hoppie is checked about once a minute.`; }
 function txOpen(cs) { if (cs !== OM.to) Object.assign(OM, { text: '', on: '' }); Object.assign(OM, { to: cs, telex: true, fresh: !cs, sel: OM.l.find(f => f.cs === cs)?.id || 0 }); }
 function txSeen() { // read = the conversation is open on the screen
   if (!$('#omm') || $('#occ').hidden || document.hidden) return; const l = TX.filter(m => !m.out && !m.seen && m.cs === OM.to); if (!l.length) return; for (const m of l) m.seen = 1; txSave(); txShow();
@@ -241,8 +241,7 @@ document.addEventListener('submit', async ev => {
   if (ev.target.id !== 'omx') return; ev.preventDefault(); if ($('#omx .btn').disabled || !isStaff()) return; const to = OM.to, text = omClean(OM.text), from = station();
   if (!/^[A-Z0-9]{3,10}$/.test(from) || !/^[A-Z0-9]{3,10}$/.test(to)) return omState('Call signs have 3 to 10 letters and numbers.'); if (!text) { omState('Type a message first.'); return $('#omtx').focus(); }
   OM.on = 'send'; omState('Sending…');
-  const net = (OM.l.find(f => f.cs === to)?.net || TX.findLast(m => m.cs === to)?.net || '').toUpperCase(); // for a call sign that is on both networks
-  try { txMerge([(await txApi('', { to, text, net })).m]); OM.text = ''; const t = $('#omtx'); if (t && to === OM.to) t.value = ''; OM.on = 'Sent to Hoppie. The pilot sees it at the next check of the aircraft.'; txListen(); } catch (e) { OM.on = 'Not sent. ' + e.message; }
+  try { await hop('telex', to, text); txAdd({ at: Date.now(), out: true, cs: to, text }); OM.text = ''; const t = $('#omtx'); if (t && to === OM.to) t.value = ''; OM.on = 'Sent to Hoppie. The pilot sees it at the next check of the aircraft.'; txListen(); } catch (e) { OM.on = 'Not sent. ' + e.message; }
   omState();
 });
 document.addEventListener('input', ev => { const t = ev.target; if (t.id === 'omtx') OM.text = t.value; });

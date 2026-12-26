@@ -2,7 +2,6 @@
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -30,9 +29,7 @@ function asset(req) { // the worker also asks with a plain URL
 }
 
 const stands = new Map(); // shortcut: parking stands are lost on a restart, use a volume when that causes too many requests
-// staff inbox of the current EFB (its volume, read only). No file: no telex yet
-const INBOX = () => readFile('/var/lib/ijv-acars/.inbox.json', 'utf8').catch(e => { if (e.code === 'ENOENT') return '[]'; throw new Error('The telex inbox cannot be read'); });
-const env = { ...process.env, INBOX, ASSETS: { fetch: async r => asset(r) }, STANDS: { get: async k => JSON.parse(stands.get(k) ?? 'null'), put: async (k, v) => stands.set(k, v) } };
+const env = { ...process.env, ASSETS: { fetch: async r => asset(r) }, STANDS: { get: async k => JSON.parse(stands.get(k) ?? 'null'), put: async (k, v) => stands.set(k, v) } };
 
 const wx = new Map(); // Node ignores the Cloudflare cache options of worker.mjs, so the weather answers are kept here
 async function weather(req) {
