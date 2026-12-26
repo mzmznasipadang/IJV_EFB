@@ -57,7 +57,7 @@ async function pilot(req, env) { // the vAMSYS key of the pilot is checked at vA
 const isStaff = async (req, env) => (await pilot(req, env)).ok;
 async function opsGet(env, path, put) {
   if (ops.until < Date.now()) {
-    const r = await fetch(VAMSYS + '/oauth/token', { method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.VAMSYS_OPS_ID, client_secret: env.VAMSYS_OPS_SECRET, scope: '*' }) }), j = r.ok ? await r.json() : null;
+    const r = await fetch(VAMSYS + '/oauth/token', { method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.VAMSYS_OPS_ID, client_secret: env.VAMSYS_OPS_SECRET, scope: env.VAMSYS_WRITE === 'on' ? '*' : 'ops:read' }) }), j = r.ok ? await r.json() : null;
     if (!j?.access_token) throw new Error('sign-in'); ops = { key: j.access_token, until: Date.now() + (j.expires_in - 300) * 1000 };
   }
   const r = await fetch(VAMSYS + '/api/v3/operations' + path, { method: put ? 'PUT' : 'GET', headers: { Authorization: 'Bearer ' + ops.key, Accept: 'application/json', ...(put ? { 'Content-Type': 'application/json' } : {}) }, body: put ? JSON.stringify(put) : undefined }); if (r.status === 401) ops.until = 0; if (!r.ok) throw new Error('status ' + r.status); return put ? null : r.json();
