@@ -134,4 +134,13 @@ function nav(f) {
   const dest = f.log[end]?.afob ? num(f.log[end].afob) : rows[end].efob, state = dest < fu.res ? 'bad' : dest < fu.min ? 'warn' : 'ok';
   return { rows, last: Math.max(lt, lf), eta: rows[end].eta, pta: rows[end].pta, dest, df, state, started: !!(f.t.off || f.t.out || lt >= 0) };
 }
+// Waypoints where the crew records the fuel (OM-A 13.6.1): top of climb, then at least every hour, top of descent, and the waypoint nearest to the ETOPS critical point. Returns { index: reason }
+function fuelPts(o) {
+  const w = o.wps, end = w.length - 1, r = {}; if (end < 2) return r; const at = (re, d) => { const i = w.findIndex(x => re.test(x.id)); return i >= 0 && i < end ? i : d; };
+  const a = at(/^\*?TOC\*?$/, Math.max(0, w.findIndex(x => x.fl >= o.fl))), b = Math.max(a, at(/^\*?TOD\*?$/, end - 1)); r[a] = 'Top of climb';
+  for (let i = a; i < b;) { let j = i + 1; while (j < b && w[j + 1].ttot - w[i].ttot <= 3600) j++; r[j] = j === b ? 'Before descent' : 'Hourly check'; i = j; }
+  const e = o.etops, c = e?.crit || [...e?.etp || []].sort((x, y) => (x.fob - x.need) - (y.fob - y.need))[0];
+  if (c?.lat != null) { let k = 0; for (let i = 1; i < end; i++) if (gc(w[i], c).d < gc(w[k], c).d) k = i; r[k] = 'ETOPS critical point'; }
+  return r;
+}
 Object.values(S.flights).forEach(fixCargo);
