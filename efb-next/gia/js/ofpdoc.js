@@ -129,8 +129,19 @@ function etpDetail(o, type) {
   const col = ([name, c]) => { const two = f => c.apt.map(a => String(f(a)).padEnd(8)).join(''); return [name, `ETP ${pos5(c.lat, c.lon, ' ')}`, `TO ETP BURN ${z(c.burn, 6)}`, `       TIME  ${dot(c.time)}`, `       DIST   ${z(c.dist, 4)}`, '', '       ETP AIRPORTS', '       ' + two(a => a.icao), 'TIME   ' + two(() => dot(c.dt)), 'RQFUEL ' + two(() => z(c.need, 6)), 'FL     ' + two(() => z(c.fl, 3)), 'DIST   ' + two(a => z(a.dist, 4)), 'WIND   ' + two(a => wcT(Math.round(a.wc), 2))]; };
   return n ? [ends, ...o.etops.etp.flatMap((p, k) => { const c = etpCases(o, p, type).map(col), rows = c[0].map((_, r) => c.map(x => x[r].slice(0, 22).padEnd(23)).join('').trimEnd()); return [...(k ? ['', ...rows] : rows).map((x, r) => k && r === 1 ? x : KEEP + x), KEEP, KEEP + (k === n - 1 ? ends : line)]; }), '', '', '', ''] : [];
 }
+// Endurance: fuel required, with discretionary fuel at the end
+const planEnd = f => { const t = f.o.ft, req = f.o.ete + t.cont + t.res + t.altn + t.hold + t.add, dt = t.disc === undefined ? planFuel(f.o).dsc / typeOf(f).ff * 3600 : t.disc; return { req, dt, tk: req + (t.tank || 0) + dt }; };
+// ICAO flight plan of the import with the call sign, time, date and aircraft that the pilot has changed in the EFB
+function fplSrc(f) {
+  let s = f.o.fpl; const min = Math.round((f.std - f.o.std) / 6e4), reg = f.reg.replace(/[^A-Z0-9]/g, ''), d = new Date(f.std), old = s.match(/\bREG\/(\w+)/)?.[1];
+  if (etpOnly(f)) s = s.replace(/\s+RALT\/(?:\s*\b[A-Z]{4}\b(?!\/))+/g, '').replace(/\b(?:ETOPS|EDTO)[\s\/-]*\d{2,3}\b\s*/g, '');
+  if (/^[A-Z0-9]{2,7}$/.test(f.callsign)) s = s.replace(/^(\s*\(FPL-)\w+/, '$1' + f.callsign);
+  if (min) s = s.replace(/(-[A-Z]{4})(\d\d)(\d\d)(?=\s*-[NKM]\d)/, (_, a, h, m) => a + hhmm((((+h * 60 + +m + min) % 1440 + 1440) % 1440) * 60)).replace(/\bDOF\/\d{6}/, 'DOF/' + iso(d).slice(2).replace(/-/g, ''));
+  if (old && reg && old !== reg) { const a = acFind(f.reg), code = x => String(x || '').replace(/[^A-Z0-9]/g, ''); s = s.replace(/\bREG\/\w+/, 'REG/' + reg); for (const [k, v] of [['SEL', code(a?.selcal)], ['CODE', code(a?.hex)]]) s = s.replace(new RegExp(`\\s*\\b${k}/\\w+`), v ? ` ${k}/${v}` : ''); }
+  return s;
+}
 // ATC flight plan as filed by the company: without RVR/, RMK/TCAS and the names of SID and STAR, with item 19, lines wrapped again
-const FPL19 = { B738: 'J/LFU A/BLUE WHITE', B38M: 'J/LFU A/BLUE WHITE', A339: 'J/LF D/8 470 GREY A/WHITE', A333: 'J/LF D/8 470 GREY A/WHITE', B77W: 'J/LF D/8 502 GREY A/BLUE WHITE' };
+const FPL19 = { B738: 'J/LFU D/4 224 YELLOW A/BLUE WHITE', B38M: 'J/LFU A/BLUE WHITE', A339: 'J/LF D/8 470 GREY A/WHITE', A333: 'J/LF D/8 470 GREY A/WHITE', B77W: 'J/LF D/8 502 GREY A/BLUE WHITE' };
 function fplLines(s, type, endur, cap) {
   if (FPL19[type] && !/\bE\/\d{4}/.test(s) && endur) s = s.replace(/\s*\)\s*$/, ` E/${hhmm(endur)} P/TBN R/UVE S/M ${FPL19[type]}${cap ? ' C/' + cap : ''})`);
   if (!/\bORGN\//.test(s)) s = s.replace(/(\bOPR\/GIA)\b/, '$1 ORGN/WIIIGIAX');
@@ -161,10 +172,10 @@ function ofpSections(f) {
 
   // The company OFP gives the highest level of the profile in the summary and the mean cruise TAS over the route
   const top = Math.max(o.fl, ...o.wps.map(w => w.fl)), cr = o.wps.filter(w => w.tas && w.fl >= 250 && (w.stage ? w.stage === 'CRZ' : 1) && w.id !== 'TOC').reduce((s, w) => { const h = w.dist / (w.gs || w.tas); return [s[0] + h, s[1] + h * w.tas]; }, [0, 0]), atas = cr[0] ? cr[1] / cr[0] : o.tas;
-  const fl = (v, s, n) => `${z(v, 6)}       .. ..     ${s == null ? '     ' : hh(s)}    ${n}`, req = o.ete + t.cont + t.res + t.altn + t.hold + t.add, dt = t.disc === undefined ? u.dsc / T.ff * 3600 : t.disc, tk = req + (t.tank || 0) + dt, est = z(u.trip / Math.max(1, o.wt.tow) * 950, 4), corr = [0, 1].map(i => o.corr?.[i] == null ? est : z(o.corr[i], 4));
+  const fl = (v, s, n) => `${z(v, 6)}       .. ..     ${s == null ? '     ' : hh(s)}    ${n}`, { req, dt, tk } = planEnd(f), est = z(u.trip / Math.max(1, o.wt.tow) * 950, 4), corr = [0, 1].map(i => o.corr?.[i] == null ? est : z(o.corr[i], 4));
   const sumRow = (c, burn, tm, level) => `${L(c, 12)}${z(o.wt.zfw + u.tkof, 6)}   ${z(burn, 6)}      ${hh(tm)}     ${z(level, 3)}`, eet = o.fpl?.match(/EET\/((?:[A-Z]{4}\d{4}\s*)+)/);
   const firs = eet ? eet[1].trim().split(/\s+/).map(x => x.slice(0, 4) + '/' + x.slice(4)) : []; if (!eet) o.wps.forEach((w, i) => { if (w.fir && i && w.fir !== o.wps[i - 1].fir) firs.push(`${w.fir}/${hhmm(w.ttot)}`); });
-  const wc = `${o.wc >= 0 ? 'P' : 'M'}${z(Math.abs(o.wc), 3)}`, cont = o.fpl ? fplLines(etpOnly(f) ? o.fpl.replace(/\s+RALT\/(?:\s*\b[A-Z]{4}\b(?!\/))+/g, '').replace(/\b(?:ETOPS|EDTO)[\s\/-]*\d{2,3}\b\s*/g, '') : o.fpl, f.type, tk, cap) : ['ICAO FLIGHT PLAN NOT AVAILABLE IN THIS PLAN'];
+  const wc = `${o.wc >= 0 ? 'P' : 'M'}${z(Math.abs(o.wc), 3)}`, cont = o.fpl ? fplLines(fplSrc(f), f.type, tk, cap) : ['ICAO FLIGHT PLAN NOT AVAILABLE IN THIS PLAN'];
   const cfp = [RULE, ' '.repeat(24) + 'COMPUTERIZED FLIGHT PLAN', RULE, `${L(`PLAN ${plan} / REV NUM ${o.release}`, 29)}${o.from.icao} TO ${o.to.icao}  ${f.type}  ${crz}${sb ? '/F' : ''}  IFR  ${d6}`, ...(sb ? [`NONSTOP COMPUTED ${hm(o.gen).replace(':', '')} ETD ${zt(f.std)} PROGS ${progs(f.std, o.gen, end)} ${f.reg}    KGS`] : [`NONSTOP COMPUTED ${hm(o.gen).replace(':', '')} ETD ${zt(f.std)} ${f.reg}    KGS`]), '', 'GARUDA INDONESIA CFP', '',
     ...(o.prof ? [`SPD SKD   CLB-${o.prof[0].split('/').map(mach2).join('/')}  CRZ-${crz}   DSC-${o.prof[2].split('/').map(mach2).join('/')}`, ''] : []), ...(etops === 'YES' ? [`ETOPS FLTPLN ${emin} MINUTES`, ''] : []),
     'FUEL         CORR      ENDUR', '', fl(u.trip, o.ete, o.perf ? `TRIPF INCL ${o.perf > 0 ? '+' : ''}${o.perf.toFixed(1)}PCT ${o.perf > 0 ? 'HIGH' : 'LOW'} CONS` : 'TRIPF'), fl(u.cont, t.cont, 'CONTINGENCY/RR'), fl(u.res, t.res, 'FINAL RESERVE FUEL'), fl(u.altn, t.altn, `ALTN ${a[0]?.icao || 'NONE'}`), fl(u.hold, t.hold, 'EXTRA HOLDING FUEL'), fl(u.add, t.add, 'ADDITIONAL FUEL'), fl(u.req, req, 'REQ'), fl(u.tank || 0, t.tank || 0, 'TANKERING'), fl(u.dsc, dt, 'DISCRETIONARY FUEL'), fl(u.tkof, tk, 'TKOF'), fl(u.taxi, null, 'TAXI'), fl(u.block, tk, 'BLOCK  FUEL REM .. ..'), '',

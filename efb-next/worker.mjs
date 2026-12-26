@@ -171,7 +171,8 @@ async function vaNew(env, reg) {
   return { id, fleet: P.ac.get(same[0].id).fn, ac: { name: top(same.filter(x => x.o.name === a.name).map(x => P.ac.get(x.id).name)) || a.name || a.type, registration: a.reg, selcal: String(a.selcal || '').replace(/[^A-Z]/g, '') || null, hexcode: a.hex || null, passengers: seats(a) || null, hide_in_phoenix: false } };
 }
 // Data of OCC as SimBrief override of the aircraft (user, 2026-12-26). now = values in vAMSYS, next = those of OCC (empty fields are left out), body = what is sent: the overrides as they are there with next put in.
-// The cost index is not sent, it depends on the route. vAMSYS has no field for the taxi fuel: it stands in the SimBrief profile.
+// Cost index: that of the aircraft, otherwise the plan value of the type (CI_TYPE in js/costindex.js). vAMSYS has no field for the taxi fuel: it stands in the SimBrief profile.
+const CIPLAN = { B738: 13, B38M: 14, A333: 17, B77W: 22 };
 async function vaSb(env, path, a, only) { // only = send just these values
   const v = (await opsGet(env, path + '?weight_unit=kg')).data, o = v.simbrief_overrides || {}; if (o.weight_unit && o.weight_unit !== 'kg') throw new Error('unit');
   const all = { ...o, acdata: { ...o.acdata }, dispatch: { ...o.dispatch } }, body = {}, now = {}, next = {}, code = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -182,6 +183,7 @@ async function vaSb(env, path, a, only) { // only = send just these values
   put(all, 'paxwgt', num(a.wpax)); put(all, 'bagwgt', num(a.wbag));
   put(ac, 'cat', a.wake); put(ac, 'engines', a.eng); put(ac, 'equip', a.eq); put(ac, 'transponder', a.xpdr); put(ac, 'pbn', a.pbn && 'PBN/' + a.pbn); put(ac, 'per', i18.find(x => /^PER\/[A-E]$/.test(x))?.slice(4)); put(ac, 'extrarmk', i18.filter(x => !x.startsWith('PER/')).join(' '));
   if (typeof a.bias === 'number') put(d, 'fuelfactor', (1 + a.bias / 100).toFixed(3), x => (+x).toFixed(3));
+  if (a.crz === 'CI' && (num(a.ci) || CIPLAN[a.type])) { put(d, 'cruisemode', 'CI'); put(d, 'cruisesub', String(num(a.ci) || CIPLAN[a.type])); }
   put(d, 'climb', a.clb); put(d, 'descent', a.des); put(d, 'etopsruleselector', a.etops ? String(a.etops) : ''); put(d, 'contpct', '0.05/15'); put(d, 'resvrule', '30'); // fuel policy: 5 % or 15 minutes, final reserve 30 minutes
   delete all.weight_unit; const so = filled(all); if (so) body.simbrief_overrides = so; return { now, next, body }; // kilograms are the default of vAMSYS; it keeps pounds, so 43 901 kg comes back as 43 900.9
 }

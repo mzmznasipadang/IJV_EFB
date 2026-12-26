@@ -179,8 +179,13 @@ document.addEventListener('click', ev => {
 document.addEventListener('change', ev => {
   const e = ev.target; if (!e.dataset) return;
   if (e.dataset.c && act[e.dataset.c]) { act[e.dataset.c](e, ev); return; }
-  if (e.dataset.b) { setP(e.dataset.b, e.type === 'checkbox' ? e.checked : e.value.trim()); save(); setTimeout(render, 0); }
+  clearTimeout(typed); if (e.dataset.b) { setP(e.dataset.b, e.type === 'checkbox' ? e.checked : e.value.trim()); save(); setTimeout(render, 0); }
 });
+// What the pilot types is stored without waiting for the next field: after a short pause, and when the window is closed or another app comes to the front
+let typed = 0;
+document.addEventListener('input', ev => { const e = ev.target; clearTimeout(typed); if (/^[fs]\./.test(e.dataset?.b || '') && /^(text|number|)$/.test(e.type) || e.dataset?.b && e.tagName === 'TEXTAREA') typed = setTimeout(() => { if (e.isConnected) { setP(e.dataset.b, e.value.trim()); save(); } }, 700); });
+const typedAll = () => { const e = document.activeElement; if (/^(INPUT|TEXTAREA)$/.test(e?.tagName || '') && (e.dataset.b || e.dataset.c)) e.blur(); }; // leaving the field gives the change event
+document.addEventListener('visibilitychange', () => { if (document.hidden) typedAll(); }); window.addEventListener('pagehide', typedAll);
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') { if (dlg) closeDialog(); act.closepanel(); }
   if (ev.key === 'Enter' && dlg && ev.target.tagName === 'INPUT') { ev.preventDefault(); const i = dlg.findIndex(b => /p/.test(b[1] || '')); if (i >= 0) act.dlg({ dataset: { i } }); }

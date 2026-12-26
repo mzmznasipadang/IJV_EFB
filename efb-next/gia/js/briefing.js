@@ -3,8 +3,8 @@
 const ntCount = f => [f.o.from, f.o.to, ...f.o.altns].reduce((a, p) => a + p.notams.filter(n => !(f.seen || []).includes(p.icao + n.id)).length, 0);
 TABS.briefing = f => [['dash', 'Dashboard', 0, 'home'], ['prep', 'Flt Prep', checks(f).filter(c => c[0] === 'bad').length, 'tower'], ['nav', 'In Flight', 0, 'plane'], ['notam', 'NOTAM', ntCount(f), 'folder'], ['wx', 'Weather', 0, 'sun'], ['ofp', 'OFP', 0, 'clip']];
 const GROUPS = [['all', 'All'], ['dep', 'Departure'], ['enr', 'Enroute & Alternate'], ['arr', 'Destination']];
-Object.assign(DOCS_OF, { prep: [['info', 'Flight Info'], ['load', 'Load & Fuel'], ['accept', 'Flight Acceptance'], ['fms', 'FMS Init'], ['crew', 'Crew List']], nav: [['log', 'Nav Log'], ['etops', 'ETOPS / ETP', f => !!(f && (etpOnly(f) ? etopsOf(f) : f.o.etops || fplEtops(f.o.fpl)))], ['altn', 'Final Alternates']], notam: GROUPS, wx: GROUPS, ofp: [['ofp', 'OFP'], ['pkg', 'Briefing Package']] });
-const FOLDER = { dash, prep: { info: infoDoc, load: loadDoc, accept: acceptDoc, fms: fmsDoc, crew: crewDoc }, nav: { log: navPage, etops: etopsDoc, altn: altnPage }, notam, wx: (f, g) => wxPage(f, g), ofp: { ofp: ofpPage, pkg: f => bpPage(f) } };
+Object.assign(DOCS_OF, { prep: [['info', 'Flight Info'], ['load', 'Load & Fuel'], ['accept', 'Flight Acceptance'], ['fms', 'FMS Init'], ['crew', 'Crew List']], nav: [['log', 'Nav Log'], ['etops', 'ETOPS / ETP', f => !!(f && (etpOnly(f) ? etopsOf(f) : f.o.etops || fplEtops(f.o.fpl)))], ['altn', 'Final Alternates']], notam: GROUPS, wx: GROUPS, ofp: [['ofp', 'OFP'], ['fpl', 'ATC FPL'], ['pkg', 'Briefing Package']] });
+const FOLDER = { dash, prep: { info: infoDoc, load: loadDoc, accept: acceptDoc, fms: fmsDoc, crew: crewDoc }, nav: { log: navPage, etops: etopsDoc, altn: altnPage }, notam, wx: (f, g) => wxPage(f, g), ofp: { ofp: ofpPage, fpl: f => fplPage(f), pkg: f => bpPage(f) } };
 const BARS = '<!--bar-->'; // what stands before it stays on the screen while the pages scroll (OFP tabs)
 PAGES.briefing = (f, tab) => {
   if (!f) return needFlight(); const p = FOLDER[tab], d = DOCS_OF[tab] && docsOf(tab), on = d && sub(tab);
