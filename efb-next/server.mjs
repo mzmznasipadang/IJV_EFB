@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -43,7 +43,13 @@ const AIRCRAFT = {
   get: async () => JSON.parse(await readFile(acFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return readFile(join(import.meta.dirname, 'data/ijv-aircraft.json'), 'utf8'); throw e; })).ac,
   put: async ac => { const f = acFile(); await writeFile(f + '.tmp', JSON.stringify({ v: 2, ac })); await rename(f + '.tmp', f); } // never half a file
 };
-const env = { ...process.env, INBOX, AIRCRAFT, ASSETS: { fetch: async r => asset(r) }, STANDS };
+// data of each pilot (flights, AML, settings), one file per IJV ID on the volume
+const piFile = id => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'pilots', id + '.json');
+const PILOTS = {
+  get: async id => JSON.parse(await readFile(piFile(id), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })),
+  put: async (id, d) => { const f = piFile(id); await mkdir(join(f, '..'), { recursive: true }); await writeFile(f + '.tmp', JSON.stringify(d), { mode: 0o600 }); await rename(f + '.tmp', f); }
+};
+const env = { ...process.env, INBOX, AIRCRAFT, PILOTS, ASSETS: { fetch: async r => asset(r) }, STANDS };
 
 const wx = new Map(); // Node ignores the Cloudflare cache options of worker.mjs, so the weather answers are kept here
 async function weather(req) {
@@ -59,9 +65,9 @@ async function weather(req) {
 
 export const server = createServer(async (req, res) => {
   try {
-    const read = req.method === 'GET' || req.method === 'HEAD', chunks = []; let size = 0;
+    const read = req.method === 'GET' || req.method === 'HEAD', most = req.url === '/api/state' ? 4e6 : 65536, chunks = []; let size = 0;
     if (!read && req.method !== 'POST') { res.writeHead(405).end(); return; }
-    for await (const c of req) { if ((size += c.length) > 65536) { res.writeHead(413, { Connection: 'close' }).end(); return; } chunks.push(c); }
+    for await (const c of req) { if ((size += c.length) > most) { res.writeHead(413, { Connection: 'close' }).end(); return; } chunks.push(c); }
     const url = 'http://efb/' + req.url.replace(/^\/+/, ''), headers = Object.entries(req.headers).filter(([, v]) => typeof v === 'string');
     const q = new Request(url, { method: req.method, headers, body: read ? undefined : Buffer.concat(chunks) });
     const r = await (req.method === 'GET' && /^\/gia\/(wxdata|wx\.php)$/.test(new URL(url).pathname) ? weather(q) : worker.fetch(q, env));

@@ -204,7 +204,6 @@ act.zmGo = b => { // the middle of the screen stays where it is
 };
 window.addEventListener('resize', zmSet);
 function ofpSecs(f) { // also part of the briefing package
-  if (f.o.raw) return rawPages(f).map((l, i) => `<section class="paper raw${l.some(q => q[1] > 595) ? ' ls' : ''}"${i ? '' : ' id="bp-ofp-1"'}>${l.map(([y, x, s]) => `<pre${/^(GARUDA INDONESIA BRIEF )?PAGE \d+ OF \d+$/.test(s.trim()) ? ' class="g"' : ''} style="top:${(y - 9.3).toFixed(1)}pt;left:${x}pt">${esc(s)}</pre>`).join('')}</section>`).join('');
   const p = ofpPages(f);
   return p.map((l, i) => `<section class="paper"${i ? '' : ' id="bp-ofp-1"'}><div class="ph">GARUDA INDONESIA BRIEF PAGE ${i + 1} OF ${p.length}</div><pre>${esc(l.join('\n'))}</pre><div class="pf l">FLIGHT SIMULATION ONLY</div><div class="pf">PAGE ${i + 1} OF ${p.length}</div></section>`).join('');
 }

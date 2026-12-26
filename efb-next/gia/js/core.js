@@ -7,7 +7,8 @@ const blank = () => ({
   lib: { read: {}, pin: ['OM-A', 'OM-B', 'OM-C'], recent: [], tabs: [], added: [] }
 });
 let S = blank();
-try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.v === 1) S = { ...blank(), ...j, set: { ...blank().set, ...j.set }, lib: { ...blank().lib, ...j.lib } }; } catch (e) { /* first start */ }
+function readS() { try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.v === 1) S = { ...blank(), ...j, set: { ...blank().set, ...j.set }, lib: { ...blank().lib, ...j.lib } }; } catch (e) { /* first start */ } }
+readS();
 // OM-B1 and OM-B3 became one OM-B, OM-B2 was withdrawn (v109)
 for (const k of ['pin', 'recent', 'tabs']) S.lib[k] = [...new Set(S.lib[k].map(i => i === 'OM-B1' || i === 'OM-B3' ? 'OM-B' : i))].filter(i => i !== 'OM-B2');
 // Inside the IJV home page (folder gia/): the SimBrief user is shared with it and the header has a way back
@@ -22,7 +23,7 @@ function ijv(write) {
   } catch (e) { /* home page not used yet */ }
 }
 ijv();
-function save() { ijv(true); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Data could not be saved in this browser'); } }
+function save() { ijv(true); try { localStorage.setItem(KEY, JSON.stringify(S)); if (typeof SYNC !== 'undefined') SYNC.touch(); } catch (e) { toast('Data could not be saved in this browser'); } }
 
 // ---- helpers ----
 const $ = q => document.querySelector(q);

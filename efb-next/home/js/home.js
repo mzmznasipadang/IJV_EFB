@@ -4,7 +4,7 @@ const HKEY = 'ijv-home-1', $ = q => document.querySelector(q), p2 = v => String(
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const H = { src: '', last: '', sb: '', code: '', how: '', theme: 'auto', ofp: null, va: null, ...read(HKEY) }; delete H.hoppie; // personal code of older versions, no longer used
-const save = () => { try { localStorage.setItem(HKEY, JSON.stringify(H)); return true; } catch (e) { toast('Data could not be saved in this browser'); return false; } };
+const save = () => { try { localStorage.setItem(HKEY, JSON.stringify(H)); SYNC.touch(); return true; } catch (e) { toast('Data could not be saved in this browser'); return false; } };
 let note = { sb: '', va: '' };
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 2800); }
 const hm = (ms, min = 0) => { const d = new Date(ms + min * 6e4); return p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()); }, zt = ms => ms ? hm(ms).replace(':', '') + 'Z' : '–';
@@ -121,17 +121,18 @@ function settings() {
   const row = (l, k, ph, at = '') => `<label class="row"><span>${l}</span><input data-s="${k}" value="${esc(H[k])}" placeholder="${ph}" autocomplete="off" autocapitalize="off" spellcheck="false" ${at}></label>`;
   $('#settings').innerHTML = `<div class="sw"><header><button class="back" data-a="back" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Back</button><span id="sv" role="status"></span></header><h1>Settings</h1>
 <div class="card who"><i id="av"></i><div><b id="wn"></b><span id="ws"></span></div></div>
-<h2>Account</h2><div class="card"><div class="row"><span>IJV ID</span><em>${esc(H.code)}</em></div><div class="row"><span>Signed in with</span><em>${H.how === 'va' ? 'vAMSYS' : 'Test mode, this computer only'}</em></div><button class="row lk" data-a="signout">Sign out</button></div><p>Your settings and the flights in the airline EFB stay on this device.</p>
+<h2>Account</h2><div class="card"><div class="row"><span>IJV ID</span><em>${esc(H.code)}</em></div><div class="row"><span>Signed in with</span><em>${H.how === 'va' ? 'vAMSYS' : 'Test mode, this computer only'}</em></div><button class="row lk" data-a="signout">Sign out</button></div><p>Your flights and settings are kept in your account on the IJV server: every device shows the same after the sign-in.</p>
 <h2>Dispatch source</h2><div class="card"><div class="row"><span id="vn"></span><em id="vs"></em></div><button class="row lk" data-a="source">Change source</button></div>
 <h2>Appearance</h2><div class="card"><div class="seg" role="group" aria-label="Appearance">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, t]) => `<button data-a="theme" data-k="${k}">${t}</button>`).join('')}</div></div><p>Applies to this Settings page. OCC and each airline EFB have their own theme setting.</p>
 <h2>SimBrief</h2><div class="card">${row('Username', 'sb', 'Username or Pilot ID')}<button class="row lk" data-a="ofp">Load flight plan</button></div><p>Used to load your latest OFP. The menu of the airline appears on the home screen when the plan belongs to an IJV airline.</p>
 ${isStaff() ? `<h2>Telex</h2><div class="card">${txSettings()}</div><p>With telex standby on, telexes to ${esc(station())} arrive as long as this home page is open. No Hoppie code is needed.</p>` : ''}
-<h2>App</h2><div class="card"><div class="row"><span>SimBrief</span><em id="ss"></em></div></div>
+<h2>App</h2><div class="card"><div class="row"><span>Your data</span><em id="syn"></em></div><div class="row"><span>SimBrief</span><em id="ss"></em></div></div>
 <h2>About</h2><div class="card"><div class="row"><span>IJV EFB</span><em>${VERSION}</em></div><a class="row lk" href="privacy.html">Privacy</a></div><p>For flight simulation only. Not affiliated with any real airline.</p></div>`;
   state();
 }
 function state() {
   const c = H.code || 'Pilot'; $('#av').textContent = (c.match(/\d{1,4}$/) || [c.slice(0, 2)])[0]; $('#wn').textContent = c; $('#ws').textContent = H.src === 'pdf' ? 'OFP PDF' : H.sb ? 'SimBrief: ' + H.sb : H.src === 'va' ? 'vAMSYS booking' : 'Set your SimBrief username below';
+  $('#syn').textContent = H.how !== 'va' ? 'On this device only' : SYNC.ok ? `Saved on the server ${hm(SYNC.ok)}Z` : 'Not yet saved on the server';
   $('#ss').textContent = H.sb ? note.sb || 'Not loaded yet' : 'Set your username'; $('#vn').textContent = { va: 'vAMSYS booking', pdf: 'OFP PDF' }[H.src] || 'SimBrief'; $('#vs').textContent = H.src === 'va' ? note.va : H.src === 'pdf' ? 'Loaded in vGIA' : note.sb;
   document.querySelectorAll('[data-a=theme]').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === H.theme));
 }
@@ -161,7 +162,7 @@ document.addEventListener('submit', async ev => {
   if (lg.src === 'sb' && !/^[\w.-]+$/.test(lg.sb)) return fail(lg.sb ? 'Use letters, numbers and . _ - only.' : 'Enter your SimBrief username or ID.', 'sb');
   lg.err = ''; lg.busy = true; login();
   if (lg.src === 'va') { H.src = 'va'; lg.busy = false; save(); show(location.hash.slice(1)); return loadVa(); }
-  if (lg.src === 'pdf') { H.src = 'pdf'; H.va = H.ofp = null; lg.busy = false; save(); return location.assign(AIRLINES.GIA.path + '#flights/open'); } // the file is chosen in vGIA
+  if (lg.src === 'pdf') { H.src = 'pdf'; H.va = H.ofp = null; lg.busy = false; save(); return location.assign(AIRLINES.GIA.path + '#flights/pdf'); } // the file is chosen in vGIA
   H.sb = lg.sb; await loadOfp(true); if (!signedIn(H)) return; if (note.sb === NOUSER) return fail(NOUSER + '.', 'sb');
   H.src = 'sb'; H.va = null; save(); show(location.hash.slice(1));
 });
@@ -195,16 +196,20 @@ document.addEventListener('input', ev => {
 document.addEventListener('click', ev => { const e = ev.target.closest('[data-a]'); if (e && act[e.dataset.a]) act[e.dataset.a](e); });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#home').inert) act.back(); });
 window.addEventListener('hashchange', () => show(location.hash.slice(1)));
-window.addEventListener('pageshow', ev => { if (ev.persisted) draw(); });
+window.addEventListener('pageshow', ev => { if (ev.persisted) { Object.assign(H, read(HKEY)); draw(); } });
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', theme);
 window.addEventListener('online', tick); window.addEventListener('offline', tick);
+// New data of the pilot from the server (sync.js)
+SYNC.busy = () => !$('#login').hidden || !!ED.id || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
+SYNC.load = () => { const old = H.src + H.sb; Object.assign(H, read(HKEY)); theme(); if (!H.src || !$('#login').hidden) return; show(location.hash.slice(1)); if (old !== H.src + H.sb) useVa() ? loadVa() : loadOfp(true); };
 (async () => {
   theme(); let err = ''; if (!signedIn(H)) { if (H.how === 'va') err = ENDED; H.how = ''; } askLogin(err); lg.busy = /[?&]state=/.test(location.search); if (lg.busy || !signedIn(H)) show('');
   const back = await VA.callback();
   if (back !== null) { // back from vAMSYS: the profile says who the pilot is
     const id = back && await VA.who().catch(() => ''); if (id) Object.assign(H, { code: id, how: 'va', last: H.src || H.last, src: '', va: null, ofp: null }); else if (!signedIn(H) || back) { H.how = ''; localStorage.removeItem(VKEY); err = back ? 'vAMSYS did not send your pilot profile. Please try again.' : 'The sign-in with vAMSYS did not work. Please try again.'; }
-    save();
+    save(); if (id) SYNC.again();
   }
+  if (H.how === 'va' && signedIn(H) && !H.src) await SYNC.first(); // the last choice of the pilot, also from another device
   askLogin(err); $('#login').hidden = true; show(location.hash.slice(1)); acSync(); setInterval(tick, 10000);
   const again = () => { if (!signedIn(H)) { if (H.how) signOut(ENDED); return; } checkId(); if (useVa()) loadVa(); else if (H.src && H.sb) loadOfp(true); }; again(); let at = Date.now(); setInterval(() => { if (!document.hidden) { at = Date.now(); again(); } }, 3e5);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - at > 15000) { at = Date.now(); again(); } }); // a plan may have been made in another tab

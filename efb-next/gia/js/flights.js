@@ -24,14 +24,26 @@ const pickCur = () => { const l = Object.values(S.flights).filter(f => !f.closed
 function autoCur() { const c = S.flights[S.cur]; if (c && !c.closed) return; const f = pickCur(); if (f) { S.cur = f.id; if (!S.flights[S.view]) S.view = f.id; save(); } }
 function addFlight(f) { S.flights[f.id] = f; if (!S.flights[S.cur] || S.flights[S.cur].closed) S.cur = f.id; S.view = f.id; ac(f.reg, f.type); save(); }
 
-act.importFlight = () => source() === 'pdf' ? pdfDialog() : dialog('Import flight', `<p class="mu">Load your latest SimBrief plan.</p><div class="row" style="justify-content:start;margin:0 0 14px;align-items:end"><div style="flex:1">${field('SimBrief username or pilot ID', 'sb', S.set.sb)}</div></div><p id="im" class="mu sm"></p>`, [['Cancel'], ['Load from SimBrief', 'p', v => { fetchSb(v.sb); return false; }]]);
+// Menu of the sources. It opens by itself when the pilot has no flight, neither here nor on the server. The last choice becomes the dispatch source on all devices.
+const hNow = () => { try { return JSON.parse(localStorage.getItem(IJV)); } catch (e) { return null; } }, pdfMay = () => !!HOME && pdfOk(hNow()), anyOpen = () => Object.values(S.flights).some(f => !f.closed);
+function setSrc(k) { const h = HOME && hNow(); if (!h || h.src === k) return; Object.assign(h, { src: k, ofp: null, va: null }); localStorage.setItem(IJV, JSON.stringify(h)); }
+act.importFlight = () => {
+  const b = (a, t, s, off) => `<button class="doc" style="display:block;width:100%;margin-bottom:8px;text-align:left" data-a="${a}"${off ? ' disabled' : ''}><b>${t}</b><br><span class="mu sm">${s}</span></button>`, va = typeof VA !== 'undefined' && VA.linked();
+  dialog('Import flight', `<div id="imenu"><p class="mu">Where is your flight plan?</p>${b('impVa', 'vAMSYS booking', va ? 'The flight plan of your next booking' : 'Not available in test mode', !va)}${b('impSb', 'SimBrief', 'Your latest SimBrief flight plan')}${pdfMay() ? b('impPdf', 'OFP PDF', 'Your own OFP as a file') : ''}<p id="im" class="mu sm" role="status"></p></div>`, [['Cancel']]);
+};
+act.impVa = async () => {
+  $('#im').textContent = 'Loading…'; let t = 'There is no dispatched Garuda booking in vAMSYS. Dispatch the flight there first.';
+  try { const l = await VA.plans('GIA'); if (!$('#imenu')) return; if (l.length) { setSrc('va'); return takeSb(l[0]); } } catch (e) { t = 'Not loaded: no answer from vAMSYS.'; } if ($('#im')) $('#im').textContent = t;
+};
+act.impPdf = () => pdfDialog();
+act.impSb = () => dialog('Import from SimBrief', `<p class="mu">Load your latest SimBrief plan.</p><div class="row" style="justify-content:start;margin:0 0 14px;align-items:end"><div style="flex:1">${field('SimBrief username or pilot ID', 'sb', S.set.sb)}</div></div><p id="im" class="mu sm"></p>`, [['Cancel'], ['Load from SimBrief', 'p', v => { fetchSb(v.sb); return false; }]]);
 async function fetchSb(u) {
   const m = $('#im'); if (!u) { m.textContent = 'Enter your SimBrief username first.'; return; }
   m.textContent = 'Loading…';
   try {
     const r = await fetch(sbUrl(u));
     const j = await r.json().catch(() => null); if (!r.ok || !j || !j.navlog) throw new Error(j?.fetch?.status || 'SimBrief has no plan for this user.');
-    S.set.sb = u; takeSb(j);
+    S.set.sb = u; setSrc('sb'); takeSb(j);
   } catch (e) { if ($('#im')) $('#im').textContent = 'Not loaded: ' + e.message + (navigator.onLine ? '' : ' You are offline.'); }
 }
 // Is this the same flight? Same call sign and route within 12 hours. Anything else is another flight.
@@ -84,10 +96,20 @@ async function acLoad() { // aircraft database of OCC: at the start, then every 
   if (document.hidden || Date.now() - acAt < 3e5) return; acAt = Date.now(); try { if (!await acFetch()) return; } catch (e) { return; }
   while (typing()) await new Promise(r => setTimeout(r, 1500)); render();
 }
-function autoStart() {
+// Data of the pilot from the server (js/sync.js of the home page)
+if (SYNC.cleaned) { S = blank(); readS(); }
+SYNC.busy = () => typing() && !$('#imenu');
+SYNC.load = () => {
+  S = blank(); readS(); const l = Object.values(S.flights).filter(f => !f.closed).sort((a, b) => !!(b.t?.out || b.sign) - !!(a.t?.out || a.sign) || (a.id < b.id ? -1 : 1)), seen = new Set(); // two devices may have loaded the same plan at the same moment
+  for (const f of l) { const k = [f.callsign, f.std, sbKey(f.o)].join(); if (!seen.has(k)) { seen.add(k); continue; } delete S.flights[f.id]; for (const x of ['cur', 'view']) if (S[x] === f.id) S[x] = l.find(q => S.flights[q.id] && [q.callsign, q.std, sbKey(q.o)].join() === k)?.id || null; save(); }
+  if ($('#imenu') && anyOpen()) closeDialog(); render();
+};
+window.addEventListener('storage', ev => { if (ev.key === KEY && ev.newValue && !typing()) { S = blank(); readS(); render(); } }); // another window of this browser
+async function autoStart() {
+  acLoad(); await SYNC.first();
   const run = () => { autoSb(15000); acLoad(); }; document.addEventListener('visibilitychange', run); window.addEventListener('focus', run); window.addEventListener('online', run);
-  setInterval(() => { autoSb(hasVa() ? 3e5 : 12e4); acLoad(); }, 30000); autoSb(); acLoad();
-  if (source() === 'pdf' && !Object.values(S.flights).some(f => !f.closed)) pdfDialog(); // nothing to fly yet
+  setInterval(() => { autoSb(hasVa() ? 3e5 : 12e4); acLoad(); }, 30000); await autoSb();
+  if (!anyOpen() && !dlg) location.hash === '#flights/pdf' && pdfMay() ? pdfDialog() : act.importFlight(); // nothing to fly yet
 }
 function editFlight(f) {
   dialog('Edit flight', `<p class="mu sm">Route, fuel and weights come from the OFP and are not changed here.</p><div class="form">${field('Call sign', 'no', f.callsign)}${field('Date (UTC)', 'date', iso(f.std), 'type="date"')}${field('STD (UTC)', 'std', hm(f.std))}${field('Registration', 'reg', f.reg, 'list="regl"')}</div><datalist id="regl">${acDb().filter(a => a.type === f.type).map(a => `<option>${esc(a.reg)}</option>`).join('')}</datalist><p id="cf" class="bad sm"></p>`,
@@ -111,7 +133,7 @@ act.flDo = e => {
   if (k === 'reopen') { f.closed = 0; f.rep.sign = null; removeLeg(f); toast('Flight reopened. Its entry in the flight history was withdrawn, the signed AML page stays.'); }
   if (k === 'dup') { const n = newFlight(f, structuredClone(f.o)); n.std += 864e5; n.sta += 864e5; S.flights[n.id] = n; toast('Copied to the next day'); }
   if (k === 'exp') download(`${f.callsign}-${iso(f.std)}.json`, JSON.stringify(f, null, 1));
-  if (k === 'del') return dialog('Remove this flight?', `<p>${esc(f.callsign)}, ${dmy(f.std)}, is deleted from this device. This cannot be undone.${f.closed ? ' Its AML page and the entry in the flight history stay.' : ''}</p>`, [['Cancel'], ['Remove', 'd', () => { if (f.ls?.tx?.st === 'wait') lsAsk('', { id: f.id, off: true }); delete S.flights[f.id]; if (S.cur === f.id) S.cur = null; if (S.view === f.id) S.view = null; }]]);
+  if (k === 'del') return dialog('Remove this flight?', `<p>${esc(f.callsign)}, ${dmy(f.std)}, is deleted on all your devices. This cannot be undone.${f.closed ? ' Its AML page and the entry in the flight history stay.' : ''}</p>`, [['Cancel'], ['Remove', 'd', () => { if (f.ls?.tx?.st === 'wait') lsAsk('', { id: f.id, off: true }); delete S.flights[f.id]; if (S.cur === f.id) S.cur = null; if (S.view === f.id) S.view = null; }]]);
   save(); render();
 };
 function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }

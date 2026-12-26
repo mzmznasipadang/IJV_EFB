@@ -135,6 +135,19 @@ test('sends a signed load sheet by ACARS before the pushback', async t => {
   await ask('IJV0100', '', sheet('d')); await ask('IJV0100', '', { id: 'd', off: true, out: true }); const l = await log(); assert.deepEqual(l.map(m => m.st), ['sent', 'off', 'sent', 'late', 'err', 'late']); // the log of OCC
   assert.deepEqual([l[0].cs, l[0].by, l[0].net, l[0].text === sent[0][3], l[0].sent > l[0].made, l[1].sent], ['GIA420', 'IJV0100', 'VATSIM', true, true, 0]);
 });
+test('keeps the data of a pilot for all own devices', async t => {
+  t.mock.method(globalThis, 'fetch', async (u, o) => Response.json({ data: { username: o.headers.Authorization.split('-')[1] } }));
+  const db = new Map(), env = { PILOTS: { get: async i => structuredClone(db.get(i) || null), put: async (i, d) => db.set(i, structuredClone(d)) }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } };
+  const ask = async (id, body, e = env) => { const r = await worker.fetch(new Request('http://efb/api/state', { method: 'POST', headers: id ? { Authorization: 'Bearer statekey-' + id } : {}, body: JSON.stringify(body) }), e); return { ...await r.json(), code: r.status }; };
+  assert.equal((await ask('', { e: '', k: {}, put: {} })).code, 403); assert.equal((await ask('IJV0008', { e: '', k: {}, put: {} }, { ...env, PILOTS: null })).code, 503); assert.equal((await ask('IJV0008', { e: '', k: {}, put: { __proto__x: 'a' } })).code, 400);
+  const a = await ask('IJV0008', { e: '', k: {}, put: { g: 'lost' } }); assert.deepEqual([a.id, a.k, a.get], ['IJV0008', {}, {}]); // the first answer only gives the mark
+  const e = a.e; assert.deepEqual((await ask('IJV0008', { e, k: {}, put: { g: '1', 'f:x': 'PC' } })).k, { g: 1, 'f:x': 1 });
+  assert.deepEqual((await ask('IJV0008', { e: '', k: {}, put: {} })).get, { g: [1, '1'], 'f:x': [1, 'PC'] }); // tablet
+  assert.deepEqual((await ask('IJV0008', { e, k: { g: 1, 'f:x': 1 }, put: { 'f:x': 'tablet' } })).k, { 'f:x': 2 });
+  const c = await ask('IJV0008', { e, k: { g: 1, 'f:x': 1 }, put: { 'f:x': 'old PC', g: '2' } }); assert.deepEqual([c.k, c.get], [{ g: 2 }, { 'f:x': [2, 'tablet'] }]);
+  await ask('IJV0008', { e, k: { 'f:x': 2 }, put: { 'f:x': null } }); assert.deepEqual((await ask('IJV0008', { e, k: { g: 2, 'f:x': 2 }, put: {} })).get, { 'f:x': [3, null] });
+  assert.deepEqual((await ask('IJV0300', { e, k: {}, put: { g: 'no' } })).get, {}); assert.equal(db.get('IJV0008').k.g[1], '2'); // another pilot
+});
 test('keeps the parking stands of each day for OCC', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 26, 9) }); const db = new Map(), day = (d, l) => l.map(([f, o, s]) => `<tr valign="top"><td>${[d, f, o, '', '', '', s, '', '', '', ''].join('</td><td>')}</td></tr>`).join(''); let page = '', reads = 0;
   t.mock.method(globalThis, 'fetch', async (u, o) => {

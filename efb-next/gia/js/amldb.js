@@ -37,7 +37,7 @@ const amlLate = d => {
 function amlDb() { const s = localStorage.getItem(AMLKEY); if (s !== amlC.s || !amlC.d) { amlC.d = amlParse(s); amlC.s = s; } return amlLate(amlC.d); }
 function amlEdit(fn) { // reads the newest state, changes it and saves it; false = not saved
   const d = amlLate(amlParse(localStorage.getItem(AMLKEY))), r = fn(d);
-  try { localStorage.setItem(AMLKEY, JSON.stringify(d)); return r ?? true; } catch (e) { toast('Data could not be saved in this browser'); return false; }
+  try { localStorage.setItem(AMLKEY, JSON.stringify(d)); if (typeof SYNC !== 'undefined') SYNC.touch(); return r ?? true; } catch (e) { toast('Data could not be saved in this browser'); return false; }
 }
 const amlPages = (reg, ...st) => amlDb().pages.filter(p => p.reg === reg && (!st.length || st.includes(p.st)));
 const amlSeq = n => n == null ? '--' : String(n % 100).padStart(2, '0');

@@ -1,5 +1,5 @@
 // Third dispatch source: the pilot's own OFP as a PDF in the Garuda company layout. The file is read in the browser and never sent anywhere.
-// The text of the OFP pages is kept as printed, with the names (user, 2026-12-26), only in this browser. The file itself is not kept.
+// The names of the crew and the dispatcher and the file itself are not kept.
 'use strict';
 const PSTR = String.raw`\((?:\\[\s\S]|[^\\()]|\((?:\\[\s\S]|[^\\()])*\))*\)`;
 const pdfStr = s => s.slice(1, -1).replace(/\\([0-7]{1,3}|[\s\S])/g, (_, c) => /[0-7]/.test(c) ? String.fromCharCode(parseInt(c, 8) & 255) : { n: '\n', r: '', t: ' ', '\n': '' }[c] ?? c);
@@ -38,15 +38,6 @@ async function pdfPages(buf) {
   return pages;
 }
 const pdfRows = p => { const out = []; let y = null; for (const [q, , s] of p) { if (q === y) out[out.length - 1] += ' ' + s; else out.push(s); y = q; } return out; };
-
-// The printed OFP: per page [distance from the top, x, text] in points. Pages with a picture only (header and footer) are left out
-const pdfRaw = brief => brief.filter(p => p.length > 2).map(p => p.map(([y, x, s]) => [Math.round(((p.some(q => q[1] > 595) ? 595 : 842) - y) * 10) / 10, Math.round(x), s.trimEnd()]).filter(q => q[2].trim()));
-function rawPages(f) { // the same text, only the name of the captain is the one that the pilot has entered
-  // a name can go on in the next line or on the next page: the line ends and the page numbers between its words stay
-  const o = f.o, c = cptOf(f).toUpperCase(), gap = '(\\s+(?:(?:GARUDA INDONESIA BRIEF )?PAGE \\d+ OF \\d+\\s+)*)', all = o.raw.flat().map(q => q[2]).join('\n'); let i = 0;
-  const l = (o.cap0 && c !== o.cap0 ? all.replace(new RegExp(o.cap0.split(/\s+/).map(w => w.replace(/[^\w]/g, '\\$&')).join(gap), 'g'), (m, ...g) => c + g.filter(x => typeof x === 'string' && /^\s+/.test(x) && x.includes('\n') && x !== all).join('')) : all).split('\n');
-  return o.raw.map(p => p.map(q => [q[0], q[1], l[i++]]));
-}
 
 // Company OFP -> the same flight plan object as parseSimbrief in ofp.js
 const PDFTYPE = ['B738', 'B38M', 'A332', 'A333', 'A339', 'B77W'], PDFMON = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC';
@@ -128,7 +119,7 @@ function parseOfp(pages) {
   const good = altns.filter(a => a.lat != null), toc = wps.find(w => w.id === 'TOC') || wps.reduce((a, b) => b.fl > a.fl ? b : a), top = Math.max(...wps.map(w => w.fl)), crz = g(/CRZ-(\S+)/), sch = T.match(/CLB-(\S+) +CRZ-\S+ +DSC-(\S+)/);
   const sum = [...T.matchAll(/^(\S+) +\d{6} +(\d{6}) +(\d\d:\d\d) +(\d{3})\s*$/gm)], lvls = [0, 1, 2].map(i => i && sum[i] ? { ci: crz.replace(/\D/g, ''), burn: +sum[i][2], time: sHm(sum[i][3]), fl: +sum[i][4] - top + toc.fl } : null), corr = T.match(/IN TOW (\d+)KGS\/(\d+)KGS/), pf = T.match(/TRIPF INCL +([+-]?[\d.]+)PCT (\w+)/);
   // ATC flight plan without the name in item 19, or the name behind the remarks
-  const foo = T.match(/FOO\. +(\S.*?) +- +(\d+)/); let fpl = g(/^(\(FPL-[\s\S]*?\))\s*$/m); const cap = g(/PILOT IN COMMAND +: +CAPT\. (.+)/).trim(); if (cap) fpl = fpl.replace(new RegExp(cap.replace(/[^\w\s]/g, '.').split(/\s+/).join('\\s+'), 'g'), ''); fpl = fpl.replace(/\bC\/(?=[^\n]*\n?[^\n]*\)$)[\s\S]*\)$/, ')').replace(/\n [A-Z .']+\)$/, ')').replace(/\s*\)$/, ')');
+  let fpl = g(/^(\(FPL-[\s\S]*?\))\s*$/m); const cap = g(/PILOT IN COMMAND +: +CAPT\. (.+)/).trim(); if (cap) fpl = fpl.replace(new RegExp(cap.replace(/[^\w\s]/g, '.').split(/\s+/).join('\\s+'), 'g'), ''); fpl = fpl.replace(/\bC\/(?=[^\n]*\n?[^\n]*\)$)[\s\S]*\)$/, ')').replace(/\n [A-Z .']+\)$/, ')').replace(/\s*\)$/, ')');
   const f15 = fpl.match(/^-[NKM]\d{3,4}[FASM]\d{3,4} ([\s\S]*?)\n-/m)?.[1] || '', clock = '(\\d\\d:\\d\\d)Z', min = g(/DIVERSION TIME: (\d+)/), yes = /ETOPS FLIGHT: +YES/.test(T), era = (T.match(/ETOPS ALTERNATE:([ A-Z]*)/)?.[1] || '').trim().split(/\s+/).filter(Boolean);
   let etops = 0;
   if (yes) {
@@ -141,10 +132,10 @@ function parseOfp(pages) {
   }
   const own = [rt[1], rt[2], ...good.map(a => a.icao)], more = k => [...new Set([...wx.filter(x => k.test(x.k)).map(x => x.icao), ...(k.test('ENROUTE') ? era : [])])].filter(i => !own.includes(i)).map(i => { const a = ap(i); return { icao: i, iata: a.iata, name: a.name, rwy: '', metar: a.metar, taf: a.taf, notams: nt.apt[i] || null }; });
   const rmk = g(/13\. REMARKS:([\s\S]*?)\nI HEREBY/).replace(/\s+/g, ' ').trim();
-  const o = { src: 'OFP PDF', gen, airac: '', release: String(num(g(/REV NBR (\d+)/)) || 1), from, to, altns: good, raw: pdfRaw(brief), route: f15.replace(/\/[NKM]\d{3,4}[FASM]\d{3,4}/g, '').replace(/\s+/g, ' ').trim(), fl: toc.fl, steps: '', ci: /^CI/.test(crz) ? String(num(crz.slice(2))) : '', mach: /^M/.test(crz) ? '.' + crz.slice(1) : '',
+  const o = { src: 'OFP PDF', gen, airac: '', release: String(num(g(/REV NBR (\d+)/)) || 1), from, to, altns: good, route: f15.replace(/\/[NKM]\d{3,4}[FASM]\d{3,4}/g, '').replace(/\s+/g, ' ').trim(), fl: toc.fl, steps: '', ci: /^CI/.test(crz) ? String(num(crz.slice(2))) : '', mach: /^M/.test(crz) ? '.' + crz.slice(1) : '',
     dist: num(g(/ROUTE DIST +(\d+)/)) || last.dt, gc: num(g(/G\/C DIST \S+ +(\d+)/)), wc: pm(g(/AVG COMP ([PM]\d+)/) || 'P0'), tas: num(g(/AVG\.TAS +\d+ \/ (\d+)/)), std, sta, ete, taxi: Math.max(0, blk - ete), pax, px, bags: seats, cargo, frt: 1, payload: pld, pw, bw,
     f: { taxi, trip, cont, altn, res, add, hold, tank, disc, block, tkof, land: tkof - trip }, ft: { cont: tc, res: tr, add: td, hold: th, tank: tt, altn: ta, disc: ti, end: te }, wt: { dow: ezf - pld, zfw: ezf, mzfw: lim('EZF'), tow: ezf + tkof, mtow: lim('ETW'), lw: ezf + tkof - trip, mlw: lim('ELW') },
-    wps, etops, era, tlr: null, rid: g(/REF PLAN (\d+)/), perf: pf ? Math.abs(+pf[1]) * (pf[2] === 'LOW' ? -1 : 1) : 0, lvls, corr: corr ? [+corr[1], +corr[2]] : [null, null], eta: sta, blk, rmk: rmk === 'NONE' ? '' : rmk, prof: sch ? [sch[1], crz, sch[2]] : null, fpl, dx: foo ? { name: foo[1], id: foo[2] } : '', cpt: cap, cap0: cap, pk: { toa: more(/TAKE ?OFF/), era: more(/ENROUTE/), firs: nt.firs, cut: nt.cut } };
+    wps, etops, era, tlr: null, rid: g(/REF PLAN (\d+)/), perf: pf ? Math.abs(+pf[1]) * (pf[2] === 'LOW' ? -1 : 1) : 0, lvls, corr: corr ? [+corr[1], +corr[2]] : [null, null], eta: sta, blk, rmk: rmk === 'NONE' ? '' : rmk, prof: sch ? [sch[1], crz, sch[2]] : null, fpl, dx: '', cpt: '', pk: { toa: more(/TAKE ?OFF/), era: more(/ENROUTE/), firs: nt.firs, cut: nt.cut } };
   return { no: r[1], callsign: r[1], type, reg: r[8], o };
 }
 function ofpDate(o, day) { // the same flight on another date; clock times stay
@@ -165,5 +156,5 @@ function pdfHas(o) { // what the PDF holds
 }
 function pdfConfirm(h) {
   const o = h.o, old = o.sta < Date.now(); let day = Math.floor(o.std / 864e5) * 864e5; if (old) { day = Math.floor(Date.now() / 864e5) * 864e5; if (day + o.std % 864e5 < Date.now()) day += 864e5; }
-  dialog(`${h.callsign} ${o.from.icao}–${o.to.icao}`, `<p>${esc(h.reg)} · ${esc(h.type)} · ETD ${hm(o.std)} UTC · FL${o.fl} · block fuel ${n0(o.f.block)} kg<br>${o.wps.length} waypoints, OFP of ${dmy(o.std)}, EDNO ${esc(p2(num(o.release)))}</p>${field('Flight date (UTC)', 'date', iso(day), 'type="date"')}${field('Captain', 'cpt', o.cpt, 'maxlength="40"')}<p class="mu sm">The OFP is shown as printed. Type your own name to replace the captain, here or later on the crew page.</p><p class="mu sm">${old ? 'This OFP is for a past date, so the next possible date is filled in. ' : ''}${pdfHas(o)}</p><p id="im" class="bad sm"></p>`, [['Cancel'], ['Import', 'p', v => { const d = Date.parse(v.date + 'T00:00Z'); if (isNaN(d)) { $('#im').textContent = 'Enter the date.'; return false; } ofpDate(o, d); const cpt = String(v.cpt || '').trim() || o.cpt; $('#im').className = 'mu sm'; $('#im').textContent = 'Loading…'; pdfLive(o).then(() => { if ($('#im')) { takeSb(h); U.put.cpt = cpt; save(); render(); } }); return false; }]]);
+  dialog(`${h.callsign} ${o.from.icao}–${o.to.icao}`, `<p>${esc(h.reg)} · ${esc(h.type)} · ETD ${hm(o.std)} UTC · FL${o.fl} · block fuel ${n0(o.f.block)} kg<br>${o.wps.length} waypoints, OFP of ${dmy(o.std)}, EDNO ${esc(p2(num(o.release)))}</p>${field('Flight date (UTC)', 'date', iso(day), 'type="date"')}<p class="mu sm">${old ? 'This OFP is for a past date, so the next possible date is filled in. ' : ''}${pdfHas(o)}</p><p id="im" class="bad sm"></p>`, [['Cancel'], ['Import', 'p', v => { const d = Date.parse(v.date + 'T00:00Z'); if (isNaN(d)) { $('#im').textContent = 'Enter the date.'; return false; } ofpDate(o, d); $('#im').className = 'mu sm'; $('#im').textContent = 'Loading…'; pdfLive(o).then(() => { if ($('#im')) { setSrc('pdf'); takeSb(h); } }); return false; }]]);
 }

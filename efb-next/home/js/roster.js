@@ -138,7 +138,7 @@ function rMake(from, d1, fleet, seed, busy) { // new items for the days from ...
 
 // ---- data of the pilot, one record per IJV ID in this browser ----
 const RDB = () => read(RKEY) || {}, rGet = () => ({ fleet: '737', pos: 'FO', cov: {}, plan: [], log: [], book: [], ap: {}, at: 0, ...RDB()[ijvId()] });
-function rPut(o) { const all = RDB(), id = ijvId(); if (!id) return false; all[id] = { ...rGet(), ...o }; try { localStorage.setItem(RKEY, JSON.stringify(all)); return true; } catch (e) { toast('Data could not be saved in this browser'); return false; } }
+function rPut(o) { const all = RDB(), id = ijvId(); if (!id) return false; all[id] = { ...rGet(), ...o }; try { localStorage.setItem(RKEY, JSON.stringify(all)); SYNC.touch(); return true; } catch (e) { toast('Data could not be saved in this browser'); return false; } }
 // The roster covers at least the next 30 days, by whole months. A month is made once; the pilot can make it again or remove it. Duties that had to give way to a booking are replaced.
 function rAuto(now = Date.now()) {
   let R = rGet(), made = 0; const t = rDay(now) + 1, id = ijvId(), was = {}; if (!id) return;

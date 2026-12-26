@@ -312,6 +312,21 @@ async function aircraft(req, env) {
   }).catch(e => { console.error(e); return stop(500, 'The server could not save the database'); });
   acJob = job; return job;
 }
+// Data of one pilot for all own devices (js/sync.js). Only the pilot can reach them: the ID comes from the own vAMSYS key. env.PILOTS keeps { e, k: { part: [number, text or null] } } per ID.
+// body: e = mark of the record, k = numbers that the device knows, put = its changes. A change of an older number is refused and the newer part is sent instead
+const stJobs = new Map();
+async function state(req, env) {
+  if (!env.PILOTS) return stop(503, 'not set up'); let who; try { who = await pilot(req, env); } catch (e) { return stop(500, 'No connection to vAMSYS'); } if (!/^[A-Z]{3}\d{1,6}$/.test(who.id)) return stop(403, 'Sign in with vAMSYS first');
+  const b = await req.json().catch(() => null), obj = x => x && typeof x === 'object' && !Array.isArray(x); if (!obj(b) || !obj(b.k) || !obj(b.put) || Object.entries(b.put).some(([k, v]) => !/^[a-z](:[\w.-]{1,80})?$/.test(k) || v !== null && typeof v !== 'string')) return stop(400, 'bad request');
+  const job = (stJobs.get(who.id) || Promise.resolve()).then(async () => { // one change after the other
+    let d = await env.PILOTS.get(who.id), save = !d; d ||= { e: crypto.randomUUID(), k: {} }; const same = b.e === d.e, k = {}, get = {}, no = x => d.k[x]?.[0] || 0, knows = x => Number(b.k[x]) || 0;
+    if (same) for (const [x, v] of Object.entries(b.put)) if (no(x) === knows(x)) { d.k[x] = [no(x) + 1, v]; k[x] = no(x); save = true; }
+    for (const x in d.k) if (!(x in k) && (!same || no(x) !== knows(x))) get[x] = d.k[x];
+    if (save) { if (Object.keys(d.k).length > 10000 || Object.values(d.k).reduce((s, x) => s + (x[1]?.length || 0), 0) > 12e6) return stop(413, 'too much data'); await env.PILOTS.put(who.id, d); }
+    return json(JSON.stringify({ id: who.id, e: d.e, k, get }), 200, 'no-store');
+  }).catch(e => { console.error('state', e.message); return stop(500, 'The server could not save the data'); });
+  stJobs.set(who.id, job); job.then(() => { if (stJobs.get(who.id) === job) stJobs.delete(who.id); }); return job;
+}
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -322,6 +337,7 @@ export default {
     if (url.pathname === '/api/aircraft-log') return req.method === 'GET' ? aircraftLog(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/aircraft-state') return req.method === 'GET' || req.method === 'POST' ? aircraftState(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/aircraft') return req.method === 'GET' || req.method === 'POST' ? aircraft(req, env) : stop(405, 'bad request');
+    if (url.pathname === '/api/state') return req.method === 'POST' ? state(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/telex') return req.method === 'GET' || req.method === 'POST' ? telex(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/loadsheet') return req.method === 'GET' || req.method === 'POST' ? loadsheet(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/stands') return req.method === 'GET' ? standTable(req, env, url) : stop(405, 'bad request');
