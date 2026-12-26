@@ -16,7 +16,7 @@ To use the Operations client of the current EFB, start it with that `.env`:
 docker compose --env-file /opt/ijv-efb/.env up -d --build
 ```
 
-`server.mjs` serves the files and hands every request to `worker.mjs`, which relays public weather data and, with a key, reads vAMSYS.
+`server.mjs` serves the files and hands every request to `worker.mjs`, which relays public weather data and, with a key, reads vAMSYS. `data/ijv-aircraft.json` is the aircraft database of OCC: `/api/aircraft` gives it to staff only, so keep it out of `home/` and `gia/`, which are public.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

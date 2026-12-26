@@ -82,3 +82,13 @@ test('lets any number of staff use the telex of OCC', async t => {
   assert.deepEqual(polls, [['vatsim', 'DISPATCH'], ['ivao', 'IJV0001']]); assert.ok(all.data.some(m => !m.out && m.text === 'FOR DISPATCH' && m.st === 'DISPATCH' && m.net === 'VATSIM'));
   refuse = true; const r = await ask('IJV0001', '', { to: 'GIA714', text: 'X' }); assert.equal(r.status, 500); assert.equal((await r.json()).error, 'The name IJVOPS is in use with another logon code. Choose another name');
 });
+test('gives the aircraft database to staff only', async t => {
+  let who = 'IJV0001'; const real = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (u, o) => String(u).startsWith('http://127.0.0.1') ? real(u, o) : Response.json({ data: { username: who } }));
+  const get = (p, k) => fetch(at + p, { headers: k ? { Authorization: 'Bearer ' + k } : {} });
+  const staff = (await import('node:fs')).readFileSync(new URL('home/js/config.js', import.meta.url), 'utf8').match(/STAFF = \[\s*'(\w+)'/)[1];
+  who = staff; const r = await get('/api/aircraft', 'actest-staff'); assert.equal(r.status, 200); const j = await r.json(); assert.ok(j.ac.length > 50 && j.ac.every(a => a.reg));
+  who = 'IJV99999'; assert.equal((await get('/api/aircraft', 'actest-pilot')).status, 403);
+  assert.equal((await get('/api/aircraft')).status, 403);
+  for (const p of ['/data/ijv-aircraft.json', '/ijv-aircraft.json', '/gia/../data/ijv-aircraft.json', '/%2e%2e/data/ijv-aircraft.json']) assert.equal((await get(p)).status, 404, p);
+});

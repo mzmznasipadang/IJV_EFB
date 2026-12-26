@@ -3,6 +3,7 @@ WORKDIR /app
 COPY server.mjs server.test.mjs worker.mjs ./
 COPY home/ home/
 COPY gia/ gia/
+COPY data/ data/
 RUN node --test
 USER node
 EXPOSE 8080
