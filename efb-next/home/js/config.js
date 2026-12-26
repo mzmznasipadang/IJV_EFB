@@ -1,0 +1,20 @@
+// Settings of the IJV home page.
+'use strict';
+const VERSION = '1.0';
+// Client ID of the Pilot API client in vAMSYS (Orwell, Settings, API, API v3). This is a public number, not a secret.
+// Empty: nobody can sign in on the web; on localhost the test mode is left.
+const VAMSYS_CLIENT = '';
+// vAMSYS bookings give aerodromes as vAMSYS numbers. The route is taken from the SimBrief plan with the same call sign;
+// numbers entered here are used when there is no such plan, for example { 217: 'WIII', 218: 'WADD' }.
+const VAMSYS_AIRPORTS = {};
+// Airlines by the first three letters of the call sign. ready: false shows the icon with a note that it is not available yet.
+const AIRLINES = {
+  GIA: { name: 'vGIA', path: 'gia/', store: 'vgia-efb-1', ready: true, c: ['#232b36', '#10151c'], logo: '<svg class="lg" viewBox="0 2860 6700 2490" fill="#fff" aria-hidden="true"><path fill="#45B5C6" d="M0 3542l300 0c80,0 122,36 146,110l424 1240 440 -1350 370 0 -640 1761 -380 0 -560 -1590c-32,-92 -60,-128 -100,-171z"/><path transform="translate(1830 0)" d="M1454 5315c-142,19 -227,26 -365,26 -362,0 -592,-109 -767,-280 -256,-254 -322,-676 -322,-940 0,-213 36,-631 378,-953 158,-148 404,-274 773,-274 329,0 487,94 487,94l61 218c-13,-6 -183,-104 -466,-104 -581,0 -825,399 -825,1020 0,939 457,1013 716,1013 184,0 258,-29 258,-29l0 -933 -202 0c-136,0 -194,21 -194,21l29 -189 746 0 0 1243c-122,32 -187,51 -309,67z"/><path transform="translate(-6830 0)" d="M10878 5303c-73,0 -117,-31 -117,-120l0 -2078c0,-131 -101,-181 -101,-181l340 0c101,0 146,49 146,122l0 2258 -270 0z"/><path transform="translate(4550 0)" d="M820 2924l330 0c78,0 118,34 144,104l856 2275 -290 0c-82,0 -120,-34 -146,-108l-140 -395 -1010 0 -178 503 -386 0 820 -2379zM1070 3400l-390 1100 780 0 -390 -1100z"/></svg>' },
+  CTV: { name: 'vCTV', path: 'ctv/', ready: false, c: ['#4fae3c', '#1d6b2c'] },
+  PAS: { name: 'vPAS', path: 'pas/', ready: false, c: ['#d8343f', '#83142b'] },
+  SJY: { name: 'vSJY', path: 'sjy/', ready: false, c: ['#2f6fd0', '#1a3577'] }
+};
+// IJV IDs that may open OCC, MCC and Safety Suite, for example ['IJV0001', 'IJV0002']. The ID comes from the vAMSYS sign-in
+// (on localhost also from the test mode). The check runs in the browser: it hides the pages, but data kept on a server must be protected there. Empty: open with any ID on localhost, closed on the web.
+const STAFF = ['IJV0002', 'IJV0003', 'IJV0007', 'IJV0008', 'IJV0009', 'IJV0010', 'IJV0011', 'IJV0012', 'IJV0013', 'IJV0015', 'IJV0024', 'IJV0026', 'IJV0059', 'IJV0101', 'IJV0126', 'IJV0129', 'IJV0166', 'IJV0233'];
+const CHARTS = 'https://charts.navigraph.com/';

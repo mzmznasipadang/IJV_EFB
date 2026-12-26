@@ -1,0 +1,201 @@
+// IJV EFB on Cloudflare Pages (copied to dist/_worker.js). All pages are static files. The code relays the public WAFS SIGWX files of the
+// NOAA Aviation Weather Center, which a browser cannot read from there itself, and the data of the weather page (wxData), and gives the live flights of vAMSYS to IJV staff
+// and the last flights of an aircraft to signed-in pilots. MCC staff can take an aircraft out of service in vAMSYS and return it.
+// Secrets of the Pages project (never in a file): VAMSYS_OPS_ID and VAMSYS_OPS_SECRET, the client of the vAMSYS Operations API.
+// VAMSYS_WRITE = on allows the only change this server ever makes in vAMSYS (aircraft in or out of service); without it everything is read only.
+const json = (body, status, cache) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': cache } });
+const stop = (status, why) => json(JSON.stringify({ error: why }), status, 'no-store');
+
+async function sigwx(url) { // the address is fixed, only date, model run, forecast hour and product can be chosen
+  const q = k => url.searchParams.get(k) || '', d = q('d'), r = q('r'), f = q('f'), k = q('k');
+  if (!/^20\d{6}$/.test(d) || !/^(00|06|12|18)$/.test(r) || !/^[0-4]\d$/.test(f) || !/^(CB|TURB|ICING|JET|TROP|TC|VOLC|RAD)$/.test(k)) return stop(400, 'bad request');
+  try {
+    const a = await fetch(`https://aviationweather.gov/data/products/autosigwx/${d}/${d}_${r}_F${f}_sigwx_hi_${k}.geojson`, { headers: { 'User-Agent': 'weather-relay/1.0' }, cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 1800, '400-599': 0 } } });
+    if (!a.ok) return stop(502, 'no data');
+    const body = await a.text(); JSON.parse(body); return json(body, 200, 'public, max-age=900');
+  } catch (e) { return stop(502, 'no data'); }
+}
+
+// Weather page of vGIA: METAR and TAF of one aerodrome (Indonesia from BMKG, all others and gaps from NOAA), wind and temperature of the GFS model (GRIB2, 1 degree)
+// and the volcanic ash advisories of all VAACs from the NOAA text server. Same work in .claude/wxdata.ps1
+const WXUA = { headers: { 'User-Agent': 'weather-relay/1.0' } }, wxGet = (u, ttl) => fetch(u, { ...WXUA, cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ttl, '400-599': 0 } } });
+async function wxMetar(id) {
+  const o = { icao: id, src: '', metar: '', taf: '' }, clean = s => String(s || '').replace(/\s+/g, ' ').replace(/=\s*$/, '').trim();
+  if (/^W[AIR]/.test(id)) try { const r = await wxGet(`https://inasiam.bmkg.go.id/api/v1/opmet/${id}?active=true`, 300), j = r.ok ? await r.json() : null; o.metar = clean(j?.speci?.raw && !(j?.metar?.validFrom > j.speci.validFrom) ? j.speci.raw : j?.metar?.raw); o.taf = clean(j?.taf?.raw); if (o.metar || o.taf) o.src = 'BMKG'; } catch (e) { /* NOAA below */ }
+  if (!o.metar || !o.taf) try { const r = await wxGet(`https://aviationweather.gov/api/data/metar?ids=${id}&format=json&taf=true`, 300), j = r.status === 200 ? (await r.json())[0] : null; let n = 0; if (!o.metar && j?.rawOb) { o.metar = clean(j.rawOb); n = 1; } if (!o.taf && j?.rawTaf) { o.taf = clean(j.rawTaf); n = 1; } if (n) o.src = o.src ? o.src + ' and NOAA' : 'NOAA'; } catch (e) { if (!o.src) throw e; }
+  return o;
+}
+async function wxVaac() {
+  const base = 'https://tgftp.nws.noaa.gov/data/raw/fv/', h = await (await wxGet(base, 600)).text(), M = 'JanFebMarAprMayJunJulAugSepOctNovDec', l = [];
+  for (const m of h.matchAll(/href="(fv[a-z]{2}\d\d\.[a-z]{4}\.[a-z0-9.]*txt)"[\s\S]{0,120}?(\d{2})-(\w{3})-(\d{4}) (\d\d):(\d\d)/g)) { const t = Date.UTC(+m[4], M.indexOf(m[3]) / 3, +m[2], +m[5], +m[6]); if (Date.now() - t < 864e5) l.push([t, m[1]]); }
+  if (!/fv[a-z]{2}\d\d\./.test(h)) throw new Error('no data'); const r = await Promise.all(l.sort((a, b) => b[0] - a[0]).slice(0, 30).map(async ([, n]) => { try { const x = await wxGet(base + n, 600); return x.ok ? (await x.text()).slice(0, 6000) : ''; } catch (e) { return ''; } })); return r.filter(Boolean);
+}
+async function wxData(url) {
+  const q = k => url.searchParams.get(k) || '', k = q('k');
+  try {
+    if (k === 'metar') return /^[A-Z]{4}$/.test(q('id')) ? json(JSON.stringify(await wxMetar(q('id'))), 200, 'public, max-age=120') : stop(400, 'bad request');
+    if (k === 'vaac') return json(JSON.stringify(await wxVaac()), 200, 'public, max-age=600');
+    if (k === 'wind') {
+      const d = q('d'), r = q('r'), f = q('f'), lv = q('lv'); if (!/^20\d{6}$/.test(d) || !/^(00|06|12|18)$/.test(r) || !/^0[0-4]\d$/.test(f) || !/^(150|200|250|300|350|400|500|600|700)$/.test(lv)) return stop(400, 'bad request');
+      const a = await wxGet(`https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_1p00.pl?dir=%2Fgfs.${d}%2F${r}%2Fatmos&file=gfs.t${r}z.pgrb2.1p00.f${f}&var_TMP=on&var_UGRD=on&var_VGRD=on&lev_${lv}_mb=on&subregion=&toplat=78&leftlon=0&rightlon=359&bottomlat=-78`, 21600), b = a.ok ? await a.arrayBuffer() : null;
+      if (!b || b.byteLength < 1000 || new TextDecoder().decode(b.slice(0, 4)) !== 'GRIB') return stop(502, 'no data'); return new Response(b, { headers: { 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=21600' } });
+    }
+    return stop(400, 'bad request');
+  } catch (e) { return stop(502, 'no data'); }
+}
+
+const VAMSYS = 'https://vamsys.io', staffKeys = new Map(), names = new Map();
+let ops = { key: '', until: 0 }, live = { at: 0, data: null }, namesAt = 0;
+
+async function pilot(req, env) { // the vAMSYS key of the pilot is checked at vAMSYS, the ID against STAFF in js/config.js
+  const a = req.headers.get('Authorization') || ''; if (!/^Bearer \S{10,4000}$/.test(a)) return { id: '', ok: false };
+  const now = Date.now(), known = staffKeys.get(a); if (known && known.until > now) return known;
+  const r = await fetch(VAMSYS + '/api/v3/pilot/profile', { headers: { Authorization: a, Accept: 'application/json' } }); if (r.status !== 401 && r.status !== 403 && !r.ok) throw new Error('profile');
+  const id = r.ok ? String((await r.json()).data?.username || '').toUpperCase() : '', list = (await (await env.ASSETS.fetch(new URL('/js/config.js', req.url))).text()).match(/^const STAFF = \[(.*)\];/m)?.[1].match(/[A-Z]{3}\d+/g) || [];
+  if (staffKeys.size > 200) staffKeys.clear(); const p = { id, ok: !!id && list.includes(id), until: now + 3e5 }; staffKeys.set(a, p); return p;
+}
+const isStaff = async (req, env) => (await pilot(req, env)).ok;
+async function opsGet(env, path, put) {
+  if (ops.until < Date.now()) {
+    const r = await fetch(VAMSYS + '/oauth/token', { method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.VAMSYS_OPS_ID, client_secret: env.VAMSYS_OPS_SECRET, scope: '*' }) }), j = r.ok ? await r.json() : null;
+    if (!j?.access_token) throw new Error('sign-in'); ops = { key: j.access_token, until: Date.now() + (j.expires_in - 300) * 1000 };
+  }
+  const r = await fetch(VAMSYS + '/api/v3/operations' + path, { method: put ? 'PUT' : 'GET', headers: { Authorization: 'Bearer ' + ops.key, Accept: 'application/json', ...(put ? { 'Content-Type': 'application/json' } : {}) }, body: put ? JSON.stringify(put) : undefined }); if (r.status === 401) ops.until = 0; if (!r.ok) throw new Error('status ' + r.status); return put ? null : r.json();
+}
+async function liveFlights(req, env) { // answers are kept for 30 s, because vAMSYS allows 100 requests a minute for the whole airline
+  if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
+  try {
+    if (!await isStaff(req, env)) return stop(403, 'staff only');
+    if (Date.now() - live.at > 30000) live = { at: Date.now(), data: (await opsGet(env, '/flight-map')).data || [] };
+    const users = [...new Set(live.data.map(f => f.pilot?.username).filter(Boolean))];
+    if (users.some(u => !names.has(u)) && Date.now() - namesAt > 6e5) { // the flight map has no names, the pilot list has
+      namesAt = Date.now(); try { for (let c = '', i = 0; i < 20; i++) { const j = await opsGet(env, '/pilots?page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : '')); for (const p of j.data || []) names.set(p.username, p.name); c = j.meta?.next_cursor; if (!c) break; } } catch (e) { /* the ID is shown instead */ }
+    }
+    return json(JSON.stringify({ at: live.at, data: live.data, names: Object.fromEntries(users.filter(u => names.has(u)).map(u => [u, names.get(u)])) }), 200, 'no-store');
+  } catch (e) { return stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
+
+// Position of every aircraft = arrival aerodrome of its last PIREP. The work is done in steps of 12 requests (limits of vAMSYS and of Cloudflare); more = ask again
+const P = { at: 0, regsAt: 0, regs: new Map(), fleet: new Map(), last: new Map(), ap: new Map(), top: 0, jobs: [] };
+async function posStep(env, j) {
+  const page = (p, c) => opsGet(env, p + 'page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : ''));
+  if (j.k === 'ap') { try { const d = (await opsGet(env, '/airports/' + j.id)).data || {}; P.ap.set(j.id, { icao: d.icao || d.iata || '', name: d.name || '' }); } catch (e) { if (e.message !== 'status 404') throw e; P.ap.set(j.id, { icao: '', name: '' }); } return; }
+  if (j.k === 'fleet') { const r = await page('/fleet?', j.c), next = r.meta?.next_cursor; if (next) P.jobs.unshift({ k: 'fleet', c: next }); for (const f of r.data || []) P.jobs.unshift({ k: 'ac', f: f.id }); return; }
+  if (j.k === 'ac') { const r = await page('/fleet/' + j.f + '/aircraft?', j.c), next = r.meta?.next_cursor; for (const a of r.data || []) { P.fleet.set(a.id, j.f); P.regs.set(a.id, String(a.registration || '').toUpperCase().replace(/[^A-Z0-9]/g, '')); } if (next) P.jobs.unshift({ ...j, c: next }); return; }
+  const r = await page('/pireps?sort=-id&', j.c); let end = !r.meta?.next_cursor || j.n >= 15; // newest first
+  for (const p of r.data || []) {
+    if (p.id <= j.stop) { end = true; break; } j.max = Math.max(j.max, p.id); if (!p.aircraft_id || !p.arrival_airport_id || /reject|invalid/i.test(p.status || '') || (P.last.get(p.aircraft_id)?.id || 0) >= p.id) continue;
+    P.last.set(p.aircraft_id, { id: p.id, ap: p.arrival_airport_id, dp: p.departure_airport_id, off: p.off_blocks_time || p.departure_time || '', cs: p.callsign || p.flight_number || '', at: p.on_blocks_time || p.landing_time || p.created_at || '' });
+  }
+  if (!j.stop && [...P.regs.keys()].every(i => P.last.has(i))) end = true;
+  if (!end) P.jobs.unshift({ ...j, n: j.n + 1, c: r.meta.next_cursor }); else { P.top = Math.max(P.top, j.max); for (const i of new Set([...P.last].filter(([a]) => P.regs.has(a)).flatMap(([, v]) => [v.ap, v.dp]))) if (i && !P.ap.has(i)) P.jobs.push({ k: 'ap', id: i }); }
+}
+async function positions(req, env) {
+  if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
+  try {
+    if (!await isStaff(req, env)) return stop(403, 'staff only'); const now = Date.now();
+    if (!P.jobs.length && now - P.at > 6e5) { P.at = now; if (now - P.regsAt > 216e5) { P.regsAt = now; P.jobs.push({ k: 'fleet' }); } P.jobs.push({ k: 'pirep', n: 1, stop: P.top, max: 0 }); }
+    for (let i = 0; i < 12 && P.jobs.length; i++) { const j = P.jobs.shift(); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } }
+    const data = {}; for (const [a, v] of P.last) if (P.regs.get(a) && P.ap.has(v.ap)) data[P.regs.get(a)] = { ...P.ap.get(v.ap), from: P.ap.get(v.dp)?.icao || '', off: v.off, cs: v.cs, at: v.at };
+    return json(JSON.stringify({ more: P.jobs.length > 0, data }), 200, 'no-store');
+  } catch (e) { return stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
+
+// Last flights of one aircraft for the AML of vGIA, from the PIREPs of all pilots: IJV ID only, no names, no points or landing rates. more = ask again
+const LOGS = new Map(), users = new Map(), regJob = () => /^(fleet|ac)$/.test(P.jobs[0]?.k || '');
+async function aircraftLog(req, env, url) {
+  const reg = (url.searchParams.get('reg') || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!/^[A-Z0-9]{4,7}$/.test(reg)) return stop(400, 'bad request');
+  if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
+  try {
+    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); const now = Date.now(), send = o => json(JSON.stringify(o), 200, 'no-store'); let n = 25;
+    if (now - P.regsAt > 216e5 && !P.jobs.some(j => /^(fleet|ac)$/.test(j.k))) { P.regsAt = now; P.jobs.unshift({ k: 'fleet' }); }
+    while (n && regJob()) { n--; const j = P.jobs.shift(); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } }
+    const ids = [...P.regs].filter(([, r]) => r === reg).map(([i]) => i).slice(0, 2); if (!ids.length) return send({ more: regJob(), known: false, data: [] });
+    let e = LOGS.get(reg);
+    if (!e || now - e.at > 6e5) {
+      e = { at: now, rows: [], total: { flights: 0, air: 0 } };
+      for (const i of ids) {
+        n -= 2; e.rows.push(...((await opsGet(env, `/pireps?filter[aircraft_id]=${i}&sort=-id&page[size]=25`)).data || []).filter(p => !/reject|invalid/i.test(p.status || '')));
+        try { const s = (await opsGet(env, `/statistics/aircraft/${i}?from=2000-01-01&to=${new Date(now + 864e5).toISOString().slice(0, 10)}`)).data; if (e.total) { e.total.flights += s.pireps.accepted; e.total.air += s.flightTime.seconds; } } catch (x) { e.total = null; }
+      }
+      if (LOGS.size > 100) LOGS.clear(); LOGS.set(reg, e);
+    }
+    const aps = [...new Set(e.rows.flatMap(p => [p.departure_airport_id, p.arrival_airport_id]))].filter(i => i && !P.ap.has(i)), us = [...new Set(e.rows.map(p => p.pilot_id))].filter(i => i && !users.has(i));
+    for (const i of us.splice(0, Math.max(0, n))) { n--; try { users.set(i, String((await opsGet(env, '/pilots/' + i)).data?.username || '')); } catch (x) { if (x.message !== 'status 404') throw x; users.set(i, ''); } }
+    for (const id of aps.splice(0, Math.max(0, n))) await posStep(env, { k: 'ap', id });
+    const ap = i => P.ap.get(i)?.icao || '';
+    return send({ more: us.length + aps.length > 0, known: true, at: e.at, total: e.total, data: e.rows.map(p => ({ id: p.id, cs: p.callsign || p.flight_number || '', from: ap(p.departure_airport_id), to: ap(p.arrival_airport_id), off: p.off_blocks_time || p.departure_time || p.created_at, block: p.block_length || 0, air: p.flight_length || 0, fuel: p.fuel_used || 0, by: users.get(p.pilot_id) || '' })) });
+  } catch (e) { return stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
+
+// Aircraft in or out of service in vAMSYS, decided by MCC. Out of service = hidden from the pilots (hide_in_phoenix) with one own line in the internal remarks.
+// Lines of others ([MX-AUTO] and [AOG-AUTO] of the tool vamsys-tdz) are never changed and are given back as "held", so that MCC sees them before it decides.
+const MCCTAG = '[MCC]';
+async function aircraftState(req, env, url) {
+  if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
+  try {
+    const who = await pilot(req, env); if (!who.ok) return stop(403, 'staff only'); const post = req.method === 'POST', b = post ? await req.json().catch(() => null) : null;
+    const reg = String((post ? b?.reg : url.searchParams.get('reg')) || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!/^[A-Z0-9]{4,7}$/.test(reg) || post && typeof b.out !== 'boolean') return stop(400, 'bad request'); const write = env.VAMSYS_WRITE === 'on'; if (post && !write) return stop(503, 'read only');
+    const now = Date.now(); let n = 25; if (now - P.regsAt > 216e5 && !P.jobs.some(j => /^(fleet|ac)$/.test(j.k))) { P.regsAt = now; P.jobs.unshift({ k: 'fleet' }); }
+    while (n-- && regJob()) { const j = P.jobs.shift(); try { await posStep(env, j); } catch (e) { P.jobs.unshift(j); throw e; } }
+    if (regJob()) return stop(503, 'loading'); const ids = [...P.regs].filter(([, r]) => r === reg).map(([i]) => i); if (ids.length !== 1) return stop(404, ids.length ? 'double' : 'unknown');
+    const path = `/fleet/${P.fleet.get(ids[0])}/aircraft/${ids[0]}`, get = async () => (await opsGet(env, path)).data; let a = await get();
+    if (post) {
+      const rest = String(a.internal_remarks || '').split('\n').filter(l => l && !l.startsWith(MCCTAG)), note = String(b.note || '').replace(/[^\x20-\x7E]+/g, ' ').trim().slice(0, 120);
+      if (b.out) rest.push(`${MCCTAG} ${note || 'Out of service'} (${who.id}, ${new Date(now).toISOString().slice(0, 16)}Z)`); await opsGet(env, path, { hide_in_phoenix: b.out, internal_remarks: rest.join('\n') || null }); a = await get();
+    }
+    const l = String(a.internal_remarks || '').split('\n'); return json(JSON.stringify({ out: !!a.hide_in_phoenix, mcc: l.find(x => x.startsWith(MCCTAG)) || '', held: l.filter(x => /^\[(MX|AOG)-AUTO\]/.test(x)), write }), 200, 'no-store');
+  } catch (e) { return stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
+
+// Parking stand of a Garuda flight at an Indonesian station, from the public flight schedule of Gapura, for signed-in pilots. The first question of a day (date at
+// the station) reads the list of yesterday and today once and keeps it; everything else that day is answered from there, without a request to Gapura.
+// Kept in the KV database bound as STANDS; without it only in the cache of the Cloudflare location. Same work in .claude/stand.ps1
+const STN = { 7: 'BDO BKS BTH BTJ BWX CGK DHX DJB DTB FLZ GNS HLP JOG KJT KNO PDG PGK PKU PLM PNK SOC SRG SUB TJQ TKG TNJ YIA', 8: 'AAP BDJ BMU BPN DPS KOE LBJ LOP MDC PLW UPG', 9: 'AMQ BIK DJJ MKQ MKW NBX' }, stands = new Map(), standJobs = new Map(), standBad = new Map();
+async function standList(dir, ap, day) { // rows "flight|other aerodrome|stand" of the day and of the day before
+  const flip = s => s.split('-').reverse().join('-'), d1 = flip(day), d0 = flip(new Date(Date.parse(day) - 864e5).toISOString().slice(0, 10)), out = { [d0]: [], [d1]: [] };
+  for (let i = 0, n = 1; i < n; i++) {
+    const r = await fetch(`https://cgk.gapura.id/flightschedule/web/${dir}/${ap.toLowerCase()}/${d0}-00-00/${d1}-23-59/ga/all/all/all/${i * 20}`, { headers: { 'User-Agent': 'flight-info-relay/1.0' } }), h = r.ok ? await r.text() : '', total = h.match(/TOTAL\s*:\s*(\d+)/)?.[1];
+    if (!total || !h.includes('FLT NBR')) throw new Error('no data'); n = Math.min(20, Math.ceil(total / 20));
+    for (const [x] of h.matchAll(/<tr valign[\s\S]*?<\/tr>/g)) {
+      const c = [...x.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(m => m[1].replace(/<[^>]+>|&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()), no = c[1]?.match(/^GA0*(\d+)$/)?.[1]; if (c.length < 11 || !out[c[0]] || !no) continue;
+      const s = dir === 'arrival' && c.at(-1).match(/\b([A-Z]?\d{1,3}[A-Z]?) TOW /)?.[1] || c[dir === 'departure' ? 6 : 5]; if (/^[A-Z0-9]{1,5}$/.test(s)) out[c[0]].push(`${no}|${c[2]}|${s.replace(/^0+(?=\d)/, '')}`); // towed later: the first stand is the one after landing
+    }
+  }
+  return { day, today: out[d1], before: out[d0] };
+}
+async function standDay(env, dir, ap, day) {
+  const k = `${dir}-${ap}`, at = `https://stands.invalid/${k}/${day}`; let e = stands.get(k); if (e?.day === day) return e;
+  if (env.STANDS) e = await env.STANDS.get(k, 'json'); else { const c = await caches.default.match(at); e = c ? await c.json() : null; }
+  if (e?.day !== day) {
+    if (standBad.get(k) > Date.now()) throw new Error('no data');
+    try { e = await standList(dir, ap, day); } catch (x) { standBad.set(k, Date.now() + 18e5); throw x; } // no answer: not again for 30 min
+    if (env.STANDS) await env.STANDS.put(k, JSON.stringify(e)); else await caches.default.put(at, new Response(JSON.stringify(e), { headers: { 'Cache-Control': 'public, max-age=86400' } }));
+  }
+  stands.set(k, e); return e;
+}
+async function stand(req, env, url) {
+  const q = k => url.searchParams.get(k) || '', dir = q('dir'), ap = q('ap'), via = q('via');
+  if (!/^(departure|arrival)$/.test(dir) || !/^[A-Z]{3}$/.test(ap) || !/^[A-Z]{0,3}$/.test(via) || !/^\d{1,4}$/.test(q('flt'))) return stop(400, 'bad request');
+  try {
+    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); const off = +Object.keys(STN).find(k => STN[k].split(' ').includes(ap)); let hit = '';
+    if (off) {
+      const day = new Date(Date.now() + off * 36e5).toISOString().slice(0, 10), k = dir + ap + day; if (!standJobs.has(k)) standJobs.set(k, standDay(env, dir, ap, day).finally(() => standJobs.delete(k))); const e = await standJobs.get(k); // pilots who ask at the same moment share one reading
+      for (const l of [e.today, e.before]) { const m = l.filter(r => r.startsWith(+q('flt') + '|')); hit ||= m.find(r => r.split('|')[1] === via) || m[0] || ''; }
+    }
+    return json(JSON.stringify({ stand: hit.split('|')[2] || '' }), 200, 'no-store');
+  } catch (e) { return stop(502, 'no data'); }
+}
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (url.pathname === '/gia/wx.php') return req.method === 'GET' ? sigwx(url) : stop(405, 'bad request');
+    if (url.pathname === '/gia/wxdata') return req.method === 'GET' ? wxData(url) : stop(405, 'bad request');
+    if (url.pathname === '/api/live') return req.method === 'GET' ? liveFlights(req, env) : stop(405, 'bad request');
+    if (url.pathname === '/api/positions') return req.method === 'GET' ? positions(req, env) : stop(405, 'bad request');
+    if (url.pathname === '/api/aircraft-log') return req.method === 'GET' ? aircraftLog(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/aircraft-state') return req.method === 'GET' || req.method === 'POST' ? aircraftState(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/stand') return req.method === 'GET' ? stand(req, env, url) : stop(405, 'bad request');
+    return env.ASSETS.fetch(req);
+  }
+};

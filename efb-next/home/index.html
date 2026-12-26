@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#3a4d98">
+<title>IJV EFB</title>
+<link rel="icon" type="image/png" href="img/favicon.png?v=1">
+<link rel="stylesheet" href="css/home.css?v=65">
+<link rel="stylesheet" href="css/occ.css?v=65">
+<link rel="stylesheet" href="css/roster.css?v=65">
+<link rel="stylesheet" href="gia/css/aml.css?v=65">
+<link rel="stylesheet" href="css/mcc.css?v=65">
+</head>
+<body>
+<svg class="wall" viewBox="0 0 1600 900" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+<defs><linearGradient id="w1" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#4a5fae"/><stop offset=".5" stop-color="#3a4d98"/><stop offset="1" stop-color="#222e6b"/></linearGradient>
+<linearGradient id="w2" gradientUnits="userSpaceOnUse" x1="0" y1="150" x2="1186" y2="580"><stop offset="0" stop-color="#fff" stop-opacity=".11"/><stop offset="1" stop-color="#fff" stop-opacity=".02"/></linearGradient>
+<linearGradient id="w3" gradientUnits="userSpaceOnUse" x1="0" y1="150" x2="1186" y2="580"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity=".7"/></linearGradient>
+<g id="wf"><path d="M0 0C260 25 500 105 700 232C900 360 1080 480 1186 580C820 460 420 400 0 0Z"/><path d="M40 146C400 205 640 285 778 346C950 425 1090 505 1186 580C640 520 330 343 40 146Z"/><path d="M40 301C420 320 800 400 1186 580C700 572 380 490 40 301Z"/></g></defs>
+<path fill="url(#w1)" d="M0 0h1600v900H0z"/>
+<g class="wing" fill="url(#w2)" stroke="url(#w3)" transform="translate(130 130) scale(1.22)"><use href="#wf"/><use href="#wf" transform="translate(1186 580) scale(.789) translate(-1186 -580)"/><use href="#wf" transform="translate(1186 580) scale(.578) translate(-1186 -580)"/></g></svg>
+<main id="home" aria-label="Home screen">
+<div class="status"><span class="lo"><b id="lt"></b><span id="loc" title="Current location" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3L3 10.500l7.800 2.700L13.500 21z"/></svg><em></em></span></span><img src="img/ijv-white.png?v=14" alt="Indonesia Journey Virtual"><span><b id="zt"></b><i id="net"></i></span></div>
+<div class="screen">
+<section class="top"><div class="glass clocks" id="clocks" role="group" aria-label="World clock"></div><button class="glass flt" id="flt" data-a="flight"></button></section>
+<nav class="apps" id="apps" aria-label="Apps"></nav>
+<nav class="apps" id="staff" aria-label="Staff" hidden></nav>
+<p id="txh" hidden></p>
+</div>
+</main>
+<section id="login" aria-label="Sign in" hidden></section>
+<section id="settings" aria-label="Settings" hidden></section>
+<section id="roster" aria-label="Crew Roster" hidden></section>
+<section id="occ" class="staff" aria-label="Operational Control Center" hidden></section>
+<section id="mcc" class="staff" aria-label="Maintenance Control Center" hidden></section>
+<section id="safety" class="staff" aria-label="Safety Suite" hidden></section>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="js/config.js?v=65"></script>
+<script src="js/cities.js?v=65"></script>
+<script src="js/zones.js?v=65"></script>
+<script src="js/vamsys.js?v=65"></script>
+<script src="js/occ.js?v=65"></script>
+<script src="gia/js/data.js?v=65"></script><script src="gia/js/mel_a330.js?v=65"></script><script src="gia/js/mel_b738.js?v=65"></script><script src="gia/js/mel_b38m.js?v=65"></script><script src="gia/js/mel_b777.js?v=65"></script><script src="gia/js/amldb.js?v=65"></script>
+<script src="js/mcc.js?v=65"></script><script src="js/mccserv.js?v=65"></script>
+<script src="gia/js/airports.js?v=65"></script><script src="gia/js/wx.js?v=65"></script>
+<script src="js/occmap.js?v=65"></script>
+<script src="js/rosterdata.js?v=65"></script><script src="js/roster.js?v=65"></script>
+<script src="js/home.js?v=65"></script>
+</body>
+</html>

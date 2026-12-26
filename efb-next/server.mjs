@@ -1,0 +1,49 @@
+// Docker runtime of the new EFB: serves home/ and gia/ from memory and gives every request to worker.mjs, the same code as on Cloudflare Pages.
+import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import worker from './worker.mjs';
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.pdf': 'application/pdf' };
+const files = new Map(); // only what is in this map can be served, so a path can never leave the two folders
+for (const [dir, base] of [['home', '/'], ['gia', '/gia/']]) {
+  const root = join(import.meta.dirname, dir);
+  for (const e of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!e.isFile()) continue;
+    const file = join(e.parentPath, e.name), body = readFileSync(file), type = TYPES[extname(file)] || 'application/octet-stream';
+    files.set(base + file.slice(root.length + 1).replaceAll('\\', '/'), { body, zip: /text|svg/.test(type) ? gzipSync(body) : null, type, etag: `W/"${createHash('sha256').update(body).digest('hex').slice(0, 20)}"` });
+  }
+}
+
+function asset(req) { // the worker also asks with a plain URL
+  const path = new URL(req.url ?? req).pathname, h = req.headers ?? new Headers();
+  if (path === '/gia') return new Response(null, { status: 301, headers: { Location: '/gia/' } });
+  const hit = files.get(path.endsWith('/') ? path + 'index.html' : path) || files.get(path + '.html'), f = hit || files.get('/404.html');
+  const headers = { 'Content-Type': f.type, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding', ...(hit ? { ETag: f.etag } : {}) };
+  if (hit && h.get('If-None-Match') === f.etag) return new Response(null, { status: 304, headers });
+  const zip = f.zip && /\bgzip\b/.test(h.get('Accept-Encoding') || '');
+  return new Response(zip ? f.zip : f.body, { status: hit ? 200 : 404, headers: zip ? { ...headers, 'Content-Encoding': 'gzip' } : headers });
+}
+
+const stands = new Map(); // shortcut: parking stands are lost on a restart, use a volume when that causes too many requests
+const env = { ...process.env, ASSETS: { fetch: async r => asset(r) }, STANDS: { get: async k => JSON.parse(stands.get(k) ?? 'null'), put: async (k, v) => stands.set(k, v) } };
+
+export const server = createServer(async (req, res) => {
+  try {
+    const read = req.method === 'GET' || req.method === 'HEAD', chunks = []; let size = 0;
+    if (!read && req.method !== 'POST') { res.writeHead(405).end(); return; }
+    for await (const c of req) { if ((size += c.length) > 65536) { res.writeHead(413, { Connection: 'close' }).end(); return; } chunks.push(c); }
+    const url = 'http://efb/' + req.url.replace(/^\/+/, ''), headers = Object.entries(req.headers).filter(([, v]) => typeof v === 'string');
+    const r = await worker.fetch(new Request(url, { method: req.method, headers, body: read ? undefined : Buffer.concat(chunks) }), env);
+    res.writeHead(r.status, { ...Object.fromEntries(r.headers), 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' });
+    res.end(req.method === 'HEAD' ? undefined : Buffer.from(await r.arrayBuffer()));
+  } catch (e) { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); }
+});
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  server.listen(process.env.PORT || 8080);
+  process.on('SIGTERM', () => process.exit());
+}
