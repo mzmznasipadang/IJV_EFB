@@ -61,8 +61,9 @@ async function opsGet(env, path, put, how = 'PUT') {
     const r = await fetch(VAMSYS + '/oauth/token', { method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.VAMSYS_OPS_ID, client_secret: env.VAMSYS_OPS_SECRET, scope: env.VAMSYS_WRITE === 'on' ? '*' : 'ops:read' }) }), j = r.ok ? await r.json() : null;
     if (!j?.access_token) throw new Error('sign-in'); ops = { key: j.access_token, until: Date.now() + (j.expires_in - 300) * 1000 };
   }
-  const r = await fetch(VAMSYS + '/api/v3/operations' + path, { method: put ? how : 'GET', headers: { Authorization: 'Bearer ' + ops.key, Accept: 'application/json', ...(put ? { 'Content-Type': 'application/json' } : {}) }, body: put ? JSON.stringify(put) : undefined }); if (r.status === 401) ops.until = 0; if (!r.ok) throw new Error('status ' + r.status); return put ? null : r.json();
+  const r = await fetch(VAMSYS + '/api/v3/operations' + path, { method: put ? how : 'GET', headers: { Authorization: 'Bearer ' + ops.key, Accept: 'application/json', ...(put ? { 'Content-Type': 'application/json' } : {}) }, body: put ? JSON.stringify(put) : undefined }); if (r.status === 401) ops.until = 0; if (!r.ok) throw Object.assign(new Error('status ' + r.status), { why: r.status === 422 ? await opsWhy(r) : '' }); return put ? null : r.json();
 }
+async function opsWhy(r) { const j = await r.json().catch(() => null); return (Object.entries(j?.errors || {}).map(([k, v]) => `${k}: ${[v].flat().join(' ')}`).join('\n') || String(j?.message || 'no reason given')).slice(0, 600); } // what vAMSYS does not accept
 async function flightMap(env) { if (Date.now() - live.at > 30000) live = { at: Date.now(), data: (await opsGet(env, '/flight-map')).data || [] }; return live.data; }
 async function liveFlights(req, env) { // answers are kept for 30 s, because vAMSYS allows 100 requests a minute for the whole airline
   if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
@@ -158,7 +159,7 @@ async function aircraftState(req, env, url) {
     }
     const path = await vaPath(env, reg), get = async () => (await opsGet(env, path)).data; let a = await get(); if (post) { await vaSet(env, path, a, b.out, b.out ? b.note || 'Out of service' : '', who.id); a = await get(); }
     const l = vaLines(a); return json(JSON.stringify({ out: !!a.hide_in_phoenix, mcc: l.find(x => x.startsWith(MCCTAG)) || '', held: l.filter(vaHeld), write }), 200, 'no-store');
-  } catch (e) { return e.message === 'loading' ? stop(503, 'loading') : /^(double|unknown|exists|no fleet|unit)$/.test(e.message) ? stop(404, e.message) : stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
+  } catch (e) { if (e.why) { console.log('fleet: refused by vAMSYS', e.why); return json(JSON.stringify({ error: 'refused', why: e.why }), 422, 'no-store'); } return e.message === 'loading' ? stop(503, 'loading') : /^(double|unknown|exists|no fleet|unit)$/.test(e.message) ? stop(404, e.message) : stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
 }
 // An aircraft of OCC that is not in vAMSYS yet: the fleet and the name are those of the aircraft of the same type and seats there. An unclear answer of vAMSYS is not repeated, or it would be there twice
 const vaAdded = new Set();
