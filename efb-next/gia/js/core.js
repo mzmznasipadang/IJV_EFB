@@ -9,6 +9,8 @@ const blank = () => ({
 let S = blank();
 function readS() { try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.v === 1) S = { ...blank(), ...j, set: { ...blank().set, ...j.set }, lib: { ...blank().lib, ...j.lib } }; } catch (e) { /* first start */ } }
 readS();
+// Theme: Automatic follows the device. The choice on the IJV home page is written here too (act.theme in home.js)
+const themeOf = () => S.set.theme === 'auto' ? matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark' : S.set.theme;
 // OM-B1 and OM-B3 became one OM-B, OM-B2 was withdrawn (v109)
 for (const k of ['pin', 'recent', 'tabs']) S.lib[k] = [...new Set(S.lib[k].map(i => i === 'OM-B1' || i === 'OM-B3' ? 'OM-B' : i))].filter(i => i !== 'OM-B2');
 // Inside the IJV home page (folder gia/): the SimBrief user is shared with it and the header has a way back
@@ -161,7 +163,7 @@ function needFlight() { return `<div class="wrap"><div class="card empty"><h2>No
 function render() {
   autoCur();
   const m = $('#main'), keep = m.scrollTop, ae = document.activeElement, fb = ae && ae.dataset && ae.dataset.b;
-  document.documentElement.dataset.theme = S.set.theme;
+  document.documentElement.dataset.theme = themeOf();
   const f = F(), tabs = TABS[page] && (TABS[page].free || f) ? TABS[page](f) : null;
   if (tabs && !tabs.some(t => t[0] === U.mtab[page])) U.mtab[page] = tabs[0][0];
   document.body.classList.toggle('fold', !!tabs && page === 'briefing');

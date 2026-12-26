@@ -134,13 +134,14 @@ function nav(f) {
   const dest = f.log[end]?.afob ? num(f.log[end].afob) : rows[end].efob, state = dest < fu.res ? 'bad' : dest < fu.min ? 'warn' : 'ok';
   return { rows, last: Math.max(lt, lf), eta: rows[end].eta, pta: rows[end].pta, dest, df, state, started: !!(f.t.off || f.t.out || lt >= 0) };
 }
-// Waypoints where the crew records the fuel (OM-A 13.6.1): top of climb, then at least every hour, top of descent, and the waypoint nearest to the ETOPS critical point. Returns { index: reason }
-function fuelPts(o) {
-  const w = o.wps, end = w.length - 1, r = {}; if (end < 2) return r; const at = (re, d) => { const i = w.findIndex(x => re.test(x.id)); return i >= 0 && i < end ? i : d; };
-  const a = at(/^\*?TOC\*?$/, Math.max(0, w.findIndex(x => x.fl >= o.fl))), b = Math.max(a, at(/^\*?TOD\*?$/, end - 1)); r[a] = 'Top of climb';
-  for (let i = a; i < b;) { let j = i + 1; while (j < b && w[j + 1].ttot - w[i].ttot <= 3600) j++; r[j] = j === b ? 'Before descent' : 'Hourly check'; i = j; }
-  const e = o.etops, c = e?.crit || [...e?.etp || []].sort((x, y) => (x.fob - x.need) - (y.fob - y.need))[0];
-  if (c?.lat != null) { let k = 0; for (let i = 1; i < end; i++) if (gc(w[i], c).d < gc(w[k], c).d) k = i; r[k] = 'ETOPS critical point'; }
+// Fuel check at least once every hour (OM-A 13.6.1; user, 2026-12-26): the hour starts at airborne and again at each entry (AFOB). For each hour still to come the last waypoint within it is
+// marked, or the next one when a leg is longer; also the waypoint nearest to the ETOPS critical point. Returns { index: text }, passed waypoints are never marked
+function fuelPts(f, n = nav(f)) {
+  const w = f.o.wps, end = w.length - 1, r = {}, t = i => f.log[i]?.ata || n.rows[i].eta, has = i => (f.log[i]?.afob ?? '') !== ''; if (end < 0) return r;
+  let last = f.t.off || n.rows[0].eta - w[0].ttot * 1000, i = n.last; for (let k = 0; k <= end; k++) if (has(k)) last = t(k);
+  while (i < end && t(end) - last > 36e5) { const due = last + 36e5; let j = i + 1; while (j < end && t(j + 1) <= due) j++; if (j === end) break; r[j] = 'Fuel check by ' + hm(due); last = t(j); i = j; }
+  const e = f.o.etops, c = e?.crit || [...e?.etp || []].sort((x, y) => (x.fob - x.need) - (y.fob - y.need))[0];
+  if (c?.lat != null) { let k = 0; for (let q = 1; q < end; q++) if (gc(w[q], c).d < gc(w[k], c).d) k = q; if (k > n.last && !has(k)) r[k] = 'ETOPS critical point'; }
   return r;
 }
 Object.values(S.flights).forEach(fixCargo);

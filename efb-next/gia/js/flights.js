@@ -105,6 +105,8 @@ SYNC.load = () => {
   if ($('#imenu') && anyOpen()) closeDialog(); render();
 };
 window.addEventListener('storage', ev => { if (ev.key === AMLKEY) AMLNET.load(); if (ev.key === KEY && ev.newValue && !typing()) { S = blank(); readS(); render(); } }); // another window of this browser
+window.addEventListener('pageshow', ev => { if (ev.persisted) { S = blank(); readS(); render(); } }); // Safari brings the page back as it was left: read the stored data again
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (S.set.theme === 'auto' && !typing()) render(); });
 async function autoStart() {
   acLoad(); await SYNC.first(); AMLNET.run();
   const run = () => { autoSb(15000); acLoad(); }; document.addEventListener('visibilitychange', run); window.addEventListener('focus', run); window.addEventListener('online', run);

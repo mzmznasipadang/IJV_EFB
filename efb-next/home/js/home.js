@@ -123,7 +123,7 @@ function settings() {
 <div class="card who"><i id="av"></i><div><b id="wn"></b><span id="ws"></span></div></div>
 <h2>Account</h2><div class="card"><div class="row"><span>IJV ID</span><em>${esc(H.code)}</em></div><div class="row"><span>Signed in with</span><em>${H.how === 'va' ? 'vAMSYS' : 'Test mode, this computer only'}</em></div><button class="row lk" data-a="signout">Sign out</button></div><p>Your flights and settings are kept in your account on the IJV server: every device shows the same after the sign-in.</p>
 <h2>Dispatch source</h2><div class="card"><div class="row"><span id="vn"></span><em id="vs"></em></div><button class="row lk" data-a="source">Change source</button></div>
-<h2>Appearance</h2><div class="card"><div class="seg" role="group" aria-label="Appearance">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, t]) => `<button data-a="theme" data-k="${k}">${t}</button>`).join('')}</div></div><p>Applies to this Settings page. OCC and each airline EFB have their own theme setting.</p>
+<h2>Appearance</h2><div class="card"><div class="seg" role="group" aria-label="Appearance">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, t]) => `<button data-a="theme" data-k="${k}">${t}</button>`).join('')}</div></div><p>Applies to this page and to the airline EFB. OCC and MCC have their own button.</p>
 <h2>SimBrief</h2><div class="card">${row('Username', 'sb', 'Username or Pilot ID')}<button class="row lk" data-a="ofp">Load flight plan</button></div><p>Used to load your latest OFP. The menu of the airline appears on the home screen when the plan belongs to an IJV airline.</p>
 ${isStaff() ? `<h2>Telex</h2><div class="card">${txSettings()}</div><p>With telex standby on, telexes to ${esc(station())} arrive as long as this home page is open. No Hoppie code is needed.</p>` : ''}
 <h2>App</h2><div class="card"><div class="row"><span>Your data</span><em id="syn"></em></div><div class="row"><span>SimBrief</span><em id="ss"></em></div></div>
@@ -179,7 +179,9 @@ act.roster = () => { location.hash = 'roster'; };
 for (const k of ['occ', 'mcc', 'safety']) act[k] = () => { location.hash = k; };
 act.settings = () => { location.hash = 'settings'; };
 act.back = () => { const h = location.hash.slice(1); if (h.split('/').length > 2) { location.hash = h.split('/').slice(0, -1).join('/'); return; } flush(); history.replaceState(null, '', location.pathname); show(''); };
-act.theme = e => { H.theme = e.dataset.k; if (save()) saved(); theme(); state(); };
+act.theme = e => {
+  H.theme = e.dataset.k; for (const a of Object.values(AIRLINES)) { const s = a.store && read(a.store); if (s?.set) { s.set.theme = H.theme; localStorage.setItem(a.store, JSON.stringify(s)); } } // the airline EFB gets the same theme
+  if (save()) saved(); theme(); state(); };
 act.ofp = () => { flush(); if (useVa()) return loadVa(); if (H.src === 'pdf') return toast('The dispatch source is OFP PDF'); if (!H.sb) return toast('Enter your SimBrief username first'); loadOfp(); };
 act.soon = e => toast(e.dataset.n + ' is not available yet');
 act.flight = () => { const a = booked(), f = flight(); if (!useVa() && !H.sb && H.src !== 'pdf') return act.settings(); if (f && a) return a.ready ? location.assign(a.path) : toast(a.name + ' is not available yet'); useVa() ? loadVa() : loadOfp(); };

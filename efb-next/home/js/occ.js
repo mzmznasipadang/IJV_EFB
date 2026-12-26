@@ -66,7 +66,7 @@ function acShown() { mcShown(); if ($('#acl') && !$('#occ').hidden) acList(); }
 // ---- pages ----
 const ED = { id: '', d: null, dirty: false, at: '' }, LS = { q: '', type: '', k: 'reg', d: 1 };
 // Same bars, type and colours as vGIA (css/occ.css). Theme: own choice, otherwise that of vGIA
-const occTheme = () => H.occTheme || (read(AIRLINES.GIA.store)?.set?.theme === 'light' ? 'light' : 'dark');
+const occTheme = () => H.occTheme || (t => t === 'light' || t === 'auto' && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')(read(AIRLINES.GIA.store)?.set?.theme);
 const stTheme = () => document.querySelectorAll('.staff').forEach(e => { e.dataset.theme = e.id === 'mcc' ? mcTheme() : occTheme(); });
 const stTime = () => { const d = new Date(); return `<i class="${navigator.onLine ? 'ok' : ''}" title="${navigator.onLine ? 'Network available' : 'Offline'}"></i>${hm(+d)} UTC · ${d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })}`; };
 setInterval(() => document.querySelectorAll('.stt').forEach(e => { e.innerHTML = stTime(); }), 10000);
