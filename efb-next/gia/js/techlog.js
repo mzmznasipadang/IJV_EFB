@@ -2,7 +2,6 @@
 // The pages are in the shared database (amldb.js). Pilots write and sign; the decision and the release are made by MCC on the IJV home page.
 'use strict';
 function ac(reg, type) { const a = S.ac[reg] ??= { type, legs: [], next: '' }; if (type) a.type = type; return a; }
-const fleetAc = () => { for (const [t, v] of Object.entries(FLEET)) v.regs.forEach(r => ac(r, t)); if (!Object.values(S.ac).some(a => a.type === 'A333')) ac('PK-GHC', 'A333'); };
 // Up to v119 the defects were kept in the state of vGIA: moved once to the shared database
 function amlMove() {
   const old = Object.entries(S.ac).filter(([, a]) => a.def?.length || a.maint); if (old.length) amlEdit(d => {
@@ -17,9 +16,9 @@ function amlMove() {
   });
   for (const a of Object.values(S.ac)) { delete a.def; delete a.maint; } if (old.length) save();
 }
-fleetAc(); amlMove();
+amlMove();
 const acName = t => FLEET[t]?.name || TYPENAME[t] || t;
-const acStatus = amlStatus;
+const acStatus = reg => { const s = amlStatus(reg), o = acFind(reg)?.status; return s.k !== 'bad' && o && o !== 'Active' ? { k: 'bad', t: `Not in service · ${o}` } : s; }; // AML, then the status in OCC
 function removeLeg(f) { const a = S.ac[f.reg]; if (a) a.legs = a.legs.filter(l => l.id !== f.id); }
 const hilList = reg => { const d = amlPages(reg, 'hil'); return d.length ? d.map(x => `<div class="chk"><i class="dot ${amlOver(x) ? 'bad' : 'warn'}"></i><div class="sm" style="flex:1"><b>${esc(x.mel || 'ATA ' + x.ata)}</b> ${esc(x.text)}<div class="mu">${x.cat ? `Category ${x.cat} · ` : ''}${amlDueTxt(x)}${x.ext ? ' · extended' : ''}</div>${x.cond ? `<div>${esc(x.cond)}</div>` : ''}${melOp(x.type, x.mel) ? `<details><summary>Operational procedure</summary>${melOpList(x.type, x.mel)}</details>` : ''}</div></div>`).join('') : '<p class="mu sm" style="margin:0">Hold Item List is empty.</p>'; };
 const amlMyId = () => { try { const h = HOME && JSON.parse(localStorage.getItem(IJV)); if (h?.code) return h.code; } catch (e) { /* without the home page */ } return S.set.id; };

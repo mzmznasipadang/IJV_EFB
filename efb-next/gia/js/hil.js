@@ -82,14 +82,11 @@ function hilCard(f) {
 }
 
 // ---- change of aircraft: same type, serviceable, and its own hold items fit this OFP ----
-const HILREG = {
-  B738: 'GFD GFF GFG GFH GFI GFJ GFM GFP GFQ GFR GFS GFU GFV GFW GFX GMA GMC GMD GMF GMI GMM GMP GMU GMV GMW GMX GMY GNA GNC GNE GNF GNG GNH GNM GNN GNQ GNR GUA GUC GUD GUE GUF GUG GUH GUI GUJ GUK GUL GUM',
-  B38M: 'GDC GDD', A333: 'GHA GHC GHD GPT GPU GPV GPW GPX GPY GPZ', A339: 'GHE GHF GHG GHH GHI', B77W: 'GIA GIC GIF GIG GIH GII GIJ GIK'
-};
 function acFree(f) {
-  let occ = []; try { occ = JSON.parse(localStorage.getItem('ijv-occ-1'))?.ac || []; } catch (e) { /* no database of OCC here */ }
-  const out = new Set(occ.filter(a => a.status && a.status !== 'Active').map(a => a.reg)), regs = [...new Set([...(HILREG[f.type] || '').split(' ').filter(Boolean).map(r => 'PK-' + r), ...(FLEET[f.type]?.regs || [])])].filter(r => r !== f.reg && !out.has(r));
-  return regs.map(reg => { const T = f.type === 'B738' ? { ...FLEET.B738, ...b738Wt(reg) } : null, w = load(f), st = acStatus(reg); return { reg, st, n: amlPages(reg, 'hil').length, ok: st.k !== 'bad' && !(T && (w.tow > T.mtow || w.zfw > T.mzfw || w.law > T.mlw)) && !hilCheck(f, reg).some(x => x.k === 'bad') }; }).filter(a => a.ok).sort((a, b) => a.n - b.n || a.reg.localeCompare(b.reg));
+  const w = load(f); return acDb().filter(a => a.type === f.type && (a.airline || 'GIA') === 'GIA' && a.reg !== f.reg).map(a => {
+    const T = { ...typeBase(f), ...acSpec(a) }, d = num(f.ls.dow) || !a.dow ? 0 : a.dow - w.dow, st = acStatus(a.reg); // each aircraft with its own weights
+    return { reg: a.reg, st, n: amlPages(a.reg, 'hil').length, ok: st.k !== 'bad' && w.tow + d <= T.mtow && w.zfw + d <= T.mzfw && w.law + d <= T.mlw && !hilCheck(f, a.reg).some(x => x.k === 'bad') };
+  }).filter(a => a.ok).sort((a, b) => a.n - b.n || a.reg.localeCompare(b.reg));
 }
 // The aircraft is no longer flown on this flight: its items stay on its own list, category A and B go to MCC now
 function acLeave(f) {

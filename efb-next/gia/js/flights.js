@@ -78,12 +78,17 @@ async function autoSb(wait = 0) {
   } finally { AUTO.busy = false; }
 }
 const autoText = () => !sbUser() && !hasVa() ? source() === 'va' ? 'Sign in with vAMSYS on the IJV home page to load flights automatically' : 'Enter your SimBrief username in Settings to load flights automatically' : AUTO.msg ? 'Automatic loading: ' + AUTO.msg : AUTO.ok ? `Flight plans checked ${hm(AUTO.ok)} UTC` : 'Checking for flight plans…';
+let acAt = 0;
+async function acLoad() { // aircraft database of OCC: at the start, then every 5 min and when the page is used again
+  if (document.hidden || Date.now() - acAt < 3e5) return; acAt = Date.now(); try { if (!await acFetch()) return; } catch (e) { return; }
+  while (typing()) await new Promise(r => setTimeout(r, 1500)); render();
+}
 function autoStart() {
-  const run = () => autoSb(15000); document.addEventListener('visibilitychange', run); window.addEventListener('focus', run); window.addEventListener('online', run);
-  setInterval(() => autoSb(hasVa() ? 3e5 : 12e4), 30000); autoSb();
+  const run = () => { autoSb(15000); acLoad(); }; document.addEventListener('visibilitychange', run); window.addEventListener('focus', run); window.addEventListener('online', run);
+  setInterval(() => { autoSb(hasVa() ? 3e5 : 12e4); acLoad(); }, 30000); autoSb(); acLoad();
 }
 function editFlight(f) {
-  dialog('Edit flight', `<p class="mu sm">Route, fuel and weights come from SimBrief and are changed there.</p><div class="form">${field('Call sign', 'no', f.callsign)}${field('Date (UTC)', 'date', iso(f.std), 'type="date"')}${field('STD (UTC)', 'std', hm(f.std))}${field('Registration', 'reg', f.reg, 'list="regl"')}</div><datalist id="regl">${Object.values(FLEET).flatMap(t => t.regs).map(r => `<option>${r}</option>`).join('')}</datalist><p id="cf" class="bad sm"></p>`,
+  dialog('Edit flight', `<p class="mu sm">Route, fuel and weights come from SimBrief and are changed there.</p><div class="form">${field('Call sign', 'no', f.callsign)}${field('Date (UTC)', 'date', iso(f.std), 'type="date"')}${field('STD (UTC)', 'std', hm(f.std))}${field('Registration', 'reg', f.reg, 'list="regl"')}</div><datalist id="regl">${acDb().filter(a => a.type === f.type).map(a => `<option>${esc(a.reg)}</option>`).join('')}</datalist><p id="cf" class="bad sm"></p>`,
     [['Cancel'], ['Save', 'p', v => {
       const err = m => { $('#cf').textContent = m; return false; }, day = Date.parse(v.date + 'T00:00Z'), m = v.std.match(/^(\d{1,2}):?(\d{2})$/);
       if (v.no.length < 4) return err('Enter the call sign, for example GIA410.'); if (isNaN(day) || !m || +m[1] > 23 || +m[2] > 59) return err('Enter date and time as HHMM.');

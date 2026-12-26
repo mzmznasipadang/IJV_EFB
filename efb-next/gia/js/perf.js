@@ -1,7 +1,7 @@
 // Weights, take-off, in-flight and landing. Simple estimates for simulation.
 'use strict';
 function load(f) { // standard weights of OM Part A 9.9.2 when the plan has none
-  const T = typeOf(f), l = f.ls, dom = /^W[AIR]/.test(f.o.from.icao) && /^W[AIR]/.test(f.o.to.icao), pw = f.o.pw || (dom ? 71 : 80), u = fuelOf(f), dow = num(l.dow) || f.o.wt.dow || T.dow;
+  const T = typeOf(f), l = f.ls, dom = /^W[AIR]/.test(f.o.from.icao) && /^W[AIR]/.test(f.o.to.icao), pw = f.o.pw || (dom ? 71 : 80), u = fuelOf(f), dow = num(l.dow) || T.acDow || f.o.wt.dow || T.dow; // typed in, OCC database, OFP, type
   const pax = num(l.adl) + num(l.chd) + num(l.inf), pld = num(l.adl) * pw + num(l.chd) * 35 + num(l.inf) * 10 + num(l.bag) + num(l.cargo), zfw = dow + pld;
   return { T, dow, pw, pax, pld, zfw, tow: zfw + u.tkof, law: zfw + u.land, u };
 }

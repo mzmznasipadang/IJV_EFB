@@ -47,9 +47,9 @@ function mcItem(a, pages) { // state, priority and last flight of one aircraft
     : q && qa > (g ? g.t.in : 0) ? { cs: q.cs, dep: mcIata(q.from), arr: mcIata(q.icao), off: mcMs(q.off), on: qa } : g ? { cs: g.cs, dep: g.dep, arr: g.arr, off: g.t.out, on: g.t.in } : null;
   return { a, reg: a.reg, pages, shop, rev, hil, over, aog, disp, prio, label, fl, open: [...shop, ...rev, ...hil], due: hil[0]?.due || '9' };
 }
-function mcFleet() { // aircraft of OCC and every aircraft with an AML page; without the OCC database the fleet of vGIA
+function mcFleet() { // aircraft of the OCC database and every aircraft with an AML page
   const m = new Map(), by = new Map(), db = acDb(); for (const p of amlDb().pages) by.has(p.reg) ? by.get(p.reg).push(p) : by.set(p.reg, [p]);
-  for (const a of db) m.set(a.reg, a); if (!db.length) for (const [type, t] of Object.entries(FLEET)) for (const r of t.regs || []) { const reg = typeof r === 'string' ? r : r.reg; m.set(reg, { reg, type, airline: 'GIA', name: AC_TYPES[type] || type }); }
+  for (const a of db) m.set(a.reg, a);
   for (const [reg, l] of by) if (!m.has(reg)) m.set(reg, { reg, type: l.at(-1).type, airline: 'GIA', name: AC_TYPES[l.at(-1).type] || '' });
   return [...m.values()].map(a => mcItem(a, by.get(a.reg) || []));
 }
@@ -148,7 +148,7 @@ function mcVaBox(i) {
   const s = VS.d[i.reg]; if (!s || s.err) return ''; const want = !!i.shop.length, b = (out, t) => `<button class="btn${out === want && s.out !== want ? ' p' : ''}" data-a="mcVaSet" data-k="${out ? 1 : 0}"${s.write && s.out !== out ? '' : ' disabled'}>${t}</button>`;
   return `<section class="pnb" style="border-bottom:1px solid var(--line)"><b>vAMSYS: ${s.out ? 'out of service, pilots cannot book this aircraft' : 'in service, pilots can book this aircraft'}</b>${s.mcc ? `<div class="mu">${esc(s.mcc)}</div>` : ''}${s.held.map(x => `<div class="mu">${esc(x)}</div>`).join('')}<div class="mcb">${b(true, 'Set AOG in vAMSYS')}${b(false, 'Return to service in vAMSYS')}</div>${s.write ? '' : '<small class="mu">Changes in vAMSYS are switched off on the server.</small>'}</section>`;
 }
-async function mcLive() { if (Date.now() - MC.live < 115000) return; MC.live = Date.now(); await Promise.all([omLoad(), acPos()]); mcShown(); }
+async function mcLive() { if (Date.now() - MC.live < 115000) return; MC.live = Date.now(); await Promise.all([omLoad(), acPos(), acSync()]); mcShown(); }
 function mcShown() { if (isStaff() && !$('#mcc').hidden) mcBoard(); }
 // Runs a decision on the open page. Another staff member or the 24 hours may have been faster, so the state is checked again.
 function mcDo(fn, done) {

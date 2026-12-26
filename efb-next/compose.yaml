@@ -15,6 +15,7 @@ services:
       HOPPIE_LOGON_VATSIM: "${HOPPIE_LOGON_VATSIM:-}"
     volumes:
       - acars:/var/lib/ijv-acars:ro
+      - data:/var/lib/ijv-efb-next
     healthcheck:
       test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:8080/privacy"]
       interval: 15s
@@ -22,6 +23,8 @@ services:
       retries: 3
 
 volumes:
+  # aircraft database of OCC; keep it, it is the only copy of the changes made by staff
+  data:
   # staff inbox, written by the Hoppie pollers of the current EFB
   acars:
     name: ijv-efb_acars

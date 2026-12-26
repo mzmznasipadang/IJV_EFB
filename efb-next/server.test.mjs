@@ -1,6 +1,9 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { server } from './server.mjs';
 import worker from './worker.mjs';
 
@@ -82,13 +85,23 @@ test('lets any number of staff use the telex of OCC', async t => {
   assert.deepEqual(polls, [['vatsim', 'DISPATCH'], ['ivao', 'IJV0001']]); assert.ok(all.data.some(m => !m.out && m.text === 'FOR DISPATCH' && m.st === 'DISPATCH' && m.net === 'VATSIM'));
   refuse = true; const r = await ask('IJV0001', '', { to: 'GIA714', text: 'X' }); assert.equal(r.status, 500); assert.equal((await r.json()).error, 'The name IJVOPS is in use with another logon code. Choose another name');
 });
-test('gives the aircraft database to staff only', async t => {
-  let who = 'IJV0001'; const real = globalThis.fetch;
-  t.mock.method(globalThis, 'fetch', async (u, o) => String(u).startsWith('http://127.0.0.1') ? real(u, o) : Response.json({ data: { username: who } }));
-  const get = (p, k) => fetch(at + p, { headers: k ? { Authorization: 'Bearer ' + k } : {} });
-  const staff = (await import('node:fs')).readFileSync(new URL('home/js/config.js', import.meta.url), 'utf8').match(/STAFF = \[\s*'(\w+)'/)[1];
-  who = staff; const r = await get('/api/aircraft', 'actest-staff'); assert.equal(r.status, 200); const j = await r.json(); assert.ok(j.ac.length > 50 && j.ac.every(a => a.reg));
-  who = 'IJV99999'; assert.equal((await get('/api/aircraft', 'actest-pilot')).status, 403);
-  assert.equal((await get('/api/aircraft')).status, 403);
-  for (const p of ['/data/ijv-aircraft.json', '/ijv-aircraft.json', '/gia/../data/ijv-aircraft.json', '/%2e%2e/data/ijv-aircraft.json']) assert.equal((await get(p)).status, 404, p);
+test('keeps one aircraft database for staff and pilots', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'efb-')), real = globalThis.fetch, was = process.env.DATA_DIR; process.env.DATA_DIR = dir;
+  t.after(() => { rmSync(dir, { recursive: true }); if (was == null) delete process.env.DATA_DIR; else process.env.DATA_DIR = was; });
+  t.mock.method(globalThis, 'fetch', async (u, o) => String(u).startsWith(at) ? real(u, o) : Response.json({ data: { username: o.headers.Authorization.split('-')[1] } }));
+  const staff = readFileSync(new URL('home/js/config.js', import.meta.url), 'utf8').match(/STAFF = \[\s*'(\w+)'/)[1];
+  const ask = async (id, body) => { const r = await fetch(at + '/api/aircraft', { method: body ? 'POST' : 'GET', headers: id ? { Authorization: 'Bearer actest-' + id } : {}, body: body && JSON.stringify(body) }); return { s: r.status, ...await r.json() }; };
+  assert.equal((await ask('')).s, 403); assert.equal((await ask('IJV99999', { put: [{ reg: 'PK-AAA', type: 'B738' }] })).s, 403);
+  for (const p of ['/data/ijv-aircraft.json', '/ijv-aircraft.json', '/%2e%2e/data/ijv-aircraft.json']) assert.equal(await raw(p), 404, p);
+  const a = await ask(staff), n = a.ac.length, x = a.ac.find(q => q.reg === 'PK-GFM'); assert.ok(n > 50 && x.rmk);
+  const pil = (await ask('IJV99999')).ac.find(q => q.reg === 'PK-GFM'); assert.equal(pil.mtow, x.mtow); assert.ok(!('rmk' in pil) && !('by' in pil) && !('sbId' in pil));
+  const b = await ask(staff, { put: [{ ...x, dow: 43000 }], old: x.reg, at: x.at }); assert.equal(b.s, 200); assert.equal(b.ac.length, n);
+  assert.equal((await ask('IJV99999')).ac.find(q => q.reg === 'PK-GFM').dow, 43000); assert.ok(readdirSync(dir).join() === 'aircraft.json');
+  assert.equal((await ask(staff, { put: [{ ...x, dow: 1 }], old: x.reg, at: x.at })).s, 409); // somebody saved in the meantime
+  assert.equal((await ask(staff, { put: [x] })).s, 409); // a new aircraft with a known registration
+  for (const bad of [{ ...x, reg: '<b>' }, { ...x, reg: 'PK-NEW', mzfw: 99000 }, { ...x, reg: 'PK-NEW', dow: 'x' }, { reg: 'PK-NEW' }]) assert.equal((await ask(staff, { put: [bad] })).s, 400);
+  assert.deepEqual((await Promise.all(['PK-AA1', 'PK-AA2', 'PK-AA3'].map(reg => ask(staff, { put: [{ reg, type: 'B738' }] })))).map(r => r.s), [200, 200, 200]); assert.equal((await ask(staff)).ac.length, n + 3); // none is lost
+  assert.equal((await ask(staff, { put: [x], all: true })).ac.find(q => q.reg === 'PK-GFM').dow, x.dow); // import
+  const d = (await ask(staff)).ac.find(q => q.reg === 'PK-AA1'); assert.equal((await ask(staff, { old: 'PK-AA1', at: d.at })).ac.length, n + 2);
+  process.env.DATA_DIR = join(dir, 'missing'); assert.equal((await ask(staff, { put: [{ reg: 'PK-AA9', type: 'B738' }] })).s, 500); // not saved is never reported as saved
 });

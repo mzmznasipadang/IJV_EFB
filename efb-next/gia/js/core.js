@@ -57,7 +57,14 @@ function parseHM(t, ref) {
   while (x - ref > 432e5) x -= 864e5; while (ref - x > 432e5) x += 864e5; return x;
 }
 const F = () => S.flights[S.view] || S.flights[S.cur] || null;
-const typeOf = f => f.type === 'B738' ? { ...FLEET.B738, ...b738Wt(f.reg) } : FLEET[f.type] || { name: TYPENAME[f.type] || f.type, dow: f.o.wt.dow, mzfw: f.o.wt.mzfw, mtow: f.o.wt.mtow, mlw: f.o.wt.mlw, maxFuel: 0, seats: 0, ff: 2500, hold: 2300, tas: 450, climb: 0, fl: 350, xw: { Dry: 30, Wet: 25, Medium: 15, 'Medium/Poor': 10, Poor: 0 }, tw: 10, zfwTol: 1000, etops: 60, regs: [] };
+// Aircraft of the flight from the database of OCC. The values are kept with the flight (f.acd), so a signed load sheet, an accepted, started or closed flight no longer changes.
+function acRec(f) {
+  const own = f.acd?.reg === f.reg && f.acd.type === f.type ? f.acd : null, a = acFind(f.reg), now = a?.type === f.type ? a : null;
+  if (f.sign || f.ls?.sign || f.closed || f.t?.out) return own || now && { ...now, dow: '' }; // signed before v159: the DOW of the OFP stays
+  return now ? f.acd = Object.fromEntries(AC_USE.filter(k => now[k] != null && now[k] !== '').map(k => [k, now[k]])) : own;
+}
+const typeBase = f => FLEET[f.type] || { name: TYPENAME[f.type] || f.type, dow: f.o.wt.dow, mzfw: f.o.wt.mzfw, mtow: f.o.wt.mtow, mlw: f.o.wt.mlw, maxFuel: 0, seats: 0, ff: 2500, hold: 2300, tas: 450, climb: 0, fl: 350, xw: { Dry: 30, Wet: 25, Medium: 15, 'Medium/Poor': 10, Poor: 0 }, tw: 10, zfwTol: 1000, etops: 60 };
+const typeOf = f => { const a = acRec(f); return a ? { ...typeBase(f), ...acSpec(a), acDow: a.dow || 0 } : typeBase(f); };
 
 const I = {
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', tower: 'M8 3h8l-1 6H9zM10 9l-1 12h6l-1-12M5 21h14', folder: 'M3 6h6l2 2h10v11H3z', sun: 'M9 5a4 4 0 014 4M9 2v1M3 9h1M5 4l1 1M13 4l-1 1M8 20h9a4 4 0 000-8 5 5 0 00-9-1 4.500 4.500 0 000 9z', report: 'M6 3h12v18H6zM9 14l6-6M9 14v2h2M9 6h3', pfr: 'M3 20h18M4 9l3 1 3 3 8 2c2 1 1 2 0 2L8 15zM15 3v6M12.500 6.500L15 9l2.500-2.500', swap: 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4', user: 'M12 4a4 4 0 110 8 4 4 0 010-8zM4 21c0-5 4-7 8-7s8 2 8 7', note: 'M5 3h14v18H5zM8 7h8M8 11h8M8 15h5', eye: 'M3 3l18 18M10 6c6-1 10 6 10 6l-3 3M6 8c-2 2-3 4-3 4s4 7 11 5', route: 'M5 19a2 2 0 100-4 2 2 0 000 4zM19 9a2 2 0 100-4 2 2 0 000 4zM7 16l4-6 3 3 3-5',

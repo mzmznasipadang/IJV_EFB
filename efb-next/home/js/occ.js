@@ -2,7 +2,6 @@
 // Loaded before home.js; the names $, esc, H, act, toast and show come from there and are used only when a page is open.
 // The IJV ID comes from the vAMSYS sign-in, but the check runs in the browser: it hides the pages and does not protect them. Keep nothing confidential here.
 'use strict';
-const DBKEY = 'ijv-occ-1';
 const cleanId = v => String(v || '').toUpperCase().replace(/\s/g, '');
 const ijvId = () => signedIn(H) ? cleanId(H.code) : '';
 const isStaff = () => { const id = ijvId(); return !!id && (STAFF.length ? STAFF.map(cleanId).includes(id) : LOCALHOST); }; // an empty list opens the pages on the own computer only
@@ -15,27 +14,16 @@ const AC_FORM = [
   ['Aircraft', [['reg', 'Registration', 'u', 'PK-GIC'], ['airline', 'Airline', 's', '', () => Object.entries(AIRLINES).map(([k, a]) => [k, a.name])], ['type', 'ICAO type', 'u', 'B77W'], ['name', 'Type in detail', 't', 'Boeing 777-300ER'], ['eng', 'Engines', 't', 'GE90-115BL'], ['thr', 'Take-off thrust rating', 't', '26K'], ['sfp', 'Short field package (SFP)', 's', '', () => [['', 'Not set'], ['SFP1', 'Yes, SFP1'], ['SFP2', 'Yes, SFP2'], ['Yes', 'Yes, package not known'], ['No', 'No']]], ['msn', 'Serial number (MSN)', 't', ''], ['tab', 'Tabulation number', 'u', 'YL761'], ['hex', 'Mode S code', 'u', '8A0000'], ['selcal', 'SELCAL', 'u', 'AB-CD'], ['status', 'Status', 's', '', () => AC_STATUS.map(v => [v, v])]]],
   ['Seat configuration', [['sf', 'First', 'n', ''], ['sc', 'Business', 'n', ''], ['sw', 'Premium economy', 'n', ''], ['sy', 'Economy', 'n', '']]],
   ['Weights in kg', [['dow', 'Dry operating weight', 'n', ''], ['mzfw', 'Max zero fuel weight', 'n', ''], ['mtow', 'Max take-off weight', 'n', ''], ['mlw', 'Max landing weight', 'n', ''], ['fuel', 'Fuel capacity', 'n', '']]],
-  ['Flight planning profile', [['sbId', 'SimBrief airframe ID', 't', 'Internal ID of the saved airframe'], ['nbId', 'NAVBLUE profile', 't', 'Name or tail in NAVBLUE'], ['bias', 'Fuel bias', 'b', 'P02.7 or M01.0'], ['biasOn', 'Fuel bias valid from', 'd', ''], ['ci', 'Cost index', 'n', ''], ['clb', 'Climb profile', 't', '250/300/78'], ['crz', 'Cruise profile', 't', 'CI'], ['des', 'Descent profile', 't', '84/300/250'], ['ceil', 'Max altitude in ft', 'n', '43100'], ['etops', 'ETOPS in minutes', 'n', '180'], ['wpax', 'Passenger weight in kg', 'n', ''], ['wbag', 'Bag weight in kg', 'n', '']]],
+  ['Flight planning profile', [['sbId', 'SimBrief airframe ID', 't', 'Internal ID of the saved airframe'], ['bias', 'Fuel bias', 'b', 'P02.7 or M01.0'], ['biasOn', 'Fuel bias valid from', 'd', ''], ['ci', 'Cost index', 'n', ''], ['clb', 'Climb profile', 't', '250/300/78'], ['crz', 'Cruise profile', 't', 'CI'], ['des', 'Descent profile', 't', '84/300/250'], ['ceil', 'Max altitude in ft', 'n', '43100'], ['etops', 'ETOPS in minutes', 'n', '180'], ['wpax', 'Passenger weight in kg', 'n', ''], ['wbag', 'Bag weight in kg', 'n', '']]],
   ['ATC flight plan', [['wake', 'Wake category', 's', '', () => ['', 'L', 'M', 'H', 'J'].map(v => [v, v || 'Not set'])], ['eq', 'Equipment (item 10a)', 'u', ''], ['xpdr', 'Surveillance (item 10b)', 'u', ''], ['pbn', 'PBN', 'u', '']]],
   ['Remarks', [['rmk', 'Remarks', 'a', '']]]
 ];
 const AC_KEYS = AC_FORM.flatMap(([, l]) => l);
-const acDb = () => { const d = read(DBKEY); return Array.isArray(d?.ac) ? d.ac : []; };
-const acPut = (l, seen = read(DBKEY)?.seen || {}) => { try { localStorage.setItem(DBKEY, JSON.stringify({ v: 1, ac: l, seen })); return true; } catch (e) { toast('Data could not be saved in this browser'); return false; } };
-// The server gives the aircraft database of the airline to staff only (api/aircraft; on localhost the project file). New and changed aircraft of the file
-// are taken over by themselves; seen = state of the file last taken over, so an aircraft deleted here stays deleted and values changed here are kept.
-async function acSync() {
-  if (!isStaff()) return; let j; try { const key = H.how === 'va' ? await VA.key() : '', r = await fetch('api/aircraft', { cache: 'no-store', headers: key ? { Authorization: 'Bearer ' + key } : {} }); if (!r.ok) return; j = await r.json(); } catch (e) { return; }
-  if (!Array.isArray(j?.ac) || ED.id) return; const l = acDb(), seen = { ...read(DBKEY)?.seen }; let add = 0, upd = 0;
-  for (const r of j.ac) {
-    const { d, bad } = acRead({ ...r, bias: typeof r?.bias === 'number' ? biasText(r.bias) : r?.bias }); if (Object.keys(bad).length) continue;
-    const s = JSON.stringify(d), old = seen[d.reg], i = l.findIndex(a => a.reg === d.reg); if (old === s) continue; seen[d.reg] = s;
-    if (i < 0) { if (old) continue; l.push({ ...d, id: 'f' + d.reg.replace(/\W/g, '').toLowerCase(), by: 'airline database', at: Date.now() }); add++; continue; }
-    const was = old ? JSON.parse(old) : null, a = l[i], n = { ...a }; for (const k in d) if (d[k] !== '' && (was ? (a[k] ?? '') === (was[k] ?? '') : true)) n[k] = d[k]; // a value typed here after the last take-over is kept
-    if (Object.keys(d).some(k => n[k] !== a[k])) { l[i] = { ...n, by: 'airline database', at: Date.now() }; upd++; }
-  }
-  if (JSON.stringify(seen) === JSON.stringify(read(DBKEY)?.seen || {}) || !acPut(l, seen)) return;
-  if (add || upd) toast([add && add + ' aircraft added', upd && upd + ' updated'].filter(Boolean).join(', ')); if ($('#acl')) acList(); if ($('#mcsv')) svShow();
+// The database is on the server; acDb, acFind and acFetch are in gia/js/data.js, shared with vGIA
+async function acSync() { if (!isStaff()) return; try { if (!await acFetch()) return; } catch (e) { return acShown(); } acShown(); if ($('#mcsv')) svShow(); }
+async function acWrite(body, done) { // a change is saved on the server for everybody, or not at all
+  if (!VA.linked()) return toast('The database can be changed in the online EFB only'); if (ED.busy) return; ED.busy = true;
+  try { await acFetch(body); toast(done); return true; } catch (e) { toast('Not saved: ' + e.message); } finally { ED.busy = false; }
 }
 const biasText = v => v === '' || v == null ? '' : (v < 0 ? 'M' : 'P') + Math.abs(v).toFixed(1).padStart(4, '0');
 const sfpText = a => a.sfp === 'No' ? 'Non-SFP' : a.sfp === 'Yes' ? 'SFP' : a.sfp || '';
@@ -106,7 +94,7 @@ function occ(p) {
   if (id) return acEdit(id);
   ED.id = ''; e.innerHTML = `${occTop('aircraft', '', '<button class="btn s" data-a="acImport">Import</button><button class="btn s" data-a="acExport">Export</button><button class="btn p s" data-a="stGo" data-k="occ/aircraft/new">Add aircraft</button><input type="file" id="acf" accept=".json,application/json" hidden>')}<div class="stm">
 <div class="find"><input id="acq" type="search" value="${esc(LS.q)}" placeholder="Search registration, type or engine" aria-label="Search aircraft"><select id="act" aria-label="Type"></select></div><div id="acl"></div>
-<p id="acn"></p><p>The aircraft come from the database of the airline. Changes made here are saved in this browser only; use Export and Import to move them to another computer. The airline EFB does not use these values yet.</p></div>`; acList(); acSync(); acPos();
+<p id="acn"></p><p>This is the only aircraft database of the airline. OCC, MCC and vGIA use it, and a change here applies to everybody. Flights with a signed load sheet, accepted and started flights keep their values. Export makes a backup file.</p></div>`; acList(); acSync(); acPos();
 }
 const acState = a => amlAogOf(a.reg) ? 'AOG' : amlPages(a.reg, 'shop').length ? 'Hangar' : a.status; // the AML decides when the aircraft is in the hangar
 // key, heading, value to sort by, cell. A click on the heading sorts from small to large, the next one from large to small; empty values always come last
@@ -124,10 +112,10 @@ function acSort(l) {
   return l.sort((a, b) => { const x = v(a), y = v(b); return (none(x) - none(y)) || (none(x) ? 0 : LS.d * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en', { numeric: true }))) || a.reg.localeCompare(b.reg); });
 }
 function acList() {
-  const all = acSort(acDb()), left = $('#acl .tw')?.scrollLeft || 0, types = [...new Set(all.map(a => a.type))].sort(); if (!types.includes(LS.type)) LS.type = '';
+  const all = acSort([...acDb()]), left = $('#acl .tw')?.scrollLeft || 0, types = [...new Set(all.map(a => a.type))].sort(); if (!types.includes(LS.type)) LS.type = '';
   $('#act').innerHTML = ['', ...types].map(t => `<option value="${esc(t)}"${t === LS.type ? ' selected' : ''}>${t ? esc(t) : 'All types'}</option>`).join('');
   const q = LS.q.trim().toUpperCase(), l = all.filter(a => (!LS.type || a.type === LS.type) && [a.reg, a.reg.replace('-', ''), a.type, a.name, a.eng, a.thr, a.msn, posOf(a)?.icao, sfpText(a)].some(v => String(v).toUpperCase().includes(q)));
-  $('#acl').innerHTML = !all.length ? '<div class="card none"><b>No aircraft yet</b><span>Add the first aircraft, or import a database file.</span></div>' : !l.length ? '<div class="card none"><b>No match</b><span>No aircraft fits this search.</span></div>'
+  $('#acl').innerHTML = !all.length ? `<div class="card none"><b>No aircraft yet</b><span>${ACC.err ? 'The database could not be loaded: ' + esc(ACC.err) : 'Add the first aircraft, or import a database file.'}</span></div>` : !l.length ? '<div class="card none"><b>No match</b><span>No aircraft fits this search.</span></div>'
     : `<div class="card tw"><table><thead><tr>${AC_COLS.map(([k, t]) => `<th aria-sort="${k !== LS.k ? 'none' : LS.d > 0 ? 'ascending' : 'descending'}"><button data-a="acSortBy" data-k="${k}" title="Sort by ${t}">${t}<i aria-hidden="true">${k !== LS.k ? '↕' : LS.d > 0 ? '▲' : '▼'}</i></button></th>`).join('')}</tr></thead><tbody>${l.map(a => `<tr data-a="stGo" data-k="occ/aircraft/${esc(a.id)}">${AC_COLS.map(c => `<td>${c[3](a)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   if (left && $('#acl .tw')) $('#acl .tw').scrollLeft = left; $('#acn').textContent = all.length ? POS.note : '';
 }
@@ -135,7 +123,7 @@ function acEdit(id) {
   if (ED.id === id && $('#ace')) return; // the page is open already
   const a = id === 'new' ? {} : acDb().find(x => x.id === id), e = $('#occ');
   if (!a) { e.innerHTML = `${occTop('aircraft', 'occ/aircraft', '', 'Aircraft')}<div class="stm"><div class="card none"><b>Aircraft not found</b><span>It may have been deleted.</span></div></div>`; return; }
-  Object.assign(ED, { id, dirty: false });
+  Object.assign(ED, { id, dirty: false, at: a.at || 0 });
   const box = ([k, l, t, ph, list]) => { const v = t === 'b' ? biasText(a[k]) : a[k] ?? '', at = `id="ac-${k}" data-k="${k}" aria-describedby="ae-${k}"`;
     return `<label class="fd${t === 'a' ? ' full' : ''}" for="ac-${k}"><span>${l}</span>${t === 's' ? `<select ${at}>${list().map(([o, n]) => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : t === 'a' ? `<textarea ${at} rows="3" maxlength="2000">${esc(v)}</textarea>` : `<input ${at} ${t === 'd' ? 'type="date"' : t === 'n' ? 'inputmode="numeric"' : ''}${k === 'type' ? ' list="act-l"' : ''} value="${esc(v)}" placeholder="${/\d|^AB|^PK/.test(ph) ? 'e.g. ' : ''}${esc(ph)}" maxlength="80" autocomplete="off" spellcheck="false">`}<small id="ae-${k}" class="er"></small></label>`; };
   e.innerHTML = `${occTop('aircraft', 'occ/aircraft', `${id === 'new' ? '' : '<button class="btn d" data-a="acDel">Delete</button>'}<button class="btn p" data-a="acSave">Save</button>`, id === 'new' ? 'Add aircraft' : esc(a.reg))}<div class="stm" id="ace">
@@ -153,30 +141,28 @@ const STAFF_ACT = {
   stGo: e => { location.hash = e.dataset.k; },
   stUp: e => { if (e.dataset.k) location.hash = e.dataset.k; else act.back(); },
   acSortBy: e => { const k = e.dataset.k; LS.d = LS.k === k ? -LS.d : 1; LS.k = k; acList(); $(`#acl button[data-k="${k}"]`)?.focus({ preventScroll: true }); },
-  acSave: () => {
+  acSave: async () => {
     if (!isStaff()) return; const { d, bad } = acRead(acVals()), l = acDb(), id = ED.id;
     if (!bad.reg && l.some(x => x.reg === d.reg && x.id !== id)) bad.reg = 'This registration is already in the database.';
     for (const [k] of AC_KEYS) { $('#ae-' + k).textContent = bad[k] || ''; $('#ac-' + k).setAttribute('aria-invalid', !!bad[k]); }
     const f = AC_KEYS.find(x => bad[x[0]]); if (f) { $('#ac-' + f[0]).focus(); return toast('Check the marked fields'); }
-    const a = { ...d, id: id === 'new' ? Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : id, by: ijvId(), at: Date.now() };
-    if (!acPut([...l.filter(x => x.id !== a.id), a])) return; ED.dirty = false; ED.id = ''; toast(a.reg + ' saved'); location.hash = 'occ/aircraft';
+    if (await acWrite({ put: [d], old: id === 'new' ? '' : id, at: ED.at }, d.reg + ' saved')) { ED.dirty = false; ED.id = ''; location.hash = 'occ/aircraft'; }
   },
-  acDel: () => { const a = acDb().find(x => x.id === ED.id); if (!isStaff() || !a || !confirm(`Delete ${a.reg} from the aircraft database? This cannot be undone.`)) return; if (!acPut(acDb().filter(x => x.id !== a.id))) return; ED.dirty = false; ED.id = ''; toast(a.reg + ' deleted'); location.hash = 'occ/aircraft'; },
+  acDel: async () => { const a = acDb().find(x => x.id === ED.id); if (!isStaff() || !a || !confirm(`Delete ${a.reg} from the aircraft database? It is removed for OCC, MCC and vGIA. This cannot be undone.`)) return; if (await acWrite({ old: a.reg, at: ED.at }, a.reg + ' deleted')) { ED.dirty = false; ED.id = ''; location.hash = 'occ/aircraft'; } },
   acExport: () => { const l = acDb(); if (!l.length) return toast('There are no aircraft to export'); const u = URL.createObjectURL(new Blob([JSON.stringify({ v: 1, ac: l }, null, 1)], { type: 'application/json' })), x = document.createElement('a'); x.href = u; x.download = `ijv-aircraft-${new Date().toISOString().slice(0, 10)}.json`; x.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); },
   acImport: () => $('#acf').click()
 };
-function acLoad(text) { // aircraft with the same registration are replaced, the others stay
+async function acTake(text) { // aircraft with the same registration are replaced, the others stay
   let j; try { j = JSON.parse(text); } catch (e) { j = null; } const src = Array.isArray(j?.ac) ? j.ac : null; if (!src?.length) return toast('This is not an aircraft database file');
   const now = acDb(), good = new Map(); let no = 0; for (const r of src) { const { d, bad } = acRead({ ...r, bias: typeof r?.bias === 'number' ? biasText(r.bias) : r?.bias }); if (Object.keys(bad).length) no++; else good.set(d.reg, d); }
   const same = now.filter(a => good.has(a.reg)).length; if (!good.size) return toast('No usable aircraft in this file');
   if (!confirm(`Import ${good.size} aircraft?${same ? ` ${same} with the same registration will be replaced.` : ''}${no ? ` ${no} with faults will be left out.` : ''}`)) return;
-  const add = [...good.values()].map((d, i) => ({ ...d, id: now.find(a => a.reg === d.reg)?.id || Date.now().toString(36) + 'i' + i, by: ijvId(), at: Date.now() }));
-  if (acPut([...now.filter(a => !good.has(a.reg)), ...add])) { toast(`${add.length} aircraft imported`); acList(); }
+  const l = [...good.values()]; for (let i = 0; i < l.length; i += 50) if (!await acWrite({ put: l.slice(i, i + 50), all: true }, `${Math.min(l.length, i + 50)} aircraft imported`)) break; acList();
 }
 document.addEventListener('input', ev => {
   const t = ev.target; if (t.id === 'acq') { LS.q = t.value; return acList(); }
   if (!t.closest('#ace')) return; ED.dirty = true; acSeats();
   if (t.dataset.k === 'type') { const n = $('#ac-name'), v = AC_TYPES[t.value.trim().toUpperCase()]; if (v && (!n.value || Object.values(AC_TYPES).includes(n.value))) n.value = v; }
 });
-document.addEventListener('change', async ev => { const t = ev.target; if (t.id === 'act') { LS.type = t.value; acList(); } else if (t.id === 'acf' && t.files[0]) { const f = t.files[0]; t.value = ''; acLoad(await f.text()); } });
+document.addEventListener('change', async ev => { const t = ev.target; if (t.id === 'act') { LS.type = t.value; acList(); } else if (t.id === 'acf' && t.files[0]) { const f = t.files[0]; t.value = ''; acTake(await f.text()); } });
 window.addEventListener('beforeunload', ev => { if (ED.dirty) ev.preventDefault(); });

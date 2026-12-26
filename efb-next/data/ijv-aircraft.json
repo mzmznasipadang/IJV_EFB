@@ -2219,7 +2219,7 @@
    "sy": 25,
    "eq": "SDE1E2E3FGHIJ4J5M1P2RWXYZ",
    "pbn": "A1B1D1L1S2O1C1",
-   "rmk": "OEW 180000 kg in the NAVBLUE profile (user, 25 Dec 2026). Government aircraft; serial number and engine model from public fleet lists. FPL item 18: NAV/RNP2, SUR/RSP180 260B CANMANDATE, RVR/200, PER/D."
+   "rmk": "OEW 180000 kg given by the user (25 Dec 2026). Government aircraft; serial number and engine model from public fleet lists. FPL item 18: NAV/RNP2, SUR/RSP180 260B CANMANDATE, RVR/200, PER/D."
   },
   {
    "airline": "GIA",

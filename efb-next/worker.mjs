@@ -230,10 +230,30 @@ async function telex(req, env, url) {
     await txPoll(env); const now = Date.now(), day = m => now - m.at < 864e5; TX.l = TX.l.filter(day); return send({ at: now, err: TX.err[url.searchParams.get('st')] || '', data: [...(await received(env)).filter(day), ...TX.l].sort((a, b) => a.at - b.at).slice(-200) });
   } catch (e) { return stop(500, e.message); } // not 502: Cloudflare replaces the text of a 502 with its own page
 }
-// Aircraft database of OCC, for staff only. env.AIRCRAFT gives the text of the file; it never lies in the public folders
+// Aircraft database of OCC, the only one for OCC, MCC and vGIA. env.AIRCRAFT keeps it: get() gives the list, put(list) saves it. Staff change it, pilots read what vGIA needs
+const AC_TXT = 'airline name eng thr sfp msn tab hex selcal status sbId biasOn clb crz des wake eq xpdr pbn rmk'.split(' '), AC_NUM = 'sf sc sw sy dow mzfw mtow mlw fuel bias ci ceil etops wpax wbag'.split(' ');
+const AC_READ = 'reg type airline name eng thr sfp status sf sc sw sy dow mzfw mtow mlw fuel etops'.split(' '); let acJob = Promise.resolve();
+function acClean(r) { // throws the reason when the values cannot be right: the limits of all flights depend on them
+  const reg = String(r?.reg || ''), a = { reg, type: String(r?.type || '') }, no = t => { throw new Error(`${reg || 'Aircraft'}: ${t}`); };
+  if (!/^[A-Z0-9]{1,3}-?[A-Z0-9]{1,5}$/.test(reg)) no('check the registration'); if (!/^[A-Z][A-Z0-9]{1,3}$/.test(a.type)) no('check the type');
+  for (const k of AC_TXT) if (r[k] != null && r[k] !== '') a[k] = String(r[k]).slice(0, k === 'rmk' ? 2000 : 80);
+  for (const k of AC_NUM) if (r[k] != null && r[k] !== '') { const n = Number(r[k]); if (!Number.isFinite(n) || Math.abs(n) > 1e6 || n < 0 && k !== 'bias') no('check the numbers'); a[k] = n; }
+  if (a.dow > a.mzfw || a.mzfw > a.mtow || a.mlw > a.mtow) no('check the weights'); return a;
+}
 async function aircraft(req, env) {
-  if (!env.AIRCRAFT) return stop(503, 'not set up'); try { if (!(await pilot(req, env)).ok) return stop(403, 'staff only'); } catch (e) { return stop(500, 'No connection to vAMSYS'); }
-  return json(await env.AIRCRAFT(), 200, 'no-store');
+  const post = req.method === 'POST'; if (!env.AIRCRAFT) return stop(503, 'not set up'); let who;
+  try { who = await pilot(req, env); } catch (e) { return stop(500, 'No connection to vAMSYS'); } if (!(post ? who.ok : who.id)) return stop(403, post ? 'staff only' : 'pilots only');
+  if (!post) try { const l = await env.AIRCRAFT.get(); return json(JSON.stringify({ ac: who.ok ? l : l.map(a => Object.fromEntries(AC_READ.filter(k => k in a).map(k => [k, a[k]]))) }), 200, 'no-store'); } catch (e) { console.error(e); return stop(500, 'The database cannot be read'); }
+  // body: put = aircraft to save, old + at = the one they replace and its last change, all = import (same registrations are replaced)
+  const b = await req.json().catch(() => null), job = acJob.then(async () => { // one change after the other
+    const l = await env.AIRCRAFT.get(), old = b?.old ? l.find(a => a.reg === b.old) : null, at = Date.now(); let put;
+    if (!b || !b.old && !b.put?.length || b.put && (!Array.isArray(b.put) || b.put.length > 100)) return stop(400, 'bad request');
+    try { put = (b.put || []).map(r => ({ ...acClean(r), by: who.id, at })); } catch (e) { return stop(400, e.message); }
+    if (b.old && (!old || (old.at || 0) !== (+b.at || 0))) return stop(409, `${b.old} was changed by ${old?.by || 'somebody else'} in the meantime. Open it again`);
+    const has = put.find(p => l.some(a => a !== old && a.reg === p.reg)); if (has && !b.all) return stop(409, has.reg + ' is already in the database');
+    const n = [...l.filter(a => a !== old && !put.some(p => p.reg === a.reg)), ...put]; if (n.length > 1000) return stop(400, 'too many aircraft'); await env.AIRCRAFT.put(n); return json(JSON.stringify({ ac: n }), 200, 'no-store');
+  }).catch(e => { console.error(e); return stop(500, 'The server could not save the database'); });
+  acJob = job; return job;
 }
 export default {
   async fetch(req, env) {
@@ -244,7 +264,7 @@ export default {
     if (url.pathname === '/api/positions') return req.method === 'GET' ? positions(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/aircraft-log') return req.method === 'GET' ? aircraftLog(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/aircraft-state') return req.method === 'GET' || req.method === 'POST' ? aircraftState(req, env, url) : stop(405, 'bad request');
-    if (url.pathname === '/api/aircraft') return req.method === 'GET' ? aircraft(req, env) : stop(405, 'bad request');
+    if (url.pathname === '/api/aircraft') return req.method === 'GET' || req.method === 'POST' ? aircraft(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/telex') return req.method === 'GET' || req.method === 'POST' ? telex(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/stand') return req.method === 'GET' ? stand(req, env, url) : stop(405, 'bad request');
     return env.ASSETS.fetch(req);

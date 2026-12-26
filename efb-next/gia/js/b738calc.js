@@ -97,7 +97,7 @@ const B738 = mk738((() => {
       const wet = i.cond === 'Wet', tw = Math.max(0, -i.hw), g = n => (std(i) ? STD.v[i.flap][n] : 0) + (i.rating === '27K' ? V27[n] : 0);
       return [g(0) + (wet ? 0.42 * k + 0.18 * h : 0.5 * k + 0.145 * h) + (i.slope || 0) * (wet ? 1.5 : 1) - tw * (wet ? 0.27 : 0.13) + (wet ? Math.max(0, i.hw) * 0.08 - (15 - w / 10) : 0), g(1) + 0.5 * k + 0.13 * h, g(2) - 0.3 * k - 0.1 * h];
     },
-    id: { type: 'B738', model: '737-800', rating: reg => B738TAIL.k27.includes((reg || '').slice(3)) ? '27K' : '26K', sfp: reg => !B738TAIL.std.includes((reg || '').slice(3)), air: reg => B738TAIL.air455.includes((reg || '').slice(3)) ? 150 : 0, name: reg => `B737-800${B738.sfp(reg) ? 'SFP' : 'W'} (${B738.rating(reg)})` }
+    id: { type: 'B738', model: '737-800', rating: reg => /^27K/i.test(acFind(reg)?.thr || '') ? '27K' : '26K', sfp: reg => /^(SFP|Yes)/.test(acFind(reg)?.sfp || ''), air: reg => B738AIR.includes(reg) ? 150 : 0, name: reg => `B737-800${B738.sfp(reg) ? 'SFP' : 'W'} (${B738.rating(reg)})` }
   };
 })());
 const P38 = f => f.type === 'B38M' ? B38M : B738; // calculator of the aircraft

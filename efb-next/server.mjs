@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -32,7 +32,12 @@ function asset(req) { // the worker also asks with a plain URL
 const stands = new Map(); // shortcut: parking stands are lost on a restart, use a volume when that causes too many requests
 // staff inbox of the current EFB (its volume, read only). No file: no telex yet
 const INBOX = () => readFile('/var/lib/ijv-acars/.inbox.json', 'utf8').catch(e => { if (e.code === 'ENOENT') return '[]'; throw new Error('The telex inbox cannot be read'); });
-const AIRCRAFT = () => readFile(join(import.meta.dirname, 'data/ijv-aircraft.json'), 'utf8'); // not in the map above: staff only, see worker.mjs
+// aircraft database of OCC on its own volume. data/ijv-aircraft.json is only the start: it is read as long as OCC has never saved a change
+const acFile = () => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'aircraft.json');
+const AIRCRAFT = {
+  get: async () => JSON.parse(await readFile(acFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return readFile(join(import.meta.dirname, 'data/ijv-aircraft.json'), 'utf8'); throw e; })).ac,
+  put: async ac => { const f = acFile(); await writeFile(f + '.tmp', JSON.stringify({ v: 2, ac })); await rename(f + '.tmp', f); } // never half a file
+};
 const env = { ...process.env, INBOX, AIRCRAFT, ASSETS: { fetch: async r => asset(r) }, STANDS: { get: async k => JSON.parse(stands.get(k) ?? 'null'), put: async (k, v) => stands.set(k, v) } };
 
 const wx = new Map(); // Node ignores the Cloudflare cache options of worker.mjs, so the weather answers are kept here
