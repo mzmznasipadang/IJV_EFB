@@ -3,7 +3,7 @@
 const VERSION = '1.0';
 // Client ID of the Pilot API client in vAMSYS (Orwell, Settings, API, API v3). This is a public number, not a secret.
 // Empty: nobody can sign in on the web; on localhost the test mode is left.
-const VAMSYS_CLIENT = '';
+const VAMSYS_CLIENT = '867';
 // vAMSYS bookings give aerodromes as vAMSYS numbers. The route is taken from the SimBrief plan with the same call sign;
 // numbers entered here are used when there is no such plan, for example { 217: 'WIII', 218: 'WADD' }.
 const VAMSYS_AIRPORTS = {};

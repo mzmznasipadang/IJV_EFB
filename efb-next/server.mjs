@@ -31,14 +31,27 @@ function asset(req) { // the worker also asks with a plain URL
 const stands = new Map(); // shortcut: parking stands are lost on a restart, use a volume when that causes too many requests
 const env = { ...process.env, ASSETS: { fetch: async r => asset(r) }, STANDS: { get: async k => JSON.parse(stands.get(k) ?? 'null'), put: async (k, v) => stands.set(k, v) } };
 
+const wx = new Map(); // Node ignores the Cloudflare cache options of worker.mjs, so the weather answers are kept here
+async function weather(req) {
+  const q = new URL(req.url), key = [q.pathname, ...['k', 'id', 'd', 'r', 'f', 'lv'].map(k => q.searchParams.get(k) || '')].join('|');
+  let e = wx.get(key);
+  if (!e || e.until < Date.now()) {
+    e = { until: Infinity, res: worker.fetch(req, env).then(async r => ({ status: r.status, headers: [...r.headers], body: await r.arrayBuffer() })) };
+    wx.set(key, e); if (wx.size > 200) wx.delete(wx.keys().next().value);
+    try { const r = await e.res; if (r.status === 400) wx.delete(key); e.until = Date.now() + (+r.headers.find(([k]) => k === 'cache-control')?.[1].match(/max-age=(\d+)/)?.[1] || 30) * 1000; } catch (x) { wx.delete(key); throw x; } // no data: not again for 30 s
+  }
+  const r = await e.res; return new Response(r.body, r);
+}
+
 export const server = createServer(async (req, res) => {
   try {
     const read = req.method === 'GET' || req.method === 'HEAD', chunks = []; let size = 0;
     if (!read && req.method !== 'POST') { res.writeHead(405).end(); return; }
     for await (const c of req) { if ((size += c.length) > 65536) { res.writeHead(413, { Connection: 'close' }).end(); return; } chunks.push(c); }
     const url = 'http://efb/' + req.url.replace(/^\/+/, ''), headers = Object.entries(req.headers).filter(([, v]) => typeof v === 'string');
-    const r = await worker.fetch(new Request(url, { method: req.method, headers, body: read ? undefined : Buffer.concat(chunks) }), env);
-    res.writeHead(r.status, { ...Object.fromEntries(r.headers), 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' });
+    const q = new Request(url, { method: req.method, headers, body: read ? undefined : Buffer.concat(chunks) });
+    const r = await (req.method === 'GET' && /^\/gia\/(wxdata|wx\.php)$/.test(new URL(url).pathname) ? weather(q) : worker.fetch(q, env));
+    res.writeHead(r.status, { ...Object.fromEntries(r.headers), 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN' });
     res.end(req.method === 'HEAD' ? undefined : Buffer.from(await r.arrayBuffer()));
   } catch (e) { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); }
 });
