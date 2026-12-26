@@ -195,7 +195,7 @@ const MCC_ACT = {
 };
 document.addEventListener('input', ev => { const mf = ev.target.dataset.mf; if (mf) { MC.f[mf] = ev.target.value; return mcBoard(); } if (ev.target.id !== 'mcq') return; MC.q = ev.target.value; const n = ev.target.selectionStart; mcc(); const e = $('#mcq'); e.focus(); e.setSelectionRange(n, n); });
 // New pages of pilots in another window, and the running time: only the lists are drawn again, never a page with a form
-function mcFresh() { if (!isStaff()) return; if (!$('#mcc').hidden) { mcLive(); if ($('#mcb')) return mcBoard(); if ($('#mcsv')) return svFresh(); if (!MC.id && !/^#mcc\/(new|serv)/.test(location.hash) && document.activeElement?.id !== 'mcq') { const y = $('#mcc .stm')?.scrollTop || 0; mcc(); $('#mcc .stm').scrollTop = y; } } else if (!$('#home').inert) draw(); }
+function mcFresh() { if (!isStaff()) return; if (!$('#mcc').hidden) { mcLive(); if ($('#mcb')) return mcBoard(); if ($('#mcsv')) return svFresh(); if (!MC.id && !/^#mcc\/(new|serv)/.test(location.hash) && document.activeElement?.id !== 'mcq') { const y = $('#mcc .stm')?.scrollTop || 0; mcc(); $('#mcc .stm').scrollTop = y; } } else if ($('#acl') && !$('#occ').hidden) acList(); else if (!$('#home').inert) draw(); }
 window.addEventListener('storage', ev => { if (ev.key === AMLKEY) mcFresh(); });
 AMLNET.on = isStaff; AMLNET.load = mcFresh; // pages of all pilots from the server (gia/js/amlsync.js)
 setInterval(() => { if (!document.hidden) mcFresh(); }, 60000);

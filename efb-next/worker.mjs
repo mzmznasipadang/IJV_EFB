@@ -80,9 +80,9 @@ async function liveFlights(req, env) { // answers are kept for 30 s, because vAM
 // Position of every aircraft = arrival aerodrome of its last PIREP. The work is done in steps of 12 requests (limits of vAMSYS and of Cloudflare); more = ask again
 const P = { at: 0, regsAt: 0, regs: new Map(), fleet: new Map(), ac: new Map(), run: 0, fly: 0, ok: false, last: new Map(), ap: new Map(), top: 0, jobs: [] };
 async function fleetStep(j, page) { // fleets and aircraft of vAMSYS
-  if (j.k === 'fleet') { if (!j.c) P.run++; const r = await page('/fleet?', j.c), next = r.meta?.next_cursor; if (next) P.jobs.unshift({ k: 'fleet', c: next }); for (const f of r.data || []) P.jobs.unshift({ k: 'ac', f: f.id, t: f.code || '', h: !!f.hide_in_phoenix, p: f.max_pax }); return; }
+  if (j.k === 'fleet') { if (!j.c) P.run++; const r = await page('/fleet?', j.c), next = r.meta?.next_cursor; if (next) P.jobs.unshift({ k: 'fleet', c: next }); for (const f of r.data || []) P.jobs.unshift({ k: 'ac', f: f.id, t: f.code || '', n: f.name || '', h: !!f.hide_in_phoenix, p: f.max_pax }); return; }
   const r = await page('/fleet/' + j.f + '/aircraft?', j.c), next = r.meta?.next_cursor; if (next) P.jobs.unshift({ ...j, c: next });
-  for (const a of r.data || []) { const reg = String(a.registration || '').toUpperCase().trim(); P.fleet.set(a.id, j.f); P.regs.set(a.id, reg.replace(/[^A-Z0-9]/g, '')); P.ac.set(a.id, { run: P.run, reg, type: j.t, name: a.name || '', pax: a.passengers ?? j.p ?? '', selcal: a.selcal || '', hex: a.hexcode || '', fh: j.h, hide: !!a.hide_in_phoenix, rem: a.internal_remarks || '' }); }
+  for (const a of r.data || []) { const reg = String(a.registration || '').toUpperCase().trim(); P.fleet.set(a.id, j.f); P.regs.set(a.id, reg.replace(/[^A-Z0-9]/g, '')); P.ac.set(a.id, { run: P.run, reg, type: j.t, fn: j.n, name: a.name || '', pax: a.passengers ?? j.p ?? '', selcal: a.selcal || '', hex: a.hexcode || '', fh: j.h, hide: !!a.hide_in_phoenix, rem: a.internal_remarks || '' }); }
 }
 async function fleetLoad(env, age = 216e5) {
   const now = Date.now(); let n = 25; if (now - P.regsAt > age && !P.jobs.some(j => /^(fleet|ac)$/.test(j.k))) { P.regsAt = now; P.jobs.unshift({ k: 'fleet' }); }
@@ -166,7 +166,7 @@ function fleetList(d, staff) {
   for (const a of P.ac.values()) {
     const l = vaLines({ internal_remarks: a.rem }), held = l.find(vaHeld) || '', own = l.find(x => x.startsWith(MCCTAG)) || '', key = Object.keys(d.va || {}).find(r => r.replace(/[^A-Z0-9]/g, '') === a.reg.replace(/[^A-Z0-9]/g, ''));
     const k = !a.hide && !a.fh ? '' : held ? held.startsWith('[MX') ? 'mx' : 'aog' : key && !d.va[key].was && !a.fh ? '' : own ? 'aog' : 'out', o = m.get(a.reg);
-    if (o) { o.d = (o.d || 1) + 1; if (!k) Object.assign(o, { k: '', w: '' }); } else m.set(a.reg, { r: a.reg, t: a.type, n: a.name, p: a.pax, s: a.selcal, x: a.hex, k, w: k ? (held || own).replace(/^\[[^\]]*\] ?/, '').replace(/ ?\(auto\)$/, '') : '' });
+    if (o) { o.d = (o.d || 1) + 1; if (!k) Object.assign(o, { k: '', w: '' }); } else m.set(a.reg, { r: a.reg, t: a.type, f: a.fn, n: a.name, p: a.pax, s: a.selcal, x: a.hex, k, w: k ? (held || own).replace(/^\[[^\]]*\] ?/, '').replace(/ ?\(auto\)$/, '') : '' });
   }
   const l = [...m.values()].filter(a => a.r && (staff || a.k)).map(a => staff ? a : { r: a.r, k: a.k }), s = JSON.stringify(l), c = FL[staff]; if (s !== c.s) Object.assign(c, { s, v: crypto.randomUUID().slice(0, 8) }); return { v: c.v, l };
 }
