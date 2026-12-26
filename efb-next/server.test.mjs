@@ -57,10 +57,10 @@ test('lets any number of staff use the telex of OCC', async t => {
   const online = { ivao: ['GIA714', 'GIA1'], vatsim: ['GIA1'] }, sent = []; let polls = 0;
   t.mock.method(globalThis, 'fetch', async (u, o) => {
     if (u.endsWith('/pilot/profile')) return Response.json({ data: { username: o.headers.Authorization.split('-')[1] } });
-    assert.ok(u.includes('hoppie')); const b = Object.fromEntries(o.body); assert.equal(b.from, 'OCC');
+    assert.ok(u.includes('hoppie')); const b = Object.fromEntries(o.body);
     if (b.type === 'ping') return new Response(`ok {${online[b.logon].filter(c => c === b.packet).join(' ')}}`);
-    if (b.type === 'poll') { polls++; return new Response(b.logon === 'ivao' ? 'ok {GIA714 telex {HELLO OCC}} {GIA714 cpdlc {/data2/1//Y/X}}' : 'ok'); }
-    sent.push([b.logon, b.to, b.packet]); return new Response('ok');
+    if (b.type === 'poll') { polls++; if (b.from !== 'OCC') return new Response(b.logon === 'ivao' ? `ok {GIA714 telex {FOR ${b.from}}}` : 'ok'); return new Response(b.logon === 'ivao' ? 'ok {GIA714 telex {HELLO OCC}} {GIA714 cpdlc {/data2/1//Y/X}}' : 'ok'); }
+    sent.push([b.logon, b.to, b.packet, b.from]); return new Response('ok');
   });
   const env = { HOPPIE_LOGON: 'ivao', HOPPIE_LOGON_VATSIM: 'vatsim', ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001', 'IJV0002'];") } };
   const ask = (id, q = '', body, e = env) => worker.fetch(new Request('http://efb/api/telex' + q, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer telextest-' + id }, body: body && JSON.stringify(body) }), e);
@@ -71,6 +71,10 @@ test('lets any number of staff use the telex of OCC', async t => {
   assert.deepEqual(x.data.map(m => [m.out, m.text, m.net, m.by]).sort(), [[false, 'HELLO OCC', 'IVAO', undefined], [true, 'SAFE FLIGHT IJV0001', 'IVAO', 'IJV0001'], [true, 'SAFE FLIGHT IJV0002', 'IVAO', 'IJV0002']]);
   assert.equal((await ask('IJV0001', '', { to: 'GIA9', text: 'X' })).status, 409); // not online
   assert.equal((await ask('IJV0001', '', { to: 'GIA1', text: 'X' })).status, 409); // on both networks
-  assert.equal((await ask('IJV0001', '', { to: 'GIA1', text: 'X', net: 'VATSIM' })).status, 200); assert.deepEqual(sent.at(-1), ['vatsim', 'GIA1', 'X']); assert.equal(sent.length, 3);
+  assert.equal((await ask('IJV0001', '', { to: 'GIA1', text: 'X', net: 'VATSIM' })).status, 200); assert.deepEqual(sent.at(-1), ['vatsim', 'GIA1', 'X', 'OCC']); assert.equal(sent.length, 3);
   assert.equal((await ask('IJV0001', '', { to: 'gia 1', text: 'X' })).status, 400);
+  assert.equal((await ask('IJV0002', '', { to: 'GIA714', text: 'X', st: 'JKTMOGA' })).status, 200); assert.equal(sent.at(-1)[3], 'JKTMOGA'); // own sender name
+  for (const st of ['IJVOPS', 'GIA714', 'A B', 'X']) assert.equal((await ask('IJV0002', '', { to: 'GIA714', text: 'X', st })).status, 400, st);
+  const now = Date.now(); t.mock.method(Date, 'now', () => now + 80000); const z = await (await ask('IJV0001')).json(); // the answer to that name reaches all staff
+  assert.ok(z.data.some(m => !m.out && m.st === 'JKTMOGA' && m.text === 'FOR JKTMOGA'));
 });
