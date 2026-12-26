@@ -10,6 +10,9 @@ services:
       VAMSYS_OPS_ID: "${VAMSYS_OPS_ID:-${VAMSYS_OPS_CLIENT_ID:-}}"
       VAMSYS_OPS_SECRET: "${VAMSYS_OPS_SECRET:-${VAMSYS_OPS_CLIENT_SECRET:-}}"
       VAMSYS_WRITE: "${VAMSYS_WRITE:-}"
+      # Telex of OCC; the same logon codes as the current EFB, with another station name (OCC)
+      HOPPIE_LOGON: "${HOPPIE_LOGON:-}"
+      HOPPIE_LOGON_VATSIM: "${HOPPIE_LOGON_VATSIM:-}"
     healthcheck:
       test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:8080/privacy"]
       interval: 15s
