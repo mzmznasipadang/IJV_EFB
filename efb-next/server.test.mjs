@@ -364,3 +364,28 @@ test('gives the enroute alternates of a route to the pilots, and 180 minutes ETO
   assert.deepEqual([(await ask('', 'enroute?from=WIII&to=OEJN'))[0], (await ask('IJV0300', 'enroute?from=WIII&to=x'))[0], (await ask('IJV0300', 'routes'))[0]], [403, 400, 403]);
   assert.equal((await ask('IJV0001', 'aircraft-state?sb&reg=PK-EE2'))[1].next.etopsruleselector, '180');
 });
+test('gives the flights that can be booked, and the dispatch data of one flight, to signed-in pilots', async t => {
+  const { default: w } = await import('./worker.mjs?schedule'), r = (id, cs, x = {}) => ({ id, callsign: cs, departure_id: 1, arrival_id: 2, departure_time: '03:00:00', arrival_time: '04:50:00', fleet_ids: [7], service_days: null, hidden: false, ...x }); let reads = 0;
+  t.mock.method(globalThis, 'fetch', async (u, o = {}) => {
+    u = String(u); if (u.endsWith('/pilot/profile')) return Response.json({ data: { username: o.headers.Authorization.split('-')[1] || '' } }); if (u.endsWith('/oauth/token')) return Response.json({ access_token: 'k', expires_in: 9999 });
+    if (u.includes('/operations/routes')) { reads++; return u.includes('cursor') ? Response.json({ data: [r(5, 'GIA88', { service_days: ['monday', 'saturday'], start_date: '2026-10-25' })], meta: {} }) : Response.json({ data: [r(1, 'GIA410'), r(2, 'QTV1'), r(3, 'GIA1', { hidden: true }), r(4, 'GIA2', { fleet_ids: [9] })], meta: { next_cursor: 'c' } }); }
+    if (u.includes('/operations/airports')) return Response.json({ data: [{ id: 1, icao: 'WIII' }, { id: 2, icao: 'WADD' }], meta: {} });
+    if (/fleet\/7\/aircraft/.test(u)) return Response.json({ data: [['PK-SA1'], ['PK-SA2', true], ['PK-SA3'], ['PK-SA4']].map(([registration, h], i) => ({ id: i + 1, registration, hide_in_phoenix: !!h })), meta: {} });
+    return Response.json({ data: /\/fleet\?/.test(u) ? [{ id: 7, code: 'B738', name: 'Garuda 737' }] : [], meta: {} });
+  });
+  const env = { VAMSYS_OPS_ID: '1', VAMSYS_OPS_SECRET: 's', AML: { get: async () => ({ p: { a: [1, { id: 'a', reg: 'PK-SA3', st: 'shop' }], b: [2, { id: 'b', reg: 'PK-SA1', st: 'hil' }] } }) }, AIRCRAFT: { get: async () => [{ reg: 'PK-SA4', type: 'B738', status: 'Maintenance' }, { reg: 'PK-SA1', type: 'B738', status: 'Active', dow: 43000, bias: -1.5, crz: 'CI', sc: 12, sy: 150, eq: 'SD', rmk: 'private' }] },
+    ROUTES: { get: async () => ({ routes: [{ from: 'WIII', to: 'WADD', type: 'B738', route: 'OLD', last: '2026-02-01' }, { from: 'WIII', to: 'WADD', type: 'B738', route: 'CA T3 MOVMO', last: '2026-12-01' }, { from: 'WIII', to: 'WADD', type: 'A333', route: 'WIDE', last: '2026-12-20' }], alternates: [{ to: 'WADD', altn: 'WARR', types: { B738: 2 }, nm: 288, last: '2026-12-01' }], rom: [{ to: 'WADD', altn: 'WADL', types: ['B738'], nm: 72 }, { to: 'WADD', altn: 'WARR', types: ['B738'], nm: 290 }, { to: 'WADD', altn: 'WSSS', types: ['B77W'], nm: 900 }] }) }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } };
+  const ask = async (id, q) => { const x = await w.fetch(new Request('http://efb/api/' + q, { headers: id ? { Authorization: 'Bearer schedulekey-' + id } : {} }), env); return [x.status, await x.json().catch(() => null)]; };
+  const [s, d] = await ask('IJV0300', 'schedule'); assert.deepEqual([s, d.r.map(x => [x.cs, x.from, x.to, x.dep, x.days]), d.ac.map(a => a.reg)], [200, [['GIA410', 'WIII', 'WADD', '03:00', ''], ['GIA88', 'WIII', 'WADD', '03:00', '16']], ['PK-SA1']]);
+  await ask('IJV0300', 'schedule'); assert.equal(reads, 2); const [, g] = await ask('IJV0300', 'dispatch?from=WIII&to=WADD&type=B738&reg=PK-SA1');
+  assert.deepEqual([g.route.r, g.altn, g.sb.fuelfactor, g.sb.civalue, g.sb.etops, JSON.parse(g.sb.acdata)], ['CA T3 MOVMO', [{ i: 'WADL', nm: 72 }, { i: 'WARR', nm: 288, ofp: '2026-12-01' }], 'M01.5', 13, 0, { oew: 94.799, maxpax: 162, paxwgt: 185 }]); assert.ok(!JSON.stringify(g).includes('private'));
+  assert.deepEqual([(await ask('IJV0300', 'dispatch?from=WIII&to=OEJN&type=B77W&reg=PK-GIA'))[1].sb.etopsrule, (await ask('', 'schedule'))[0], (await ask('', 'dispatch?from=WIII&to=WADD&type=B738&reg=PK-SA1'))[0], (await ask('IJV0300', 'dispatch?from=x'))[0]], [180, 403, 403, 400]);
+});
+test('chooses the alternate by the forecast', async () => {
+  const { createRequire } = await import('node:module'), { readFileSync } = await import('node:fs'), m = { exports: {} }; new Function('module', 'require', readFileSync(new URL('./gia/js/altn.js', import.meta.url), 'utf8'))(m, createRequire(import.meta.url));
+  const { alLook, alPick } = m.exports, ils = { runways: [{ hdg: 70, ils: ['07'] }] }, eta = Date.UTC(2026, 11, 27, 18), k = (s, altn) => alLook(ils, s && 'TAF WIII 271100Z 2712/2818 ' + s, eta, altn).k;
+  assert.deepEqual(['27010KT 9999 FEW020', 'VRB05KT 2000 NSC BECMG 2717/2719 0500 BR', 'VRB05KT 9999 NSC PROB30 2716/2720 0500 FG', 'VRB05KT 9999 NSC PROB40 2716/2720 0500 FG', 'VRB05KT 9999 NSC TEMPO 2716/2720 0700 TSRA', 'VRB05KT 1300 BR', '34040KT 9999 NSC', ''].map(s => k(s)), ['ok', 'low', 'ok', 'low', 'ok', 'near', 'low', 'none']);
+  assert.deepEqual([k('VRB05KT 9999 NSC TEMPO 2716/2720 0700 TSRA', true), k('VRB05KT 1300 BR', true), k('VRB05KT 1500 BR', true)], ['low', 'low', 'ok']);
+  const a = (i, nm, s, ts) => ({ i, nm, look: { k: s, ts } }), pick = (d, l) => { const x = alPick({ k: d }, l); return [x.a, x.b, x.sure]; };
+  assert.deepEqual([pick('ok', [a('FAR', 200, 'ok'), a('LOW', 85, 'low'), a('NEAR', 150, 'ok', true)]), pick('near', [a('FAR', 200, 'ok'), a('NEAR', 150, 'ok', true)]), pick('ok', [a('FAR', 200, 'none'), a('NEAR', 150, 'none')])], [['NEAR', '', true], ['FAR', 'NEAR', true], ['NEAR', '', false]]);
+});

@@ -65,7 +65,7 @@ async function noBook() {
   if (H.src === 'sb') { if (!H.va || flight()?.st === 'Next flight') return; } else if (note.va !== 'Signed in' || H.va?.next) return;
   if ($('#home').inert || $('#nobook')) return; sessionStorage.setItem('ijv-nobook', '1');
   const d = document.createElement('dialog'); d.id = 'nobook'; d.setAttribute('aria-labelledby', 'nbt');
-  d.innerHTML = '<h2 id="nbt">No flight booked</h2><p>Please book your flight in vAMSYS, or open Crew Roster to see your schedule. After you dispatch the flight in vAMSYS, it loads here by itself.</p><a class="p" href="https://vamsys.io/" target="_blank" rel="noopener">Book in vAMSYS</a><button type="button" data-k="r">Open Crew Roster</button><button type="button">Close</button>';
+  d.innerHTML = '<h2 id="nbt">No flight booked</h2><p>Please book a flight. Open Crew Roster to book one of your schedule, or to choose another flight under Flights.</p><button type="button" class="p" data-k="r">Open Crew Roster</button><a href="https://vamsys.io/" target="_blank" rel="noopener">Open vAMSYS</a><button type="button">Close</button>';
   d.onclick = e => { const b = e.target.closest('a,button'); if (b) { d.close(); if (b.dataset.k) act.roster(); } }; d.onclose = () => d.remove(); document.body.append(d); d.showModal();
 }
 async function loadVa() {
@@ -231,7 +231,7 @@ SYNC.load = () => { const old = H.src + H.sb; Object.assign(H, read(HKEY)); them
   theme(); let err = ''; if (!signedIn(H)) { if (H.how === 'va') err = ENDED; H.how = ''; } askLogin(err); lg.busy = /[?&]state=/.test(location.search); if (lg.busy || !signedIn(H)) show('');
   const back = await VA.callback();
   if (back !== null) { // back from vAMSYS: the profile says who the pilot is
-    const id = back && await VA.who().catch(() => ''); if (id) Object.assign(H, { code: id, how: 'va', last: H.src || H.last, src: '', va: null, ofp: null }); else if (!signedIn(H) || back) { H.how = ''; localStorage.removeItem(VKEY); err = back ? 'vAMSYS did not send your pilot profile. Please try again.' : 'The sign-in with vAMSYS did not work. Please try again.'; }
+    const toBook = !!sessionStorage.getItem('ijv-book'), id = back && await VA.who().catch(() => ''); if (id && id === H.code && H.how === 'va' && H.src) { if (toBook) history.replaceState(null, '', '#roster'); toast(VA.more() ? 'Bookings are allowed' : 'Bookings were not allowed'); } else if (id) Object.assign(H, { code: id, how: 'va', last: H.src || H.last, src: '', va: null, ofp: null }); else if (toBook && signedIn(H)) { history.replaceState(null, '', '#roster'); toast('Bookings were not allowed'); } else if (!signedIn(H) || back) { H.how = ''; localStorage.removeItem(VKEY); err = back ? 'vAMSYS did not send your pilot profile. Please try again.' : 'The sign-in with vAMSYS did not work. Please try again.'; }
     save(); if (id) SYNC.again();
   }
   if (H.how === 'va' && signedIn(H) && !H.src) await SYNC.first(); // the last choice of the pilot, also from another device

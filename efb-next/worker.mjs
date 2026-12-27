@@ -673,6 +673,51 @@ async function amlShared(req, env) {
     await env.AML.put(d, save); if (save) setTimeout(amlTick, 0, env); return res;
   }).catch(e => { console.error('aml', e.message); return stop(500, 'The server could not save the AML'); });
 }
+// Flights that a pilot can book (user, 2026-12-27): the routes of vAMSYS with a Garuda call sign that are open for booking, and the aircraft of their fleets that are in service.
+// The booking itself is made in the browser with the key of the pilot (js/booking.js). Routes and aerodromes are read again after 6 h
+const SCH = { at: 0, r: null, run: null, ap: new Map() }, DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+async function schRead(env) {
+  const all = async (path, f) => { for (let c = '', i = 0; i < 60; i++) { const j = await opsGet(env, path + 'page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : '')); (j.data || []).forEach(f); c = j.meta?.next_cursor; if (!c) return; } throw new Error('too many'); };
+  const ap = new Map(), r = [], t = x => String(x || '').match(/(\d\d:\d\d)(:\d\d)?/)?.[1] || ''; await all('/airports?', a => ap.set(a.id, String(a.icao || '').toUpperCase()));
+  await all('/routes?filter[hidden]=false&', x => {
+    const cs = String(x.callsign || '').toUpperCase(), fn = String(x.flight_number || '').toUpperCase(), from = ap.get(x.departure_id), to = ap.get(x.arrival_id); if (x.hidden || !from || !to || !/^GIA/.test(cs) && !/^GA ?\d/.test(fn)) return;
+    r.push({ id: x.id, cs: cs || 'GIA' + fn.replace(/\D/g, ''), from, to, dep: t(x.departure_time), arr: t(x.arrival_time), days: (x.service_days || []).map(d => DAYS.indexOf(String(d).toLowerCase()) + 1).filter(Boolean).join(''), a: String(x.start_date || '').slice(0, 10), z: String(x.end_date || '').slice(0, 10), f: (x.fleet_ids || []).map(Number), fl: x.altitude || 0 });
+  });
+  Object.assign(SCH, { r, ap, at: Date.now() });
+}
+const rawReg = r => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+async function schedule(req, env) {
+  if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
+  try {
+    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); if (!SCH.run && Date.now() - SCH.at > 216e5) SCH.run = schRead(env).finally(() => { SCH.run = null; });
+    if (!SCH.r) { const ok = await Promise.race([SCH.run, new Promise(f => setTimeout(f, 2e4, 'wait'))]); if (ok === 'wait') return stop(503, 'loading'); } else SCH.run?.catch(e => console.error('schedule', e.message));
+    await fleetLoad(env); const down = new Set(Object.values((await env.AML?.get())?.p || {}).filter(([, p]) => ['shop', 'review'].includes(p.st)).map(([, p]) => rawReg(p.reg))), use = new Set(SCH.r.flatMap(x => x.f)), seen = new Set(), ac = [];
+    for (const [i, a] of [...P.ac].sort(([x], [y]) => (vaIds(P.regs.get(y))[0] === y) - (vaIds(P.regs.get(x))[0] === x))) { // the aircraft of today before an old one with the same registration
+      const g = P.regs.get(i), o = P.occ?.get(g), k = g + a.type; if (!use.has(+P.fleet.get(i)) || a.hide || a.fh || down.has(g) || o && o.type === a.type && o.status && o.status !== 'Active' || seen.has(k)) continue;
+      seen.add(k); ac.push({ id: i, reg: a.reg, type: a.type, f: +P.fleet.get(i), at: P.ap.get(P.last.get(i)?.ap)?.icao || SCH.ap.get(P.last.get(i)?.ap) || '' });
+    }
+    const has = new Set(ac.map(a => a.f)); return json(JSON.stringify({ at: SCH.at, r: SCH.r.filter(x => x.f.some(f => has.has(f))), ac: ac.sort((a, b) => a.reg < b.reg ? -1 : 1) }), 200, 'no-store');
+  } catch (e) { return e.message === 'loading' ? stop(503, 'loading') : stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
+// What the dispatch of a flight needs: newest company route, approved alternates, and the data of the aircraft in the form of the SimBrief dispatch link (weights in 1000 lb there, passenger weight in lb with baggage)
+const sbHome = i => /^W[AIR]/.test(i), sbWide = t => /^(A33|A34|B77)/.test(t);
+function sbLink(a, type, from, to) {
+  const lb = x => +x > 0 ? +(x * 2.2046226 / 1000).toFixed(3) : null, home = sbHome(from) && sbHome(to), et = sbWide(type) && !home && ![from, to].some(i => ['WMKK', 'WSSS', 'VTBS'].includes(i));
+  const o = { type, orig: from, dest: to, units: 'KGS', navlog: 1, stepclimbs: 1, notams: 1, firnot: 1, contpct: '0.05/15', resvrule: 30, etops: et ? 1 : 0, ...(et ? { etopsrule: 180 } : {}), ...(TAXI[from] ? { taxiout: TAXI[from] } : {}) }; if (!a) return o;
+  const i18 = String(a.rmk || '').match(/FPL item 18: *([^\n]*?)\.?(?:\n|$)/)?.[1].split(/, */) || [], ac = { oew: lb(a.dow), mzfw: lb(a.mzfw), mtow: lb(a.mtow), mlw: lb(a.mlw), maxfuel: lb(a.fuel), maxpax: ['sf', 'sc', 'sw', 'sy'].reduce((s, k) => s + (+a[k] || 0), 0) || null, paxwgt: home ? 185 : 220, hexcode: a.hex, per: i18.find(x => /^PER\/[A-E]$/.test(x))?.slice(4), extrarmk: i18.filter(x => !x.startsWith('PER/')).join(' ') };
+  if (a.wake && a.eq && a.xpdr) Object.assign(ac, { cat: a.wake, equip: a.eq, transponder: a.xpdr }); if (a.pbn) ac.pbn = 'PBN/' + a.pbn;
+  Object.assign(o, { reg: rawReg(a.reg), selcal: String(a.selcal || '').replace(/[^A-Z]/g, ''), climb: a.clb, descent: a.des, acdata: JSON.stringify(filled(ac)) }); if (typeof a.bias === 'number') o.fuelfactor = (a.bias < 0 ? 'M' : 'P') + Math.abs(a.bias).toFixed(1).padStart(4, '0');
+  if (a.crz === 'CI') Object.assign(o, { cruise: 'CI', civalue: +a.ci || CIPLAN[type] }); else if (a.crz) o.cruise = a.crz; return filled(o);
+}
+async function dispatch(req, env, url) {
+  const q = k => url.searchParams.get(k) || '', from = q('from'), to = q('to'), type = q('type'), reg = rawReg(q('reg')); if (![from, to].every(x => /^[A-Z]{4}$/.test(x)) || !/^[A-Z0-9]{3,4}$/.test(type) || !/^[A-Z0-9]{4,7}$/.test(reg)) return stop(400, 'bad request');
+  try {
+    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); const d = await env.ROUTES?.get() || {}, a = (await env.AIRCRAFT?.get() || []).find(x => rawReg(x.reg) === reg && x.type === type), has = x => { const l = Array.isArray(x.types) ? x.types : Object.keys(x.types || {}); return !l.length || l.includes(type); };
+    const r = (d.routes || []).filter(x => x.from === from && x.to === to && sbWide(x.type) === sbWide(type)).sort((x, y) => (y.type === type) - (x.type === type) || (x.last < y.last ? 1 : -1))[0], m = new Map();
+    for (const x of (d.alternates || []).filter(x => x.to === to && has(x)).sort((x, y) => x.last < y.last ? 1 : -1)) if (!m.has(x.altn)) m.set(x.altn, { i: x.altn, nm: x.nm, ofp: x.last }); for (const x of (d.rom || []).filter(x => x.to === to && has(x))) if (!m.has(x.altn)) m.set(x.altn, { i: x.altn, nm: x.nm });
+    return json(JSON.stringify({ route: r ? { r: r.route, last: r.last, type: r.type, nm: r.nm } : null, altn: [...m.values()].filter(x => x.i !== from || x.nm).sort((x, y) => (x.nm || 9e3) - (y.nm || 9e3)), sb: sbLink(a, type, from, to), occ: !!a }), 200, 'no-store');
+  } catch (e) { return stop(502, 'no answer'); }
+}
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -691,6 +736,8 @@ export default {
     if (url.pathname === '/api/safety') return req.method === 'GET' || req.method === 'POST' ? safety(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/routes') return req.method === 'GET' || req.method === 'POST' ? companyRoutes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/enroute') return req.method === 'GET' ? enroute(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/schedule') return req.method === 'GET' ? schedule(req, env) : stop(405, 'bad request');
+    if (url.pathname === '/api/dispatch') return req.method === 'GET' ? dispatch(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/taxi') return req.method === 'GET' || req.method === 'POST' ? taxiTimes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/stands') return req.method === 'GET' ? standTable(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/stand') return req.method === 'GET' ? stand(req, env, url) : stop(405, 'bad request');

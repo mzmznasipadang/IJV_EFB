@@ -72,26 +72,6 @@ function bpStations(f) { // every aerodrome of the package once, with the time i
 }
 
 // ---- TAF ----
-function bpTaf(t, ref) { // groups of a TAF with their times; ref = a time near the flight
-  const m = String(t || '').match(/\b(\d{2})(\d{2})\/(\d{2})(\d{2})\b/); if (!m) return null; const at = (d, h, mi = 0) => { const r = new Date(ref); let b = 0; for (const k of [-1, 0, 1]) { const v = Date.UTC(r.getUTCFullYear(), r.getUTCMonth() + k, +d, +h, +mi); if (!b || Math.abs(v - ref) < Math.abs(b - ref)) b = v; } return b; };
-  const parts = t.replace(/=\s*$/, '').trim().replace(/\s+/g, ' ').split(/ (?=(?:FM\d{6}|BECMG|TEMPO|INTER|PROB\d\d)\b)/), out = []; for (const p of parts) if (/^PROB\d\d$/.test(out[out.length - 1] || '') && /^(TEMPO|INTER)/.test(p)) out[out.length - 1] += ' ' + p; else out.push(p);
-  const v = [at(m[1], m[2]), at(m[3], m[4])];
-  return { v, g: out.map((s, i) => { const k = !i ? 'BASE' : s.match(/^(FM|BECMG|TEMPO|INTER|PROB)/)[1], q = s.match(/\b(\d{2})(\d{2})\/(\d{2})(\d{2})\b/), z = s.match(/^FM(\d\d)(\d\d)(\d\d)/); return { k, s, a: k === 'FM' ? at(z[1], z[2], z[3]) : q ? at(q[1], q[2]) : v[0], b: k === 'FM' ? 0 : q ? at(q[3], q[4]) : v[1] }; }) };
-}
-function bpCond(T, a, b) { // what the TAF says between a and b: words that count, lowest ceiling and visibility, wind
-  const on = new Set(), run = []; if (!T || b < T.v[0] || a > T.v[1]) return null;
-  const kind = w => /^(?:\d{3}|VRB)\d{2,3}(?:G\d+)?(?:KT|MPS)$/.test(w) ? 'wind' : /^(?:\d{4}|CAVOK|P?\d+SM|\d\/\dSM)$/.test(w) ? 'vis' : /^(?:FEW|SCT|BKN|OVC|VV)\d{3}|^(?:NSC|SKC|NCD)$/.test(w) ? 'cld' : /^(?:NSW|[+-]?(?:VC)?(?:MI|BC|PR|DR|BL|SH|TS|FZ)?(?:DZ|RA|SN|SG|PL|GR|GS|BR|FG|FU|VA|DU|SA|HZ|SQ|FC|SS|DS|TS)+)$/.test(w) ? 'wx' : '';
-  T.g.forEach((g, i) => {
-    const w = g.s.split(' '); if (['TEMPO', 'INTER', 'PROB'].includes(g.k)) { if (g.a <= b && g.b > a) w.forEach((x, j) => { on.add(i + ':' + j); run.push([kind(x), x, i, j, 1]); }); return; }
-    const c = {}; w.forEach((x, j) => { const k = kind(x); if (k && !(g.k === 'BASE' && j < 4 && /\d{4}Z?$/.test(x) && k !== 'wind' && w[j + 1] && kind(w[j + 1]) === 'wind')) (c[k] ??= []).push([x, j]); }); if (c.vis?.some(q => q[0] === 'CAVOK')) { c.cld ??= []; c.wx ??= []; }
-    const end = g.k === 'FM' ? g.a : g.k === 'BECMG' ? g.b : 0;
-    for (const k of g.k === 'FM' ? ['wind', 'vis', 'cld', 'wx'] : Object.keys(c)) for (const r of run) if (r[0] === k && !r[4] && !r[5]) r[5] = end;
-    for (const k in c) for (const [x, j] of c[k]) run.push([k, x, i, j, 0, 0, g.a]);
-  });
-  const act = run.filter(r => r[4] || r[6] <= b && (!r[5] || r[5] > a)); act.forEach(r => on.add(r[2] + ':' + r[3])); T.g.forEach((g, i) => { if (['BECMG', 'FM'].includes(g.k) && act.some(r => r[2] === i)) g.s.split(' ').slice(0, g.k === 'FM' ? 1 : 2).forEach((_, j) => on.add(i + ':' + j)); });
-  const vis = act.filter(r => r[0] === 'vis').map(r => r[1] === 'CAVOK' ? 9999 : /SM/.test(r[1]) ? Math.min(9999, Math.round((/\//.test(r[1]) ? r[1][0] / r[1][2] : parseInt(r[1].replace('P', ''))) * 1609)) : +r[1]), cl = act.map(r => r[1].match(/^(?:BKN|OVC|VV)(\d{3})/)).filter(Boolean).map(m => +m[1] * 100), wd = act.filter(r => r[0] === 'wind' && !r[4]).pop()?.[1].match(/^(\d{3}|VRB)(\d{2,3})/);
-  return { on, vis: vis.length ? Math.min(...vis) : null, ceil: cl.length ? Math.min(...cl) : null, wind: wd ? { d: wd[1] === 'VRB' ? null : +wd[1], s: +wd[2] } : null, part: b > T.v[1] || a < T.v[0] };
-}
 function bpTafHtml(t, a, b) { const T = bpTaf(t, a); if (!T) return esc(t); const c = bpCond(T, a - 36e5, b + 36e5); return T.g.map((g, i) => g.s.split(' ').map((w, j) => c?.on.has(i + ':' + j) ? `<b><i><u>${esc(w)}</u></i></b>` : esc(w)).join(' ')).join('\n') + (c ? '' : '\n(NOT VALID AT THIS TIME)'); }
 
 // ---- NOTAM ----

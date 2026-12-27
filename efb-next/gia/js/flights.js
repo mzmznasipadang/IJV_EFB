@@ -86,7 +86,7 @@ async function autoSb(wait = 0) {
     while (SYNC.busy()) await new Promise(r => setTimeout(r, 1500)); // do not disturb an entry; the import menu opens by itself and must not hold up the plan
     plans.sort((a, b) => num(a.params?.time_generated) - num(b.params?.time_generated)); let k = '';
     for (const j of plans) try { k = putSb(j, true) || k; } catch (e) { bad = 'the plan could not be read'; }
-    if (!bad && hasVa() && !u && !plans.length) bad = VA.booked ? 'your vAMSYS booking has no flight plan yet. Dispatch it with SimBrief in vAMSYS' : 'no Garuda booking in vAMSYS';
+    if (!bad && hasVa() && !u && !plans.length) bad = VA.booked ? 'your vAMSYS booking has no flight plan yet. Make it in Crew Roster, under the booked flight, or in vAMSYS' : 'no Garuda booking in vAMSYS';
     AUTO.msg = bad; if (!bad) AUTO.ok = Date.now();
     if (k) { const f = U.put; if ($('#imenu')) closeDialog(); render(); toast(k === 'rev' ? `${f.callsign}: OFP EDNO ${f.o.release} loaded. A new acceptance is needed.` : `${f.callsign} ${f.o.from.icao}–${f.o.to.icao} loaded as ${f.id === S.cur ? 'current' : 'next'} flight`); } else { const e = $('#auto'); if (e) e.textContent = autoText(); }
   } finally { AUTO.busy = false; }
@@ -115,7 +115,7 @@ window.addEventListener('pageshow', ev => { if (ev.persisted && !LOGV) { S = bla
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (S.set.theme === 'auto' && !typing()) render(); });
 function noBook() { // once per visit, also when the home page has shown it (user, 2026-12-27)
   sessionStorage.setItem('ijv-nobook', '1');
-  dialog('No flight booked', '<p class="mu" id="imenu">Please book your flight in vAMSYS, or open Crew Roster to see your schedule. After you dispatch the flight in vAMSYS, it loads here by itself.</p>', [['Import another plan', '', () => { act.importFlight(); return false; }], ['Crew Roster', '', () => location.assign(HOME + '#roster')], ['Book in vAMSYS', 'p', () => { window.open('https://vamsys.io/', '_blank', 'noopener'); }]]);
+  dialog('No flight booked', '<p class="mu" id="imenu">Please book a flight. In Crew Roster you can book one of your schedule, or choose another flight under Flights.</p>', [['Import another plan', '', () => { act.importFlight(); return false; }], ['vAMSYS', '', () => { window.open('https://vamsys.io/', '_blank', 'noopener'); }], ['Crew Roster', 'p', () => location.assign(HOME + '#roster')]]);
 }
 // Until v180 a plan of vAMSYS could be imported by hand with wrong times (1970): such flights are removed
 function dropBad() { const l = Object.values(S.flights).filter(f => !f.closed && f.std < 1e12); for (const f of l) { delete S.flights[f.id]; for (const x of ['cur', 'view']) if (S[x] === f.id) S[x] = null; } if (l.length) save(); }
