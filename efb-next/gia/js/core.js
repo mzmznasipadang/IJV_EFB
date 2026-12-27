@@ -201,5 +201,5 @@ function boot() {
   window.addEventListener('popstate', fromHash); window.addEventListener('online', status); window.addEventListener('offline', status);
   // closed flights stay 10 days, their AML pages and the flight history remain
   for (const [k, f] of Object.entries(S.flights)) if (f.closed && Date.now() - f.closed > 864e6) { delete S.flights[k]; if (S.view === k) S.view = null; }
-  setInterval(status, 15000); fromHash(); autoStart();
+  setInterval(status, 15000); Object.values(S.flights).forEach(lsActual); fromHash(); autoStart();
 }

@@ -149,6 +149,8 @@ function etpDetail(o, type) {
 // Endurance: fuel required, with discretionary fuel at the end
 const planEnd = f => { const t = f.o.ft, req = f.o.ete + t.cont + t.res + t.altn + t.hold + t.add, dt = t.disc === undefined ? planFuel(f.o).dsc / typeOf(f).ff * 3600 : t.disc; return { req, dt, tk: req + (t.tank || 0) + dt }; };
 // ICAO flight plan of the import with the call sign, time, date and aircraft that the pilot has changed in the EFB
+// Route without SID and STAR: only they stand first or last with a number in the name (EGUKO1A)
+const noProc = r => { const l = String(r || '').trim().split(/\s+/), p = x => /^[A-Z]{2,6}\d[A-Z]?(\.\w+)?$/.test(x || ''); if (l[0] === 'DCT') l.shift(); if (p(l[0])) l.shift(); if (l.at(-1) === 'DCT') l.pop(); if (p(l.at(-1))) l.pop(); return l.join(' ') || 'DCT'; };
 function fplSrc(f) {
   let s = f.o.fpl; const min = Math.round((f.std - f.o.std) / 6e4), reg = f.reg.replace(/[^A-Z0-9]/g, ''), d = new Date(f.std), old = s.match(/\bREG\/(\w+)/)?.[1];
   const E = etopsOf(f); if (E?.own && E.alts.length) { // our enroute alternates in item 18, before the remarks
@@ -157,6 +159,7 @@ function fplSrc(f) {
   if (!etopsOn(f) && f.o.src !== 'OFP PDF') s = s.replace(/\s+RALT\/(?:\s*\b[A-Z]{4}\b(?!\/))+/g, '').replace(/\b(?:ETOPS|EDTO)[\s\/-]*\d{2,3}\b\s*/g, '');
   if (/^[A-Z0-9]{2,7}$/.test(f.callsign)) s = s.replace(/^(\s*\(FPL-)\w+/, '$1' + f.callsign);
   if (min) s = s.replace(/(-[A-Z]{4})(\d\d)(\d\d)(?=\s*-[NKM]\d)/, (_, a, h, m) => a + hhmm((((+h * 60 + +m + min) % 1440 + 1440) % 1440) * 60)).replace(/\bDOF\/\d{6}/, 'DOF/' + iso(d).slice(2).replace(/-/g, ''));
+  s = s.replace(/(-[NKM]\d{3,4}(?:[FASM]\d{3,4}|VFR)\s+)([^-]+?)(\s*-[A-Z]{4}\d{4})/, (_, a, r, b) => a + noProc(r) + b); // no SID and STAR in the ATC flight plan (user, 2026-12-27)
   if (old && reg && old !== reg) { const a = acFind(f.reg), code = x => String(x || '').replace(/[^A-Z0-9]/g, ''); s = s.replace(/\bREG\/\w+/, 'REG/' + reg); for (const [k, v] of [['SEL', code(a?.selcal)], ['CODE', code(a?.hex)]]) s = s.replace(new RegExp(`\\s*\\b${k}/\\w+`), v ? ` ${k}/${v}` : ''); }
   return s;
 }
@@ -204,7 +207,7 @@ function ofpSections(f) {
     `FLT NBR ${f.callsign}   DTE ${d6}`, '', ' EZF       PLD        ELW       ETW     CRZ', `${z(o.wt.zfw, 6)}    ${z(o.payload, 6)}     ${z(o.wt.zfw + u.land, 6)}    ${z(o.wt.zfw + u.tkof, 6)}   ${crz}`, '', ...(sb ? [] : ['ESTIMATE WITHOUT WIND - NOT A SIMBRIEF OFP', '']),
     ...(E ? etopsPart(oe) : []),
     ...NAVHEAD, KEEP, KEEP + `${L('        ' + o.from.icao, 61)}${z(u.taxi, 5)}  ${z(u.tkof, 6)}`, KEEP + `        ELEV ${z(o.from.elev, 5)} FT`, KEEP + `        ${pos(o.from.lat, o.from.lon)}`, ...navRows(o.wps, u.taxi, E ? etopsMarks(oe) : [], penLog(f)), KEEP + `        ELEV ${z(o.to.elev, 5)} FT`, '', '',
-    ...(firs.length ? [...Array.from({ length: Math.ceil(firs.length / 5) }, (_, i) => 'FIRS  ' + firs.slice(i * 5, i * 5 + 5).join('  ')), ''] : []), ...(sb ? ['TRACK USED = -OPT', ''] : []), `G/C DIST ${o.from.icao}/${o.to.icao}  ${z(o.gc, 4)} NM`, '', `ROUTE DIST ${z(o.dist, 4)}NM`, '', `MAX FL / AVG.TAS  ${z(top, 3)} / ${z(atas, 3)}`, '', `AVG COMP ${wc}`, '',
+    ...(firs.length ? [...Array.from({ length: Math.ceil(firs.length / 5) }, (_, i) => 'FIRS  ' + firs.slice(i * 5, i * 5 + 5).join('  ')), ''] : []), ...(sb ? ['TRACK USED = ' + trackOf(f), ''] : []), `G/C DIST ${o.from.icao}/${o.to.icao}  ${z(o.gc, 4)} NM`, '', `ROUTE DIST ${z(o.dist, 4)}NM`, '', `MAX FL / AVG.TAS  ${z(top, 3)} / ${z(atas, 3)}`, '', `AVG COMP ${wc}`, '',
     ...(a.length ? ['         GMA  DIST  TTK  W/C   FL   TIME   FUEL BOF', ...a.flatMap(x => [`${L(x.icao, 9)}     ${z(x.dist, 4)}  ${z(x.ttk ?? gc(o.to, x).t, 3)}  ${wcT(x.wc)}  ${x.fl ? z(x.fl, 3) : '...'}  ${hh(x.time).replace(':', '.')}  ${z(x.burn, 6)}`, ...wrapT(`${o.to.icao} ${x.route || 'DCT'} ${x.icao}`, W, '         ').map(l => KEEP + l)]), '', ''] : []),
     ...(a[0]?.wps.length ? [' '.repeat(29) + 'ALTERNATE DATA', KEEP, KEEP + NAVHEAD[0], NAVHEAD[1], KEEP, ...navRows(a[0].wps, 0).map((x, i) => i < 2 ? KEEP + x : x), KEEP + `        ELEV ${z(a[0].elev, 5)} FT`, ''] : []),
     ...windTable(o.wps, o.from.icao),

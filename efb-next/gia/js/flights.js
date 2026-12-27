@@ -66,9 +66,9 @@ function putSb(j, auto) { // j: answer of SimBrief, or a plan already read from 
   if (!seen.includes(sbKey(o))) { seen.push(sbKey(o)); if (seen.length > 30) seen.shift(); }
   if (same) { // new edition: keep times and logs, ask for a new acceptance
     if (same.swap && same.type === f.type && f.reg === same.swap.from) f.reg = same.reg; else { delete same.swap; if (f.reg !== same.reg) acLeave(same); }
-    Object.assign(same, { type: f.type, reg: f.reg, std: f.std, sta: f.sta, o, sign: null, ...([f, same].some(q => isA330(q) || isB738(q) || isB777(q)) ? { tk: undefined, to: {}, lk: undefined, ld: {} } : {}) }); if (!same.t.off) { same.log = {}; if (!same.ls.sign) same.ls = f.ls; } ac(f.reg, f.type); if (!auto) S.view = same.id; save(); U.put = same; standLoad(same, !auto); enrLoad(same); return again ? 'same' : 'rev';
+    Object.assign(same, { type: f.type, reg: f.reg, std: f.std, sta: f.sta, o, sign: null, ...([f, same].some(q => isA330(q) || isB738(q) || isB777(q)) ? { tk: undefined, to: {}, lk: undefined, ld: {} } : {}) }); if (!same.t.off) { same.log = {}; if (!same.ls.sign) same.ls = f.ls; } ac(f.reg, f.type); lsActual(same); if (!auto) S.view = same.id; save(); U.put = same; standLoad(same, !auto); enrLoad(same); return again ? 'same' : 'rev';
   }
-  const v = S.view; addFlight(f); if (auto && S.cur !== f.id) { S.view = v; save(); } U.put = f; standLoad(f); enrLoad(f); return 'new';
+  const v = S.view; addFlight(f); lsActual(f); save(); if (auto && S.cur !== f.id) { S.view = v; save(); } U.put = f; standLoad(f); enrLoad(f); return 'new';
 }
 function takeSb(j) { const k = putSb(j); closeDialog(); go('briefing', 'dash'); toast(k === 'new' ? 'Flight imported' : `OFP EDNO ${U.put.o.release} loaded. A new acceptance is needed.`); }
 

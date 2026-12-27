@@ -40,15 +40,19 @@ function etopsOf(f) { // ETOPS data for all pages, or null
   if (etpOnly(f)) return x.etp.length ? { ...x, rule: '', alts: [], entry: null, exit: null, pts: [] } : null;
   return !etopsOn(f) ? null : { ...x, ...(ETWIDE.test(f.type) && !x.given ? { rule: '180' } : {}), alts: etopsWindows(f, x) };
 }
-// Sets of the route from OCC, asked once for each plan. A signed OFP is not changed any more.
+// Route without SID, STAR and DCT, to compare it with the company routes
+const rteBare = r => noProc(r).split(/\s+/).filter(x => x && x !== 'DCT').join(' ');
+// Track number of the company route that the plan follows, otherwise an optimised route
+const trackOf = f => { const r = rteBare(f.o.route), l = (f.o.trk || []).filter(t => rteBare(t.route) === r); return (l.find(t => t.type === f.type) || l[0])?.nbr || '-OPT'; };
+// Sets and tracks of the route from OCC, asked once for each plan. A signed OFP is not changed any more.
 async function enrLoad(f) {
-  const o = f.o; if (o.enr || f.sign || f.closed || f.t.out || !HOME || !etopsWant(f) || typeof VA === 'undefined' || !VA.linked() || enrLoad.busy === o) return; enrLoad.busy = o;
+  const o = f.o; if (o.trk || f.sign || f.closed || f.t.out || !HOME || typeof VA === 'undefined' || !VA.linked() || enrLoad.busy === o) return; enrLoad.busy = o;
   try {
     const r = await fetch(`${HOME}api/enroute?from=${o.from.icao}&to=${o.to.icao}`, { cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key() } }); if (!r.ok) return;
-    const l = (await r.json()).sets.filter(s => etpOnly({ type: s.type }) === etpOnly(f)), had = JSON.stringify(o.pk?.era || []); o.enr = l; if (f.sign) { delete o.enr; return; }
+    const j = await r.json(), l = o.enr || !etopsWant(f) ? [] : j.sets.filter(s => etpOnly({ type: s.type }) === etpOnly(f)), had = JSON.stringify(o.pk?.era || []); if (f.sign) return; o.trk = j.tracks || []; if (!o.enr && etopsWant(f)) o.enr = l;
     if (o.pk && l.length && !etpOnly(f) && Math.abs(f.std - Date.now()) < 1296e5) await Promise.all((etopsOf(f)?.alts || []).filter(a => ![o.from, o.to, ...o.altns, ...o.pk.era].some(p => p.icao === a.icao && p.taf)).map(async a => { // reports for alternates that SimBrief did not have
       const q = await wqMetar(a.icao).catch(() => null), [, iata = '', name = ''] = (RWYDB.match(new RegExp('^' + a.icao + '\\|.*', 'm'))?.[0] || '').split('|'); if (q && !o.pk.era.some(p => p.icao === a.icao)) o.pk.era.push({ icao: a.icao, iata, name, metar: (q.metar || '').replace(/^METAR /, ''), taf: q.taf || '', notams: null, live: q.src });
     }));
-    save(); if (l.length || had !== JSON.stringify(o.pk?.era || [])) { while (SYNC.busy()) await new Promise(z => setTimeout(z, 1500)); render(); }
+    save(); if (l.length || o.trk.length || had !== JSON.stringify(o.pk?.era || [])) { while (SYNC.busy()) await new Promise(z => setTimeout(z, 1500)); render(); }
   } catch (e) { /* asked again with the next drawing */ } finally { enrLoad.busy = null; }
 }

@@ -34,6 +34,8 @@ function pkOf(j, apt, ntm, o) {
   for (const i of ids) { const l = of(i); if (!l) continue; firs[i] = l.filter(n => (size += n.text.length + 60) < 15e4 || (cut++, false)); }
   return { toa, era, firs, cut };
 }
+// Route with SID and STAR, also when SimBrief gives them apart from the route
+const rteFull = g => { const r = txt(g.route).split(/\s+/).filter(Boolean), [a, b] = [txt(g.sid_ident), txt(g.star_ident)]; if (/\d/.test(a) && !r.some(x => x.split('.')[0] === a)) r.unshift(a); if (/\d/.test(b) && !r.some(x => x.split('.').includes(b))) r.push(b); return r.join(' '); };
 function parseSimbrief(j) {
   if (!j || !j.origin || !j.destination || !j.navlog || !j.fuel) throw new Error('SimBrief did not return a complete flight plan.');
   const lb = /lb/i.test(txt(j.params?.units)) ? 0.45359237 : 1, kg = v => num(v) * lb, g = j.general || {}, w = j.weights || {}, t = j.times || {}, fu = j.fuel, ac = j.aircraft || {};
@@ -52,11 +54,11 @@ function parseSimbrief(j) {
   const etops = e && (num(txt(e.rule)) || arr(e.equal_time_point).length) ? { rule: txt(e.rule) || fplEtops(j.atc?.flightplan_text), alts: arr(e.suitable_airport).map(a => ({ icao: txt(a.icao_code), lat: num(a.pos_lat ?? a.pos_lat_apt), lon: num(a.pos_long ?? a.pos_long_apt), from: clock(a.suitability_start), to: clock(a.suitability_end) })), entry: ept(arr(e.entry)[0]), exit: ept(arr(e.exit).slice(-1)[0]),
     crit: e.critical_point ? { lat: num(e.critical_point.pos_lat), lon: num(e.critical_point.pos_long), type: txt(e.critical_point.fix_type), fob: kg(e.critical_point.est_fob), need: kg(e.critical_point.critical_fuel) } : null,
     etp: arr(e.equal_time_point).map(p => ({ lat: num(p.pos_lat), lon: num(p.pos_long), time: num(p.elapsed_time), fob: kg(p.est_fob), need: kg(p.critical_fuel), dt: num(p.div_time), db: kg(p.div_burn), fl: Math.round(num(p.div_altitude) / 100), apt: arr(p.div_airport).map(a => ({ icao: txt(a.icao_code), dist: num(a.distance), wc: num(a.avg_wind_comp) })) })) } : num(g.is_etops);
-  const ff = txt(ac.fuelfact), fp = /^[PM]\d/.test(ff) ? num(ff.slice(1)) * (ff[0] === 'M' ? -1 : 1) : num(ff) > 0.5 && num(ff) < 1.5 ? (num(ff) - 1) * 100 : 0;
+  const ff = txt(ac.fuelfact) || txt(ac.fuelfactor), fp = /^[PM]\d/.test(ff) ? num(ff.slice(1)) * (ff[0] === 'M' ? -1 : 1) : num(ff) > 0.5 && num(ff) < 1.5 ? (num(ff) - 1) * 100 : 0;
   const o = {
     src: 'SimBrief', gen: num(j.params?.time_generated) * 1000 || Date.now(), airac: txt(j.params?.airac), release: txt(g.release) || '1',
     from: apt(j.origin), to: apt(j.destination), altns: arr(j.alternate).filter(a => a.icao_code).map(a => ({ ...apt(a), burn: kg(a.burn), time: num(a.ete), dist: num(a.distance), ttk: a.track_true === undefined ? null : num(a.track_true), wc: a.avg_wind_comp === undefined ? null : num(a.avg_wind_comp), route: txt(a.route_ifps) || txt(a.route), fl: Math.round(num(a.cruise_altitude) / 100), wps: [] })),
-    route: txt(g.route), fl: Math.round(num(g.initial_altitude) / 100), steps: txt(g.stepclimb_string), ci: txt(g.costindex), mach: txt(g.cruise_mach), dist: num(g.route_distance), gc: num(g.gc_distance), wc: num(g.avg_wind_comp), tas: num(g.cruise_tas),
+    route: rteFull(g), fl: Math.round(num(g.initial_altitude) / 100), steps: txt(g.stepclimb_string), ci: txt(g.costindex), mach: txt(g.cruise_mach), dist: num(g.route_distance), gc: num(g.gc_distance), wc: num(g.avg_wind_comp), tas: num(g.cruise_tas),
     std: num(t.sched_out || t.est_out) * 1000, sta: num(t.sched_in || t.est_in) * 1000, ete: num(t.est_time_enroute), taxi: num(t.taxi_out),
     pax: num(w.pax_count_actual || w.pax_count), bags: num(w.bag_count), cargo: kg(w.cargo), payload: kg(w.payload), pw: kg(w.pax_weight), bw: kg(w.bag_weight),
     f, ft: { cont: num(t.contfuel_time), res: num(t.reserve_time), add: num(t.etopsfuel_time), hold: num(t.extrafuel_time), end: num(t.endurance) },

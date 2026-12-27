@@ -44,7 +44,7 @@ const BK = {
   sid: id => 'IJV_' + id, // static ID of the plan in SimBrief: the same on every device
   link(b, sign) { // SimBrief with everything filled in. With sign (from the server) it makes the plan by itself, otherwise the pilot presses Generate there
     const d = new Date(b.std), bl = Math.round(b.len / 6e4), M = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' '), n = String(b.cs).replace(/^[A-Z]{3}/, '');
-    const q = { ...b.sb, airline: String(b.cs).slice(0, 3), fltnum: n, callsign: b.cs, date: String(d.getUTCDate()).padStart(2, '0') + M[d.getUTCMonth()] + String(d.getUTCFullYear()).slice(2), deph: d.getUTCHours(), depm: d.getUTCMinutes(), static_id: BK.sid(b.id), reg: String(b.reg).replace(/-/g, '') };
+    const q = { ...b.sb, airline: String(b.cs).slice(0, 3), fltnum: n, callsign: b.cs, date: String(d.getUTCDate()).padStart(2, '0') + M[d.getUTCMonth()] + String(d.getUTCFullYear()).slice(2), deph: d.getUTCHours(), depm: d.getUTCMinutes(), static_id: BK.sid(b.id), omit_sids: 0, omit_stars: 0, find_sidstar: sign ? 'R' : 1, /* SID and STAR for the runways that SimBrief takes for the weather; its page wants 1, its API the letter for RNAV */ reg: String(b.reg).replace(/-/g, '') };
     if (bl) Object.assign(q, { steh: Math.floor(bl / 60), stem: bl % 60 }); if (b.route) q.route = b.route; if (b.pax != null) q.pax = b.pax; if (b.cargo != null) q.cargo = (b.cargo / 1000).toFixed(3); if (b.a) { q.altn = q.altn_1_id = b.a; q.altn_count = b.b ? 2 : 1; if (b.b) q.altn_2_id = b.b; }
     return (sign ? 'https://www.simbrief.com/ofp/ofp.loader.api.php?' : 'https://dispatch.simbrief.com/options/custom?') + new URLSearchParams({ ...q, ...sign });
   },

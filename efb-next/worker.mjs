@@ -190,12 +190,12 @@ async function vaSb(env, path, a, only) { // only = send just these values
 // Taxi-out minutes of an aerodrome to vAMSYS (user, 2026-12-26). vAMSYS has no taxi fuel for an aircraft: the fuel of the plan = these minutes x taxi fuel flow of the SimBrief profile.
 // Minutes = taxi fuel in the company OFPs of 2025 and 2026 / flow of the type (B738 12, A330 25, B77W 33 kg/min); those of the 737 where it flies. Aerodromes not listed stay as they are
 const TAXI = { WIII: 29, WADD: 22, WARR: 21, WIMM: 22, WICC: 22, WIPP: 19, WITT: 18, WIBB: 18, WIOO: 19, WIHH: 20, WIEE: 24, WAAA: 23, WAHH: 23, WAHI: 19, WAHS: 20, WAJJ: 20, WAKK: 18, WALL: 18, WALS: 20, WSSS: 30, VTBS: 23, VHHH: 33, VOHS: 29, OJAI: 29, OEJN: 29, OEMA: 27, EHAM: 39, EGSS: 25 };
-// Enroute alternates of a route for the pilots (js/etops.js of vGIA), newest OFP first; without an OFP that way the ones of the way back, turned round
+// Enroute alternates and track numbers of a route for the pilots (js/etops.js of vGIA), newest OFP first; without an OFP that way the ones of the way back, turned round
 async function enroute(req, env, url) {
   const a = url.searchParams.get('from') || '', b = url.searchParams.get('to') || ''; if (!/^[A-Z]{4}$/.test(a) || !/^[A-Z]{4}$/.test(b)) return stop(400, 'bad request'); if (!env.ROUTES) return stop(503, 'not set up');
   try {
-    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); const l = (await env.ROUTES.get())?.enroute || [], of = (x, y) => l.filter(e => e.from === x && e.to === y), go = of(a, b);
-    const sets = go.length ? go : of(b, a).map(e => ({ ...e, altn: [...e.altn].reverse() })); return json(JSON.stringify({ sets: sets.map(({ type, altn, last, notRom }) => ({ type, altn, last, notRom })).sort((x, y) => x.last < y.last ? 1 : -1) }), 200, 'no-store');
+    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); const d = await env.ROUTES.get() || {}, l = d.enroute || [], tracks = (d.routes || []).filter(r => r.from === a && r.to === b && r.tracks?.length).map(r => ({ type: r.type, route: r.route, nbr: r.tracks[0] })), of = (x, y) => l.filter(e => e.from === x && e.to === y), go = of(a, b);
+    const sets = go.length ? go : of(b, a).map(e => ({ ...e, altn: [...e.altn].reverse() })); return json(JSON.stringify({ sets: sets.map(({ type, altn, last, notRom }) => ({ type, altn, last, notRom })).sort((x, y) => x.last < y.last ? 1 : -1), tracks }), 200, 'no-store');
   } catch (e) { return stop(502, 'no answer'); }
 }
 // Company routes of OCC (user, 2026-12-27): routes, alternates, enroute alternates and taxi fuel from the company OFPs, made by database/mkroutes.py. Staff bring the file in; it replaces the one before
@@ -706,7 +706,7 @@ function sbLink(a, type, from, to) {
   const o = { type, orig: from, dest: to, units: 'KGS', navlog: 1, stepclimbs: 1, notams: 1, firnot: 1, contpct: '0.05/15', resvrule: 30, etops: et ? 1 : 0, ...(et ? { etopsrule: 180 } : {}), ...(TAXI[from] ? { taxiout: TAXI[from] } : {}) }; if (!a) return o;
   const i18 = String(a.rmk || '').match(/FPL item 18: *([^\n]*?)\.?(?:\n|$)/)?.[1].split(/, */) || [], ac = { oew: lb(a.dow), mzfw: lb(a.mzfw), mtow: lb(a.mtow), mlw: lb(a.mlw), maxfuel: lb(a.fuel), maxpax: ['sf', 'sc', 'sw', 'sy'].reduce((s, k) => s + (+a[k] || 0), 0) || null, paxwgt: home ? 185 : 220, hexcode: a.hex, per: i18.find(x => /^PER\/[A-E]$/.test(x))?.slice(4), extrarmk: i18.filter(x => !x.startsWith('PER/')).join(' ') };
   if (a.wake && a.eq && a.xpdr) Object.assign(ac, { cat: a.wake, equip: a.eq, transponder: a.xpdr }); if (a.pbn) ac.pbn = 'PBN/' + a.pbn;
-  Object.assign(o, { reg: rawReg(a.reg), selcal: String(a.selcal || '').replace(/[^A-Z]/g, ''), climb: a.clb, descent: a.des, acdata: JSON.stringify(filled(ac)) }); if (typeof a.bias === 'number') o.fuelfactor = (a.bias < 0 ? 'M' : 'P') + Math.abs(a.bias).toFixed(1).padStart(4, '0');
+  Object.assign(o, { reg: rawReg(a.reg), selcal: String(a.selcal || '').replace(/[^A-Z]/g, ''), climb: a.clb, descent: a.des, acdata: JSON.stringify(filled(ac)) }); if (typeof a.bias === 'number') o.fuelfactor = (a.bias < 0 ? 'M' : 'P') + String(Math.round(Math.abs(a.bias))).padStart(2, '0'); // whole percent only: SimBrief ignores P05.4 and plans with P00
   if (a.crz === 'CI') Object.assign(o, { cruise: 'CI', civalue: +a.ci || CIPLAN[type] }); else if (a.crz) o.cruise = a.crz; return filled(o);
 }
 // Range of the load for a booking (user, 2026-12-27): lowest and highest share of the seats and cargo (kg) in the company OFPs of the route, else of the type, else round figures. The EFB draws the load itself (BK.load in booking.js)
