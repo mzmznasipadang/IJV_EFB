@@ -146,7 +146,7 @@ function notam(f, g) {
 act.seen = e => { const f = F(), s = f.seen ??= [], i = s.indexOf(e.dataset.id); i < 0 ? s.push(e.dataset.id) : s.splice(i, 1); save(); render(); };
 function ofpPage(f) {
   const gap = etopsOn(f) && !etopsOf(f) && !fplEtops(f.o.fpl) && f.o.etops === undefined, why = f.o.src === 'SimBrief' ? 'This plan was imported before the EFB read ETOPS data. Import it from SimBrief again to fill in the ETOPS lines.' : 'This is an estimated plan without ETOPS data. Import the SimBrief plan to fill in the ETOPS lines.';
-  return `${zmBar()}${BARS}${gap ? `<div class="note np">${why}</div>` : ''}${ofpHTML(f)}`; }
+  return `${zmBar()}${pdfMine() ? '<div class="wrap np bpb"><div class="row"><button class="btn s p" data-a="ofpPrint" title="Print or save as PDF">PDF</button></div></div>' : ''}${BARS}${gap ? `<div class="note np">${why}</div>` : ''}${ofpHTML(f)}`; }
 function altnPage(f) {
   const u = fuelOf(f), n = nav(f), T = typeOf(f);
   return `<div class="wrap"><div class="card"><h2>Planned alternates</h2>${f.o.altns.length ? `<div class="tw"><table><tr><th>Aerodrome</th><th>Category</th><th class="r">Distance</th><th class="r">Time</th><th class="r">Fuel</th><th class="r">Expected on landing</th></tr>${f.o.altns.map(a => { const x = n.dest - a.burn; return `<tr><td><b>${esc(a.icao)}</b> ${esc(a.name)}</td><td>${APCAT[a.icao] || '–'}</td><td class="r">${n0(a.dist)} NM</td><td class="r">${dur(a.time)}</td><td class="r">${n0(a.burn)}</td><td class="r ${x < u.res ? 'bad' : 'ok'}">${n0(x)}</td></tr>`; }).join('')}</table></div>` : '<p class="mu">No alternate in this plan.</p>'}<p class="mu sm">Expected on landing uses the present fuel state. Final reserve is ${n0(u.res)} kg.</p></div></div>`;

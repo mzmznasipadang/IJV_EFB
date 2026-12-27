@@ -18,6 +18,6 @@ const AIRLINES = {
 // (on localhost also from the test mode). The check runs in the browser: it hides the pages, but data kept on a server must be protected there. Empty: open with any ID on localhost, closed on the web.
 const STAFF = ['IJV0002', 'IJV0003', 'IJV0006', 'IJV0007', 'IJV0008', 'IJV0009', 'IJV0010', 'IJV0011', 'IJV0012', 'IJV0013', 'IJV0015', 'IJV0024', 'IJV0026', 'IJV0059', 'IJV0101', 'IJV0126', 'IJV0129', 'IJV0166', 'IJV0233'];
 // IJV IDs that may use their own OFP as a PDF as dispatch source (user, 2026-12-26). The others do not see this choice.
-const OFPPDF = ['IJV0008'];
+const OFPPDF = ['IJV0008']; // the same ID may also print and save as PDF, all others only read (user, 2026-12-27; noprint.js)
 const pdfOk = h => OFPPDF.includes(String(h?.code || '').toUpperCase().replace(/\s/g, ''));
 const CHARTS = 'https://charts.navigraph.com/';

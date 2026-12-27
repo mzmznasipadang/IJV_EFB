@@ -1,4 +1,4 @@
-// Briefing package (user, 2026-12-26), second tab of the OFP page: briefing text, NOTAM, weather, enroute charts and ETOPS checklist as A4 pages, to be read in the EFB only (user, 2026-12-27).
+// Briefing package (user, 2026-12-26), second tab of the OFP page: briefing text, NOTAM, weather, enroute charts and ETOPS checklist as A4 pages in one PDF.
 // Order and look follow the briefing package of the company; the OFP keeps its own tab, terminal charts are not included. Own wording, no names or contacts of the company.
 // Charts use the sources of the weather page (wxpage.js, wx.js); profiles and ETOPS checklist are worked out from the plan.
 'use strict';
@@ -220,7 +220,7 @@ function bpPaintAll() {
   for (const el of box.querySelectorAll('.bpm')) { const c = BP.maps[el.dataset.i]; if (c) bpPaint(f, c, el); } bpInfo();
 }
 let bpRaf = 0; const bpSoon = () => { if (!bpRaf) bpRaf = setTimeout(() => { bpRaf = 0; bpPaintAll(); }, 60); };
-function bpInfo() { const n = bpPending(), e = $('#bpi'); if (e) e.textContent = n ? `Charts are loading, ${n} to go…` : `${document.querySelectorAll('#bpk .paper').length} pages`; if (n) { clearTimeout(bpInfo.t); bpInfo.t = setTimeout(bpInfo, 500); } }
+function bpInfo() { const n = bpPending(), e = $('#bpi'); if (e) e.textContent = BP.wait ? `Preparing the charts, ${n} to load…` : n ? `Charts are loading, ${n} to go…` : `${document.querySelectorAll('#bpk .paper').length} pages${pdfMine() ? ', ready to print' : ''}`; if (n) { clearTimeout(bpInfo.t); bpInfo.t = setTimeout(bpInfo, 500); } }
 
 // ---- ETOPS checklist ----
 function bpEtops(f, st) {
@@ -266,7 +266,10 @@ function bpMount(f) {
   box.style.minHeight = ''; BP.h = box.offsetHeight; bpPaintAll();
 }
 act.bpGo = e => { const t = document.getElementById('bp-' + e.dataset.k + '-1'); if (t) $('#main').scrollTop += t.getBoundingClientRect().top - $('.frz').getBoundingClientRect().bottom - 10; else toast('Not in this package'); };
+function pdfAs(f, k) { const t = document.title; document.title = `IJV-Simbrief-${bpId(f)}-${k}`; window.print(); document.title = t; } // the window title is the file name of the PDF (user, 2026-12-26)
+act.bpPrint = async () => { if (BP.wait) return; BP.wait = true; bpInfo(); const end = Date.now() + 25e3; while (bpPending() && Date.now() < end) await new Promise(r => setTimeout(r, 250)); BP.wait = false; bpInfo(); if (!$('#bpk')) return; pdfAs(F(), 'BP'); };
+act.ofpPrint = () => pdfAs(F(), 'OFP');
 function bpPage(f) {
   queueMicrotask(() => bpMount(f)); const E = etopsOf(f), X = bpEnd(f), has = t => X.out.some(s => s.title === t), b = (k, t) => `<button class="btn s" data-a="bpGo" data-k="${k}">${t}</button>`;
-  return `${zmBar()}<div class="wrap np bpb"><div class="row">${b('briefing', 'Briefing Text')}${b('ofp', 'Flight Plan')}${b('notam', 'NOTAM')}${b('weather', 'METAR / TAF')}${E && !etpOnly(f) && E.alts.length ? b('etops', 'ETOPS Checklist') : ''}${has('LOAD SHEET') ? b('load', 'Load Sheet') : ''}${has('DATA CARD') ? b('data', 'Data Cards') : ''}</div><p class="mu sm" id="bpi" role="status"></p></div>${BARS}<div class="wrap np bpb">${X.miss.length ? `<div class="mu sm">Not in the package:<ol>${X.miss.map(m => `<li>${m[0].toUpperCase() + m.slice(1)}</li>`).join('')}</ol></div>` : ''}${X.warn.map(w => `<div class="note x">${w}</div>`).join('')}</div><div class="${zmCls()}" id="bpk" style="${zmVars()};min-height:${BP.key.startsWith(f.id + '|') ? BP.h : 0}px"></div>`;
+  return `${zmBar()}<div class="wrap np bpb"><div class="row">${b('briefing', 'Briefing Text')}${b('ofp', 'Flight Plan')}${b('notam', 'NOTAM')}${b('weather', 'METAR / TAF')}${E && !etpOnly(f) && E.alts.length ? b('etops', 'ETOPS Checklist') : ''}${has('LOAD SHEET') ? b('load', 'Load Sheet') : ''}${has('DATA CARD') ? b('data', 'Data Cards') : ''}${pdfMine() ? '<button class="btn s p" data-a="bpPrint" title="Print or save as PDF">PDF</button>' : ''}</div><p class="mu sm" id="bpi" role="status"></p></div>${BARS}<div class="wrap np bpb">${X.miss.length ? `<div class="mu sm">Not in the package:<ol>${X.miss.map(m => `<li>${m[0].toUpperCase() + m.slice(1)}</li>`).join('')}</ol></div>` : ''}${X.warn.map(w => `<div class="note x">${w}</div>`).join('')}</div><div class="${zmCls()}" id="bpk" style="${zmVars()};min-height:${BP.key.startsWith(f.id + '|') ? BP.h : 0}px"></div>`;
 }

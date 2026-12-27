@@ -17,7 +17,7 @@ async function docShow(id) { // the manual builds its own pages; here it is fitt
   const o = $('#pdf'); if (!o) return; let h; try { h = DOCH[id] ??= await docGet(id); } catch (e) { if (o.isConnected) o.outerHTML = `<p class="bad" style="padding:16px">${esc(/^(Sign|The man)/.test(e.message) ? e.message : 'No connection.')}</p>`; return; }
   if (!o.isConnected) return;
   o.onload = () => {
-    const d = o.contentDocument; if (!d?.querySelector('.page')) return; const s = d.createElement('style'); s.textContent = 'body{background:#5c6670}.page{margin:0 auto 10px;background:#fff}'; d.head.append(s); noPrint(d);
+    const d = o.contentDocument; if (!d?.querySelector('.page')) return; const s = d.createElement('style'); s.textContent = '@media screen{body{background:#5c6670}.page{margin:0 auto 10px;background:#fff}}@media print{body{zoom:1!important}}'; d.head.append(s); noPrint(d);
     d.addEventListener('click', ev => { const a = ev.target.closest('a[href^="#"]'); if (a) { ev.preventDefault(); d.getElementById(decodeURIComponent(a.getAttribute('href').slice(1)))?.scrollIntoView(); } });
     const w = d.querySelector('.page').offsetWidth, fit = () => { if (o.clientWidth) d.body.style.zoom = Math.min(1.5, (o.clientWidth - 18) / w); }; fit(); new ResizeObserver(fit).observe(o); docGo();
   };
@@ -31,7 +31,7 @@ PAGES.library = () => {
   U.lib ||= 'Dashboard'; const all = docs(), un = unread(), crit = all.filter(d => d.crit), tabs = S.lib.tabs.map(i => all.find(d => d.id === i)).filter(Boolean), cur = U.libTab && tabs.find(d => d.id === U.libTab); let b = '', cls = ''; docIndex();
   if (cur) {
     const ix = IDX[cur.id]; cls = ix ? ' v' : ' v no';
-    b = (ix ? `<div class="ol">${un.some(d => d.id === cur.id) ? `<button class="btn p s" style="text-align:center;margin-bottom:8px" data-a="docRead" data-id="${esc(cur.id)}">Mark as read</button>` : '<div class="sm ok" style="padding:4px 8px 8px">Read, revision ' + esc(cur.rev) + '</div>'}<button data-a="docPin" data-id="${esc(cur.id)}">${S.lib.pin.includes(cur.id) ? '★ Pinned' : '☆ Pin to dashboard'}</button><hr style="border:0;border-top:1px solid var(--line)">${ix.toc.filter(t => t[0] < 2).map(t => `<button class="l${t[0]}" data-a="docPage" data-n="${t[3]}">${esc(t[1])} ${esc(t[2])}</button>`).join('')}</div>` : '') + `<iframe id="pdf" title="${esc(cur.title)}"></iframe>`; setTimeout(docShow, 0, cur.id);
+    b = (ix ? `<div class="ol">${un.some(d => d.id === cur.id) ? `<button class="btn p s" style="text-align:center;margin-bottom:8px" data-a="docRead" data-id="${esc(cur.id)}">Mark as read</button>` : '<div class="sm ok" style="padding:4px 8px 8px">Read, revision ' + esc(cur.rev) + '</div>'}${pdfMine() ? '<button data-a="docPdf">PDF</button>' : ''}<button data-a="docPin" data-id="${esc(cur.id)}">${S.lib.pin.includes(cur.id) ? '★ Pinned' : '☆ Pin to dashboard'}</button><hr style="border:0;border-top:1px solid var(--line)">${ix.toc.filter(t => t[0] < 2).map(t => `<button class="l${t[0]}" data-a="docPage" data-n="${t[3]}">${esc(t[1])} ${esc(t[2])}</button>`).join('')}</div>` : '') + `<iframe id="pdf" title="${esc(cur.title)}"></iframe>`; setTimeout(docShow, 0, cur.id);
   } else if (U.libQ) {
     const q = U.libQ.toLowerCase(), hits = []; Object.values(IDX).forEach(d => d.text.forEach((t, i) => { const p = t.toLowerCase().indexOf(q); if (p >= 0) hits.push([d, i + 1, t, p]); }));
     const tt = all.filter(d => d.title.toLowerCase().includes(q));
@@ -51,6 +51,7 @@ act.libSearch = e => { U.libQ = e.value.trim(); U.libTab = null; setTimeout(rend
 act.libClear = () => { U.libQ = ''; render(); };
 function openDoc(id, n) { const l = S.lib; if (!l.tabs.includes(id)) l.tabs = [...l.tabs, id].slice(-6); l.recent = [id, ...l.recent.filter(x => x !== id)].slice(0, 10); U.libTab = id; U.pdfPage = n || 1; save(); go('library'); }
 act.docOpen = e => openDoc(e.dataset.id, +e.dataset.n || 1);
+act.docPdf = () => $('#pdf')?.contentWindow?.print(); // the manual alone, not the EFB around it
 act.docPage = e => { U.pdfPage = +e.dataset.n; docGo(); };
 act.docClose = e => { S.lib.tabs = S.lib.tabs.filter(x => x !== e.dataset.id); if (U.libTab === e.dataset.id) U.libTab = null; save(); render(); };
 act.docRead = e => { const d = docs().find(x => x.id === e.dataset.id); S.lib.read[d.id] = String(d.rev); save(); e.replaceWith(Object.assign(document.createElement('div'), { className: 'sm ok', textContent: 'Read, revision ' + d.rev })); header(); };
