@@ -70,7 +70,7 @@ function ldPage(f) {
   const rsel = (k, l, o) => `<div><select id="op-${k}" data-c="op" data-k="${k}" ${ro}>${options(o, x[k])}</select></div><label for="op-${k}">${l}</label>`, tab = (t, a, on) => `<button data-a="${a}" data-p="takeoff" aria-pressed="${!!on}" data-k="${t}">${t}</button>`;
   return `<div class="op"><h2>BOEING OPT - LANDING</h2><div class="ops">
 <div class="opp"><span>PROFILE</span> ${P38(f).name(f.reg)} <span>TAIL</span> ${esc(f.reg)}</div>
-<div class="opb"><button data-a="opInfo">ARPT Info</button><button data-a="go" data-p="briefing" data-t="notam">NOTAM</button><button data-a="go" data-p="techlog" data-t="mel">MEL</button><button disabled title="No CDL in the EFB yet">CDL</button><button id="op-send" data-a="ldSend" ${ldSend(f) ? '' : 'disabled'}>Send Output</button></div>
+<div class="opb"><button data-a="opInfo">ARPT Info</button><button data-a="go" data-p="briefing" data-t="notam">NOTAM</button><button data-a="go" data-p="techlog" data-t="mel">MEL</button><button disabled title="No CDL in the EFB yet">CDL</button><button id="op-send" data-a="ldSend" ${ldSend(f) ? '' : 'disabled'}>Release</button></div>
 <div class="opi"><div class="opl">${inp('apt', 'ARPT', 'list="op-al" maxlength="12"')}${sel('rwy', 'RWY', [['', ''], ...tkRunways(f).map(r => r.id)], x.rwy)}${sel('cond', 'COND', LDC, x.cond)}${inp('wind', 'WIND', 'placeholder="080/10"')}${inp('oat', 'OAT', 'placeholder="C"')}${inp('qnh', 'QNH', 'placeholder="HPa or inHg"')}</div>
 <div class="opr">${rsel('flap', 'FLAP', ['15', '30', '40'])}${rsel('brk', 'BRK', LDB)}${rsel('rev', 'REV', [['2', 'BOTH'], ['1', 'ONE'], ['0', 'NONE']])}${rsel('at', 'A/T', ['ON', 'OFF'])}${rsel('ac', 'A/C', ['AUTO', 'OFF'])}${rsel('ai', 'A/I', ['OFF', 'ENG', ['ENG+WING', 'ENG + WING']])}</div></div>
 <div class="opw"><label for="op-w">Landing Weight:</label><div><i>KG</i><input id="op-w" data-c="op" data-k="w" value="${opVal(f, 'w')}" inputmode="numeric" autocomplete="off" ${ro}></div><button data-a="opLoad" ${ro}>Planned ${n0(opTow(f))}</button>${sub('w')}</div><p id="ope" class="opm x" role="alert"></p>
@@ -95,9 +95,9 @@ act.ldCalc = () => {
   x.res = { ...R, at: Date.now(), in: { flap: x.flap, rwy: r.id, len: r.len, w: x.w || 0, tail: w.tail, gx: w.gx, brk: x.brk, cond: x.cond } }; save(); ldSync(); ldAuto(f);
 };
 const ldAuto = f => { if (f.lk.apt === f.o.to.icao) act.ldSend(); }; // like opAuto of the take-off page
-act.ldSend = () => {
+act.ldSend = e => {
   const f = F(), x = f.lk, R = x.res; if (!ldSend(f)) return;
-  Object.assign(f.ld, { init: 1, rwy: R.in.rwy, len: R.in.len, wd: x.wd, ws: x.ws, wg: x.wg || '', oat: x.oat, qnh: x.qnh, cond: ldXw(x.cond), flap: R.in.flap, vref: R.vref, vapp: R.vapp, law: R.in.w, ab: R.in.brk, n1: R.n1.toFixed(1), req: R.req }); x.sent = 1; save(); ldSync(); toast('Landing data sent to the flight');
+  Object.assign(f.ld, { init: 1, rwy: R.in.rwy, len: R.in.len, wd: x.wd, ws: x.ws, wg: x.wg || '', oat: x.oat, qnh: x.qnh, cond: ldXw(x.cond), flap: R.in.flap, vref: R.vref, vapp: R.vapp, law: R.in.w, ab: R.in.brk, n1: R.n1.toFixed(1), req: R.req }); x.sent = 1; save(); ldSync(); toast(e ? 'Landing data released' : 'Landing data sent to the flight');
 };
 act.ldHand = () => {
   const f = F(), t = f.ld, k = 'inputmode="numeric"';

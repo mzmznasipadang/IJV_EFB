@@ -1,5 +1,5 @@
 // Take-off page for the B737-800 and B737-8: one sheet with inputs, Calculate and results. Uses the runway data and wind helpers of a330.js.
-// Inputs live in f.tk, like the A330 page. The results go to the flight (f.to) by themselves after Calculate for the departure aerodrome (opAuto), otherwise with SEND OUTPUT.
+// Inputs live in f.tk, like the A330 page. The results go to the flight (f.to) by themselves after Calculate for the departure aerodrome (opAuto), otherwise with RELEASE.
 'use strict';
 const isB738 = f => !!f && (f.type === 'B738' || f.type === 'B38M'); // both use the same pages, P38(f) gives the calculator of the type
 const OPX = { Dry: 'Dry', Wet: 'Wet', Medium: 'Medium', Poor: 'Poor' }; // braking key for the crosswind limit, slush counts as medium to poor
@@ -56,7 +56,7 @@ function opPage(f) {
   const tab = (t, a, on) => `<button data-a="${a}" aria-pressed="${!!on}" data-k="${t}">${t}</button>`;
   return `<div class="op"><h2>BOEING OPT - TAKEOFF</h2><div class="ops">
 <div class="opp"><span>PROFILE</span> ${P38(f).name(f.reg)} <span>TAIL</span> ${esc(f.reg)}</div>
-<div class="opb"><button data-a="opInfo">ARPT Info</button><button data-a="go" data-p="briefing" data-t="notam">NOTAM</button><button data-a="go" data-p="techlog" data-t="mel">MEL</button><button disabled title="No CDL in the EFB yet">CDL</button><button id="op-send" data-a="opSend" ${opSend(f) ? '' : 'disabled'}>Send Output</button></div>
+<div class="opb"><button data-a="opInfo">ARPT Info</button><button data-a="go" data-p="briefing" data-t="notam">NOTAM</button><button data-a="go" data-p="techlog" data-t="mel">MEL</button><button disabled title="No CDL in the EFB yet">CDL</button><button id="op-send" data-a="opSend" ${opSend(f) ? '' : 'disabled'}>Release</button></div>
 <div class="opi"><div class="opl">${inp('apt', 'ARPT', 'list="op-al" maxlength="12"')}${sel('rwy', 'RWY', [['', ''], ...tkRunways(f).map(r => r.id)], x.rwy)}${inp('intx', 'INTX', 'title="Metres from the runway start, for example 300"')}${sel('cond', 'COND', B738.COND.map(c => [c, c.toUpperCase()]), x.cond)}${inp('wind', 'WIND', 'placeholder="080/10"')}${inp('oat', 'OAT', 'placeholder="C"')}${inp('qnh', 'QNH', 'placeholder="HPa or inHg"')}</div>
 <div class="opr">${rsel('atm', 'ATM', opAtm(x))}${rsel('flap', 'FLAP', B738.FLAPS)}${rsel('ac', 'A/C', ['AUTO', 'OFF'])}${rsel('ai', 'A/I', ['OFF', 'ENG', ['ENG+WING', 'ENG + WING']])}</div></div>
 <div class="opw"><label for="op-w">Takeoff Weight:</label><div><i>KG</i><input id="op-w" data-c="op" data-k="w" value="${opVal(f, 'w')}" inputmode="numeric" autocomplete="off" ${ro}></div><button data-a="opLoad" ${ro}>Load sheet ${n0(opTow(f))}</button>${sub('w')}</div><p id="ope" class="opm x" role="alert"></p>
@@ -102,9 +102,9 @@ act.opCalc = () => {
   x.res = { ...R, at: Date.now(), in: { flap: x.flap, rwy: r.id, shift: num(x.shift), len, w: x.w || 0, tail: w.tail, gx: w.gx, cg: cgOf(f) } }; save(); opSync(); opAuto(f);
 };
 const opAuto = f => { if (f.tk.apt === f.o.from.icao) act.opSend(); };
-act.opSend = () => {
+act.opSend = e => { // e: pressed by the pilot
   const f = F(), x = f.tk, R = x.res; if (!opSend(f)) return;
-  Object.assign(f.to, { init: 1, rwy: R.in.rwy, len: R.in.len, wd: x.wd, ws: x.ws, wg: x.wg || '', oat: x.oat, qnh: x.qnh, cond: OPX[x.cond] || 'Medium/Poor', flap: R.in.flap, flex: R.atm ?? '', n1: (R.atm != null ? R.n1r : R.n1).toFixed(1), v1: R.v1, vr: R.vr, v2: R.v2, rtow: R.lim }); x.sent = 1; save(); opSync(); toast('Take-off data sent to the flight');
+  Object.assign(f.to, { init: 1, rwy: R.in.rwy, len: R.in.len, wd: x.wd, ws: x.ws, wg: x.wg || '', oat: x.oat, qnh: x.qnh, cond: OPX[x.cond] || 'Medium/Poor', flap: R.in.flap, flex: R.atm ?? '', n1: (R.atm != null ? R.n1r : R.n1).toFixed(1), v1: R.v1, vr: R.vr, v2: R.v2, rtow: R.lim }); x.sent = 1; save(); opSync(); toast(e ? 'Take-off data released' : 'Take-off data sent to the flight');
 };
 act.opTab = e => { U.opt = e.dataset.k === 'TKO All Engine' ? 'all' : ''; render(); };
 act.opLdg = e => { U.ldg = e.dataset.k === 'LDG Dispatch' ? 'dis' : 'enr'; page === 'landing' ? render() : go('landing'); };
