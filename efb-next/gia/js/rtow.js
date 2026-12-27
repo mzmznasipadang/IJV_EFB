@@ -31,7 +31,7 @@ function rtowNew(x) {
   for (const r of rtowRwys(x.icao)) {
     const hw = met.wd == null ? 0 : Math.round(met.ws * Math.cos((met.wd - parseInt(r.id) * 10) * Math.PI / 180)), i = { elev: r.elev, qnh: met.qnh, oat: met.oat, hw, len: r.len, slope: r.slope, ob: r.ob, cond: wet, w: 0, atm: 'NONE', mtow: T, ac: 'AUTO', ai: 'OFF' }, l = [];
     if (hw < -10) continue;
-    if (/^A33[23]$|^A339$/.test(x.type)) { const q = A330.calc({ ...i, type: x.type, apt: x.icao, rwy: r.id, ice: 'Off', air: 'On', conf: 'OPT', tow: 150000, thr: 'TOGA', flex: null, clb: 'CL' }); if (q.mtow) l.push([q.mtow, q.mlim]); }
+    if (/^A33[239]$|^A345$/.test(x.type)) { const q = A330.calc({ ...i, type: x.type, apt: x.icao, rwy: r.id, ice: 'Off', air: 'On', conf: 'OPT', tow: 150000, thr: 'TOGA', flex: null, clb: 'CL' }); if (q.mtow) l.push([q.mtow, q.mlim]); }
     else if (x.type === 'B77W') for (const flap of [5, 15, 20]) { const q = B777.calc({ ...i, flap, r: 0, cg: 25 }); if (!q.error) l.push([q.lim, q.code]); }
     else if (x.type === 'B738' || x.type === 'B38M') { const M = x.type === 'B738' ? B738 : B38M; for (const flap of M.FLAPS) { const q = M.calc({ ...i, flap: +flap, rating: M.rating(x.reg), sfp: M.sfp(x.reg), cg: 22 }); if (!q.error) l.push([q.lim, q.code]); } }
     const b = l.sort((a, c) => c[0] - a[0])[0]; if (b) out.push({ w: b[0] >= T ? T : Math.floor(b[0] / 100) * 100, code: b[0] >= T ? 'STRUCTURAL' : String(b[1]).split(' and ')[0].toUpperCase(), rwy: r.id, hw, met });

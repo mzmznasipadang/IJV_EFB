@@ -2,15 +2,15 @@
 // The figures come from our own physical model, like a330calc.js: no manufacturer performance database.
 'use strict';
 A330.land = (() => {
-  const G = 9.80665, KT = 0.514444, S = 361.6, { context, climb } = A330;
+  const G = 9.80665, KT = 0.514444, { context, climb } = A330;
   const CL = { FULL: 2.4, 3: 2.22 }, GA = { FULL: '3', 3: '2' }; // lift for VLS; configuration after the go-around flap step
   // wheel braking coefficient of the whole aircraft by runway condition code
   const MU = { 6: 0.238, 5: 0.155, 4: 0.12, 3: 0.103, 2: 0.07, 1: 0.038 }, GACOR = 2.1, AUTO = { LOW: [1.7, 4], MED: [3, 2] };
-  const vls = (w, conf) => Math.max(118, Math.round(1.23 * Math.sqrt(2 * w * G / (1.225 * S * CL[conf])) / KT));
+  const vls = (w, conf, A) => Math.max(118, Math.round(1.23 * Math.sqrt(2 * w * G / (1.225 * A.S * CL[conf])) / KT));
   function stop(c, w, v0, hw, mu, rev, target, slope) { // distance from touchdown to standstill, v0 in kt CAS
-    let v = v0 * KT * c.a.tas, d = 0; const h = hw * KT, dt = 0.1; let a0 = 0;
+    let v = v0 * KT * c.a.tas, d = 0; mu *= c.A.lm || 1; const h = hw * KT, dt = 0.1; let a0 = 0;
     for (let i = 0; i < 3000 && v - h > 0; i++) {
-      const q = 0.5 * c.a.rho * v * v * S, cas = v / KT / c.a.tas, r = rev ? (cas > 70 ? 0.42 : 0.12) * 191000 / w : -0.03;
+      const q = 0.5 * c.a.rho * v * v * c.A.S, cas = v / KT / c.a.tas, r = rev ? (cas > 70 ? 0.42 : 0.12) * (c.A.rev || 191000) / w : -0.03;
       a0 = mu * Math.max(0, G - q * 0.1 / w) + q * 0.16 / w + r; if (target) a0 = Math.min(a0, target); a0 += G * slope / 100;
       if (a0 < 0.1) return 1e5; d += Math.max(0, v - h) * dt; v -= a0 * dt;
     }
@@ -18,7 +18,7 @@ A330.land = (() => {
   }
   function one(i, w, conf) {
     const disp = i.mode === 'Dispatch', isaT = 15 - 1.98 * i.elev / 1000, c = context({ type: i.type, elev: i.elev, qnh: disp ? 1013.25 : i.qnh, oat: disp ? isaT : i.oat, hw: 0, cond: 'Dry', ice: 'Off', air: 'On' });
-    const V = vls(w, conf), ice = /accretion/.test(i.ice) ? conf === '3' ? 10 : 5 : 0, wind = Math.min(15, Math.max(0, Math.round(i.head / 3))), athr = disp || i.tech !== 'MAN' ? 5 : 0;
+    const V = vls(w, conf, c.A), ice = /accretion/.test(i.ice) ? conf === '3' ? 10 : 5 : 0, wind = Math.min(15, Math.max(0, Math.round(i.head / 3))), athr = disp || i.tech !== 'MAN' ? 5 : 0;
     const cor = Math.max(wind, athr, ice), vp = disp ? 0 : i.vp, vapp = V + cor + vp, gs = (v, h) => Math.max(40, v * c.a.tas - h) * KT; let ld, fld;
     if (disp) { // factored planning distance: dry figure over 60 %, 15 % more when wet, contaminated at least 115 % of the actual distance
       const h = i.hw > 0 ? i.hw * 0.5 : i.hw * 1.5, run = (mu, rev) => gs(V, h) * 4.2 + gs(V * 0.97, h) * 1 + stop(c, w, V * 0.96, h, mu, rev, 0, 0), dry = run(MU[6] / 0.9, false);
@@ -28,7 +28,7 @@ A330.land = (() => {
       ld = gs(vapp * 0.98, i.hw) * air + gs(vapp * 0.95, i.hw) * t + stop(c, w, vapp * 0.94, i.hw, MU[i.rcc], i.rev, au ? au[0] : 0, i.slope); fld = ld * 1.15;
     }
     // one engine out, gear up, approach climb configuration, 500 ft above the runway
-    const g = context({ type: i.type, elev: i.elev + 500, qnh: i.qnh, oat: i.oat - 1, hw: 0, cond: 'Dry', ice: /wing/.test(i.ice) ? 'Engine and wing' : i.ice, air: i.air }), gc = GA[conf], grad = climb(g, w, gc, i.oat - 1, vls(w, conf) + (conf === 'FULL' ? 6 : 8), false) * 100 - GACOR - (ice ? 0.4 : 0);
+    const g = context({ type: i.type, elev: i.elev + 500, qnh: i.qnh, oat: i.oat - 1, hw: 0, cond: 'Dry', ice: /wing/.test(i.ice) ? 'Engine and wing' : i.ice, air: i.air }), gc = GA[conf], grad = climb(g, w, gc, i.oat - 1, vls(w, conf, c.A) + (conf === 'FULL' ? 6 : 8), false) * 100 - GACOR - (ice ? 0.4 : 0);
     return { conf, vls: V, vapp, cor, dv: { wind, athr, ice, vp }, ld: Math.round(ld), fld: Math.round(fld), ga: grad };
   }
   function limit(i, w, conf) { const r = one(i, w, conf); return r.fld > i.lda ? 'Runway' : r.ga < i.min ? 'Go-around gradient' : ''; }
@@ -36,7 +36,7 @@ A330.land = (() => {
   return i => {
     const confs = i.conf === 'AUTO' ? ['FULL', '3'] : [i.conf], conf = confs.find(k => !limit(i, i.lw, k)) || confs[0], r = one(i, i.lw, conf);
     const any = w => confs.some(k => !limit(i, w, k)) ? '' : limit(i, w, confs[confs.length - 1]); // highest weight with any CONF the crew allows
-    let lo = 120000, hi = 276000, lim = any(hi) || 'Maximum weight'; if (any(lo)) lo = 0; else if (lim === 'Maximum weight') lo = hi; else while (hi - lo > 100) { const m = (lo + hi) / 2, b = any(m); if (b) { hi = m; lim = b; } else lo = m; }
+    let lo = 120000, hi = i.type === 'A345' ? 330000 : 276000, lim = any(hi) || 'Maximum weight'; if (any(lo)) lo = 0; else if (lim === 'Maximum weight') lo = hi; else while (hi - lo > 100) { const m = (lo + hi) / 2, b = any(m); if (b) { hi = m; lim = b; } else lo = m; }
     return { ...r, mlw: Math.floor(lo / 100) * 100, lim, over: limit(i, i.lw, conf) };
   };
 })();
@@ -53,10 +53,10 @@ const LKL = {
   conf: [['3', 'CONF 3'], ['FULL', 'CONF FULL'], ['AUTO', 'Auto (standard)']], air: [['Off', 'Off'], ['On', 'On (standard)']], appr: [['Normal', 'Normal (standard)'], ['CAT II', 'CAT II']],
   tech: [['MAN', 'Manual, A/THR off'], ['ATHR', 'Manual, A/THR on'], ['AUTO', 'Autoland']], brk: [['Manual', 'Manual (standard)'], ['LOW', 'Autobrake LOW'], ['MED', 'Autobrake MED']], rev: [['Yes', 'Yes'], ['No', 'No']]
 };
-const LKH = { oat: TKH.oat, qnh: TKH.qnh, cond: 'Runway condition code.', ice: 'Anti-ice during approach and go-around.', lw: 'Tonnes or kilograms. LOAD takes the planned landing weight.', conf: 'With Auto CONF the EFB takes CONF FULL, or CONF 3 when the go-around needs it.', air: 'Packs during a go-around.', appr: 'CAT II raises the minimum go-around gradient to 2.5 %.', ga: 'Gradient on the approach chart, 2.1 to 10.0 %. MIN uses the regulatory minimum.', vp: 'Speed added by the crew, 0 to 15 kt.', tech: 'Landing technique.', brk: 'Braking used for the computation.', rev: 'Credit for reverse thrust.' };
+const LKH = { oat: TKH.oat, qnh: TKH.qnh, cond: 'Runway condition code.', ice: 'Anti-ice during approach and go-around.', lw: 'Tonnes or kilograms. LOAD takes the planned landing weight.', conf: 'With Auto CONF the EFB takes CONF FULL, or CONF 3 when the go-around needs it.', air: 'Packs during a go-around.', appr: 'CAT II raises the minimum go-around gradient to 2.5 % (A340: always 2.7 %).', ga: 'Gradient on the approach chart, 2.1 to 10.0 %. MIN uses the regulatory minimum.', vp: 'Speed added by the crew, 0 to 15 kt.', tech: 'Landing technique.', brk: 'Braking used for the computation.', rev: 'Credit for reverse thrust.' };
 const lkFields = f => LKF.filter(q => !q || f.lk.mode !== 'Dispatch' || !LKDISP.includes(q[0]));
 const lkLw = f => f.lk.lw || Math.round((load(f).zfw + Math.max(0, nav(f).dest)) / 100) * 100;
-const lkMin = x => x.ga ?? (x.appr === 'CAT II' ? 2.5 : 2.1);
+const lkMin = (x, f = F()) => x.ga ?? (f?.type === 'A345' ? 2.7 : x.appr === 'CAT II' ? 2.5 : 2.1); // four engines: 2.7 % (CS 25.121)
 const LKSTD = { mode: 'In-flight', conf: 'AUTO', air: 'On', appr: 'Normal', brk: 'Manual', vp: 0 };
 function lkState(f) {
   const x = f.lk ??= {}; if (x.init) return x; const a = f.o.to, p = { ld: {} }; preset(p, 'ld', a); const m = p.ld;
@@ -74,7 +74,7 @@ function lkShow(f, k) {
 const lkIn = (f, r, w) => ({ rwy: r.id, len: r.len, elev: Math.round(r.elev), lw: lkLw(f), hw: w.h, xw: w.x, gx: w.gx, tail: w.tail });
 function lkCompute(f) {
   const x = f.lk, r = tkRunways(f).find(q => q.id === x.rwy), w = tkWind(x, r);
-  const R = A330.land({ type: f.type === 'A330' ? 'A333' : f.type, mode: x.mode, elev: r.elev, qnh: x.qnh, oat: x.oat, hw: w.tail ? -w.tail : w.h, head: Math.max(0, w.h), lda: r.len, slope: r.slope, rcc: +x.cond, ice: x.ice, air: x.air, conf: x.conf, lw: lkLw(f), vp: num(x.vp), tech: x.tech, brk: x.brk, rev: x.rev === 'Yes', min: lkMin(x) });
+  const R = A330.land({ type: f.type === 'A330' ? 'A333' : f.type, mode: x.mode, elev: r.elev, qnh: x.qnh, oat: x.oat, hw: w.tail ? -w.tail : w.h, head: Math.max(0, w.h), lda: r.len, slope: r.slope, rcc: +x.cond, ice: x.ice, air: x.air, conf: x.conf, lw: lkLw(f), vp: num(x.vp), tech: x.tech, brk: x.brk, rev: x.rev === 'Yes', min: lkMin(x, f) });
   return { ...R, src: 'est', at: Date.now(), in: lkIn(f, r, w) };
 }
 const lkXw = c => ({ 6: 'Dry', 5: 'Wet', 4: 'Medium', 3: 'Medium', 2: 'Medium/Poor', 1: 'Poor' }[c]);
@@ -100,7 +100,7 @@ function lkManSave(f) {
   const x = f.lk, g = k => num($('#tm-' + k)?.value), err = m => { $('#tme').textContent = m; }, r = tkRunways(f).find(q => q.id === x.rwy), [vls, vapp, ld, fld] = ['vls', 'vapp', 'ld', 'fld'].map(k => Math.round(g(k))), m = g('mlw'), mlw = Math.round(m > 1000 ? m : m * 1000);
   if (!(vapp >= 100 && vapp <= 200) || (vls && (vls < 90 || vls > vapp))) return err('Check the speeds: VAPP from 100 to 200 kt, VLS not above VAPP.');
   if (!(ld >= 500 && ld <= fld && fld <= 6000)) return err('Check the distances: LD from 500 m, F-LD not below LD and not above 6000 m.');
-  if (mlw && (mlw < 120000 || mlw > 300000)) return err('MLW must be from 120 to 300 t.');
+  if (mlw && (mlw < 120000 || mlw > 400000)) return err('MLW must be from 120 to 300 t.');
   x.res = { src: 'man', conf: $('#tm-conf').value, vls, vapp, ld, fld, mlw, lim: '–', ga: null, at: Date.now(), in: lkIn(f, r, tkWind(x, r)) }; lkApply(f); U.tkm = 0; U.tkp = 'res'; save(); render();
 }
 act.lkMode = e => { const x = F().lk; x.mode = e.dataset.v; if (LKDISP.includes(U.tk)) U.tk = null; save(); render(); };

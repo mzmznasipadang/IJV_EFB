@@ -6,7 +6,7 @@ function a3Data(f) {
   const x = tkState(f), c = f.card || {}, l = load(f), a = tkAirport(f), R = x.res && !x.res.error ? x.res : null, own = a.icao === f.o.from.icao, met = own ? f.o.from.metar || '' : '', t = v => num(v) ? (num(v) / 1000).toFixed(1) + ' T' : '';
   const auto = { ...cardWx(met), ta: own && f.o.from.ta || AP[a.icao]?.ta || '' }, dp = met.match(/\s(M?\d\d)\/(M?\d\d)(?=\s|$)/), n = s => +s.replace('M', '-'), el = R ? R.in.elev : 0, alt = h => R ? n0(el + h) : '', d = new Date(f.std);
   return {
-    auto, R, ls: l.tow, flt: f.callsign || f.no, apt: a.icao, date: `${z(d.getUTCDate(), 2)}/${z(d.getUTCMonth() + 1, 2)}/${d.getUTCFullYear()}`, info: c.info, rwy: x.rwy ? x.rwy + (num(x.shift) ? ` −${num(x.shift)} M` : '') : '',
+    ac: f.type === 'A345' ? 'A340' : 'A330', auto, R, ls: l.tow, flt: f.callsign || f.no, apt: a.icao, date: `${z(d.getUTCDate(), 2)}/${z(d.getUTCMonth() + 1, 2)}/${d.getUTCFullYear()}`, info: c.info, rwy: x.rwy ? x.rwy + (num(x.shift) ? ` −${num(x.shift)} M` : '') : '',
     wind: x.ws === undefined ? '' : x.ws ? `${z(x.wd, 3)}/${z(x.ws, 2)}${x.wg ? 'G' + x.wg : ''}` : 'CALM', vis: c.vis || auto.vis, cloud: c.cloud || auto.cloud, temp: x.oat === undefined ? '' : x.oat + (dp && n(dp[1]) === num(x.oat) ? '/' + n(dp[2]) : ''),
     qnh: x.qnh ? `${Math.floor(x.qnh)}/${cardQfe(x.qnh, a.elev)}` : '', ta: c.ta || (auto.ta ? n0(auto.ta) : ''), sob: l.pax ? l.pax + crewNo(f) : '', block: t(l.u.block),
     rtow: t(R?.mtow), atow: t(R ? R.in.tow : l.tow), flap: R?.conf || '', ths: f.ls.trim || '', flx: R ? R.flex != null ? R.flex + ' °C' : 'TOGA' : '', v1: R?.v1, vr: R?.vr, v2: R?.v2, o: R && num(R.gd) ? R.gd : '',
@@ -19,8 +19,8 @@ function a3Svg(d) {
   const val = (s, x, w, r, n = 1, size = 24) => { s = String(s ?? ''); return s ? `<text class="v" x="${x + w / 2}" y="${Y(r) + n * H / 2 + 8}" font-size="${Math.min(size, w / (s.length * 0.62)).toFixed(1)}">${esc(s)}</text>` : ''; };
   const left = (s, v, r, at) => box(0, 1, r) + lab(s, 8, r) + val(v, at, 230 - at, r), mid = (s, v, r) => box(1, 2, r) + lab(s, 244, r) + box(2, 3, r) + val(v, 326, 112, r), spd = (s, v, r, n) => box(3, 4, r, n) + lab(s, 450, r, n) + box(4, 5, r, n) + val(v, 494, 78, r, n, n > 1 ? 32 : 24), right = (s, v, r) => box(5, 6, r) + lab(s, 582, r) + val(v, 676, 100, r);
   const wrap = (s, x, r, c, n) => { const o = String(s || '').split('\n').flatMap(p => p.match(new RegExp(`.{1,${c}}(?:\\s|$)|.{1,${c}}`, 'g')) || ['']); if (o.length > n) { o.length = n; o[n - 1] = o[n - 1].slice(0, c - 2) + ' …'; } return o.map((q, i) => `<text class="p" x="${x}" y="${Y(r) + 56 + i * 24}">${esc(q.trim())}</text>`).join(''); };
-  return `<svg class="tdc a3" viewBox="-18 0 816 ${Y(11) + 18}" role="group" aria-label="A330 Take Off Data card"><rect class="pg" x="-17" y="1" width="814" height="${Y(11) + 16}"/>
-<svg x="4" y="24" width="112" height="42" viewBox="0 2860 6700 2490">${LOGO().replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg><text class="h" x="390" y="57" text-anchor="middle">A330 TAKE OFF DATA</text>
+  return `<svg class="tdc a3" viewBox="-18 0 816 ${Y(11) + 18}" role="group" aria-label="${d.ac} Take Off Data card"><rect class="pg" x="-17" y="1" width="814" height="${Y(11) + 16}"/>
+<svg x="4" y="24" width="112" height="42" viewBox="0 2860 6700 2490">${LOGO().replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg><text class="h" x="390" y="57" text-anchor="middle">${d.ac} TAKE OFF DATA</text>
 ${box(0, 1, 0)}${lab('FLTNBR', 8, 0)}${val(d.flt, 88, 144, 0)}<rect x="236" y="${Y(0)}" width="256" height="${H}"/>${lab('AIRPORT', 244, 0)}${val(d.apt, 336, 150, 0)}${box(4, 6, 0)}${lab('DATE', 512, 0)}${val(d.date, 574, 200, 0)}
 ${left('ATIS CODE', d.info, 1, 112)}${left('RWY', d.rwy, 2, 60)}${left('WIND', d.wind, 3, 68)}${left('VIS/RVR', d.vis, 4, 92)}${left('CLOUD', d.cloud, 5, 84)}${left('TEMP', d.temp, 6, 70)}${left('QNH/QFE', d.qnh, 7, 100)}${left('TRANS ALT', d.ta, 8, 112)}${left('SOB', d.sob, 9, 60)}${left('BLOCK FUEL', d.block, 10, 122)}
 ${mid('RTOW', d.rtow, 1)}${mid('ATOW', d.atow, 2)}${mid('FLAPS', d.flap, 3)}${mid('THS', d.ths, 4)}${mid('FLX', d.flx, 5)}${box(1, 3, 6, 5)}${lab('REMARKS', 244, 6)}${wrap(d.rem, 246, 6, 16, 6)}
@@ -42,10 +42,10 @@ function a3LData(f) {
   const x = lkState(f), c = f.lcard || {}, a = tkAirport(f), R = x.res && !x.res.error ? x.res : null, o = f.o, ap = [o.to, ...o.altns, o.from].find(p => p.icao === a.icao), dest = a.icao === o.to.icao, t = v => num(v) ? (num(v) / 1000).toFixed(1) + ' T' : '';
   const ta = ap?.ta || AP[a.icao]?.ta, tl = ap?.tl || (ta === 11000 && /^W[AIR]/.test(a.icao) ? 13000 : 0), auto = { ...cardWx(ap?.metar), tl: tl ? 'FL' + z(Math.round(tl / 100), 3) : '', min: f.ld.min || '' }, dp = (ap?.metar || '').match(/\s(M?\d\d)\/(M?\d\d)(?=\s|$)/), n = s => +s.replace('M', '-'), lw = R ? R.in.lw : lkLw(f), el = R ? R.in.elev : a.elev, alt = o.altns[0];
   return {
-    auto, R, plan: lkLw(f), dest: a.icao, alt: dest && alt?.icao || '', fuel: dest && alt ? t(fuelOf(f).min) : '', info: c.info, rwy: x.rwy, wind: x.ws === undefined ? '' : x.ws ? `${z(x.wd, 3)}/${z(x.ws, 2)}${x.wg ? 'G' + x.wg : ''}` : 'CALM', vis: c.vis || auto.vis, cloud: c.cloud || auto.cloud,
+    ac: f.type === 'A345' ? 'A340' : 'A330', auto, R, plan: lkLw(f), dest: a.icao, alt: dest && alt?.icao || '', fuel: dest && alt ? t(fuelOf(f).min) : '', info: c.info, rwy: x.rwy, wind: x.ws === undefined ? '' : x.ws ? `${z(x.wd, 3)}/${z(x.ws, 2)}${x.wg ? 'G' + x.wg : ''}` : 'CALM', vis: c.vis || auto.vis, cloud: c.cloud || auto.cloud,
     temp: x.oat === undefined ? '' : x.oat + (dp && n(dp[1]) === num(x.oat) ? '/' + n(dp[2]) : ''), qnh: x.qnh ? `${Math.floor(x.qnh)}/${cardQfe(x.qnh, a.elev)}` : '', tl: c.tl || auto.tl, mt: c.mt, min: c.min || auto.min,
     rlw: R ? t(R.mlw ? Math.min(R.mlw, typeOf(f).mlw) : '') : '', alw: t(lw), conf: R?.conf || '', fld: R ? n0(R.fld) + ' M' : '', eoti: c.eoti, miss: c.miss, grad: R ? lkMin(x).toFixed(1) : '', thr: R ? n0(el + 1500) : '', acc: R ? n0(el + 1000) : '',
-    cor: R ? R.cor ?? (R.vls ? R.vapp - R.vls : '') : '', vls: R?.vls || '', vapp: R?.vapp, o: R ? A330.greenDot(lw) : '', rem: c.rem
+    cor: R ? R.cor ?? (R.vls ? R.vapp - R.vls : '') : '', vls: R?.vls || '', vapp: R?.vapp, o: R ? A330.greenDot(lw, f.type) : '', rem: c.rem
   };
 }
 function a3LSvg(d) {
@@ -54,8 +54,8 @@ function a3LSvg(d) {
   const left = (s, v, r, at) => box(0, 1, r) + lab(s, 8, r) + val(v, at, 244 - at, r), mid = (s, v, r) => box(1, 2, r) + lab(s, 258, r) + box(2, 3, r) + val(v, 404, 154, r), spd = (s, v, r) => box(3, 4, r) + lab(s, 568, r) + box(4, 5, r) + val(v, 666, 112, r);
   const wrap = (s, x, y, c, n, st, size) => { const o = String(s || '').split('\n').flatMap(p => p.match(new RegExp(`.{1,${c}}(?:\\s|$)|.{1,${c}}`, 'g')) || ['']); if (o.length > n) { o.length = n; o[n - 1] = o[n - 1].slice(0, c - 2) + ' …'; } return o.map((q, i) => `<text class="p" x="${x}" y="${y + i * st}" font-size="${size}" style="font-size:${size}px">${esc(q.trim())}</text>`).join(''); };
   const on = (k, v, s) => `<tspan class="${v === k ? 'on' : ''}">${s}</tspan>`, min = (k, s, i) => `<text class="ch3" x="8" y="${Y(9) + 28 + i * 31}">${on(k, d.mt, s)}</text>`, E = Y(11.5);
-  return `<svg class="tdc a3" viewBox="-18 0 816 ${E + 18}" role="group" aria-label="A330 Landing Data card"><rect class="pg" x="-17" y="1" width="814" height="${E + 16}"/>
-<svg x="4" y="24" width="112" height="42" viewBox="0 2860 6700 2490">${LOGO().replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg><text class="h" x="390" y="57" text-anchor="middle">A330 LANDING DATA</text>
+  return `<svg class="tdc a3" viewBox="-18 0 816 ${E + 18}" role="group" aria-label="${d.ac} Landing Data card"><rect class="pg" x="-17" y="1" width="814" height="${E + 16}"/>
+<svg x="4" y="24" width="112" height="42" viewBox="0 2860 6700 2490">${LOGO().replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg><text class="h" x="390" y="57" text-anchor="middle">${d.ac} LANDING DATA</text>
 ${left('DEST', d.dest, 0, 70)}${box(1, 3, 0)}${lab('ALTN', 258, 0)}${val(d.alt, 330, 220, 0)}${box(3, 5, 0)}${lab('FUEL', 568, 0)}${val(d.fuel, 630, 146, 0)}
 ${left('ATIS CODE', d.info, 1, 112)}${left('RWY', d.rwy, 2, 60)}${left('WIND', d.wind, 3, 68)}${left('VIS/RVR', d.vis, 4, 92)}${left('CLOUD', d.cloud, 5, 84)}${left('TEMP', d.temp, 6, 70)}${left('QNH/QFE', d.qnh, 7, 100)}${left('TRANS LVL', d.tl, 8, 112)}
 ${box(0, 1, 9, 2.5)}<rect x="0" y="${Y(9)}" width="100" height="${2.5 * H}"/>${min('MDA', 'MDA', 0)}${min('DA', 'DA(H)', 1)}${min('RA', 'RA', 2)}${val(d.min, 104, 142, 9, 32, 61)}

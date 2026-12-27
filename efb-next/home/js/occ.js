@@ -115,7 +115,7 @@ function occ(p) {
   if (mod === 'ci') { ED.id = ''; e.innerHTML = `${occTop('ci')}<div class="stm">${ciPage()}</div>`; ciShow(); txLoad(); return; } // costindex.js
   if (mod !== 'aircraft') { ED.id = ''; e.innerHTML = `${occTop('')}<div class="stm">${omPage()}${fwPage()}</div>`; omMount(); omPanel(); acSync(); return; } // map and flights: occmap.js, warnings below them: watch.js
   if (id && !AC_TABS.some(t => t[0] === id)) return acEdit(id);
-  LS.va = id || ''; ED.id = ''; e.innerHTML = `${occTop('aircraft', '', LS.va ? '' : '<button class="btn s" data-a="acImport">Import</button><button class="btn s" data-a="acExport">Export</button><button class="btn p s" data-a="stGo" data-k="occ/aircraft/new">Add aircraft</button><input type="file" id="acf" accept=".json,application/json" hidden>')}<div class="stm"><nav class="txn" id="actb" aria-label="Aircraft Database"></nav>
+  LS.va = id || ''; ED.id = ''; e.innerHTML = `${occTop('aircraft', '', LS.va ? '' : '<button class="btn s" data-a="vaAll">Send all to vAMSYS</button><button class="btn s" data-a="acImport">Import</button><button class="btn s" data-a="acExport">Export</button><button class="btn p s" data-a="stGo" data-k="occ/aircraft/new">Add aircraft</button><input type="file" id="acf" accept=".json,application/json" hidden>')}<div class="stm"><nav class="txn" id="actb" aria-label="Aircraft Database"></nav>
 <div class="find"><input id="acq" type="search" value="${esc(LS.q)}" placeholder="${LS.va ? 'Search registration, type or fleet' : 'Search registration, type or engine'}" aria-label="Search aircraft"><select id="act" aria-label="Type"></select></div><div id="acl"></div>
 <p id="acn"></p><p>${LS.va ? `${LS.va === 'history' ? 'Garuda aircraft of vAMSYS that are not in the current fleet, kept for heritage tours.' : 'Aircraft of the other airlines in vAMSYS.'} The list comes from vAMSYS and is read again every 10 minutes; change it there. The airline is taken from the name of the fleet, otherwise from the registration.` : 'This is the only aircraft database of the airline. OCC, MCC and vGIA use it, and a change here applies to everybody. Flights with a signed load sheet, accepted and started flights keep their values. Export makes a backup file.'}</p></div>`; acList(); acSync(); acPos();
 }
@@ -179,15 +179,45 @@ function acSeats() { const e = $('#acs'); if (e) e.textContent = 'Total ' + seat
 function occLeave(p) { if (!ED.dirty || p === 'occ/aircraft/' + ED.id) return true; if (!confirm('Leave without saving the changes to this aircraft?')) { location.hash = 'occ/aircraft/' + ED.id; return false; } ED.dirty = false; ED.id = ''; return true; }
 
 const VS_NAMES = { oew: 'DOW', mzfw: 'MZFW', mtow: 'MTOW', mlw: 'MLW', maxfuel: 'Fuel capacity', paxwgt: 'Passenger weight', bagwgt: 'Bag weight', fuelfactor: 'Fuel factor', contpct: 'Contingency', resvrule: 'Final reserve', cruisemode: 'Cruise', cruisesub: 'Cost index', climb: 'Climb', descent: 'Descent', ceiling: 'Max altitude', etopsruleselector: 'ETOPS', selcal: 'SELCAL', hexcode: 'Mode S', cat: 'Wake category', engines: 'Engines', equip: 'Equipment', transponder: 'Surveillance', pbn: 'PBN', per: 'Performance category', extrarmk: 'Item 18' };
+const vsText = (k, v) => v == null ? 'not set' : k === 'fuelfactor' ? `${v} (${biasText(Math.round((v - 1) * 1000) / 10)})` : k === 'contpct' && v === '0.05/15' ? '5 % or 15 min' : /^(resvrule|etopsruleselector)$/.test(k) ? v + ' min' : typeof v === 'number' ? `${String(v).replace(/\B(?=(\d{3})+$)/g, ' ')} ${k === 'ceiling' ? 'ft' : 'kg'}` : v;
+const vsLeft = j => Object.keys(VS_NAMES).filter(k => k in j.next && j.now[k] !== j.next[k]), vsLine = (j, k) => `${VS_NAMES[k]}: ${j.now[k] == null ? '' : vsText(k, j.now[k]) + '  →  '}${vsText(k, j.next[k])}`;
+async function vsAsk(reg, body) { // without body: values in vAMSYS (now) and of OCC (next)
+  const r = await fetch('api/aircraft-state' + (body ? '' : `?sb&reg=${encodeURIComponent(reg)}`), { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key(), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }), j = await r.json().catch(() => null); if (r.ok && j?.next) return j;
+  throw Object.assign(new Error({ unknown: 'the aircraft is not in vAMSYS', loading: 'the fleet is loading, try again in a minute', unit: 'vAMSYS holds the values of this aircraft in pounds', changed: 'the values have changed in the meantime, try again', 'read only': 'changes are switched off on the server' }[j?.error] || (j?.why ? 'vAMSYS refused it. ' + j.why : body ? 'vAMSYS did not take the values' : 'no answer from vAMSYS')), { busy: j?.error === 'loading' || /^429/.test(j?.why || '') || /429/.test(j?.error || '') });
+}
 async function vaSend(reg) { // data of the saved aircraft to vAMSYS; SimBrief plans made from a vAMSYS booking use them
   if (ED.dirty) return toast('Save the aircraft first'); if (!VA.linked()) return toast('This works in the online EFB only'); if (ED.busy) return; ED.busy = true;
-  const ask = async body => { const r = await fetch('api/aircraft-state' + (body ? '' : `?sb&reg=${encodeURIComponent(reg)}`), { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key(), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }), j = await r.json().catch(() => null); if (!r.ok || !j?.next) throw new Error({ unknown: 'the aircraft is not in vAMSYS', loading: 'the fleet is loading, try again in a minute', unit: 'vAMSYS holds the values of this aircraft in pounds', changed: 'the values have changed in the meantime, try again', 'read only': 'changes are switched off on the server' }[j?.error] || (j?.why ? 'vAMSYS refused it. ' + j.why : body ? 'vAMSYS did not take the values' : 'no answer from vAMSYS')); return j; };
-  const t = (k, v) => v == null ? 'not set' : k === 'fuelfactor' ? `${v} (${biasText(Math.round((v - 1) * 1000) / 10)})` : k === 'contpct' && v === '0.05/15' ? '5 % or 15 min' : /^(resvrule|etopsruleselector)$/.test(k) ? v + ' min' : typeof v === 'number' ? `${String(v).replace(/\B(?=(\d{3})+$)/g, ' ')} ${k === 'ceiling' ? 'ft' : 'kg'}` : v, left = j => Object.keys(j.next).filter(k => j.now[k] !== j.next[k]);
   try {
-    const j = await ask(), l = left(j); if (!l.length) return toast(`vAMSYS already has the values of ${reg}`); if (!j.write) throw new Error('changes are switched off on the server');
-    if (!confirm(`Send ${reg} to vAMSYS?\n\n${Object.keys(VS_NAMES).filter(k => l.includes(k)).map(k => `${VS_NAMES[k]}: ${j.now[k] == null ? '' : t(k, j.now[k]) + '  →  '}${t(k, j.next[k])}`).join('\n')}${l.length < Object.keys(j.next).length ? `\n\n${Object.keys(j.next).length - l.length} other values stay the same.` : ''}\n\nNew SimBrief plans from a vAMSYS booking of this aircraft use these values.`)) return;
-    const bad = left(await ask({ reg, sb: true, now: j.now, next: j.next })); toast(bad.length ? `Check ${reg} in vAMSYS. Not taken over: ${bad.map(k => VS_NAMES[k]).join(', ')}` : `${reg}: vAMSYS has the values of OCC`);
+    const j = await vsAsk(reg), l = vsLeft(j); if (!l.length) return toast(`vAMSYS already has the values of ${reg}`); if (!j.write) throw new Error('changes are switched off on the server');
+    if (!confirm(`Send ${reg} to vAMSYS?\n\n${l.map(k => vsLine(j, k)).join('\n')}${l.length < Object.keys(j.next).length ? `\n\n${Object.keys(j.next).length - l.length} other values stay the same.` : ''}\n\nNew SimBrief plans from a vAMSYS booking of this aircraft use these values.`)) return;
+    const bad = vsLeft(await vsAsk(reg, { reg, sb: true, now: j.now, next: j.next })); toast(bad.length ? `Check ${reg} in vAMSYS. Not taken over: ${bad.map(k => VS_NAMES[k]).join(', ')}` : `${reg}: vAMSYS has the values of OCC`);
   } catch (e) { alert('Not sent: ' + e.message); } finally { ED.busy = false; }
+}
+// All aircraft in one go (user, 2026-12-27): first read and compare, then the staff member sees every change and sends the ticked aircraft. One at a time with a pause, because vAMSYS limits the number of requests
+async function vaAll() {
+  if (!VA.linked()) return toast('This works in the online EFB only'); const all = acDb().filter(a => a.airline === 'GIA').map(a => a.reg).sort(), d = document.createElement('dialog'), res = new Map(); let run = true, busy = true;
+  d.className = 'vsd'; d.innerHTML = '<h2>Send all aircraft to vAMSYS</h2><p id="vsm" role="status"></p><div id="vsl"></div><div class="vsb"><button class="btn" data-k="x">Close</button><button class="btn p" data-k="go" hidden></button></div>'; document.body.append(d); d.showModal();
+  const q = s => d.querySelector(s), say = m => { q('#vsm').textContent = m; }, wait = ms => new Promise(r => setTimeout(r, ms)), pick = () => [...d.querySelectorAll('input:checked')].map(x => x.value), btn = () => { const n = pick().length; q('[data-k=go]').textContent = `Send ${n} aircraft`; q('[data-k=go]').disabled = !n || busy; };
+  const tries = async f => { for (let i = 0; ; i++) try { return await f(); } catch (e) { if (!e.busy || i > 3 || !run) throw e; await wait(20000); } };
+  const row = (reg, s, cls = '') => { const j = res.get(reg), l = j ? vsLeft(j) : [], e = d.querySelector(`[data-r="${reg}"]`), h = `<label>${j && !s && l.length ? `<input type="checkbox" value="${esc(reg)}" checked>` : ''}<b>${esc(reg)}</b> <span class="${cls}">${esc(s || (l.length > 1 ? l.length + ' changes' : '1 change'))}</span></label>${l.length ? `<details><summary>Show</summary>${l.map(k => esc(vsLine(j, k))).join('<br>')}</details>` : ''}`; if (e) e.innerHTML = h; else q('#vsl').insertAdjacentHTML('beforeend', `<div data-r="${esc(reg)}">${h}</div>`); };
+  d.onclose = () => { run = false; d.remove(); }; d.onchange = btn; d.oncancel = e => { if (busy && q('[data-k=x]').textContent === 'Stop') { e.preventDefault(); run = false; } };
+  d.onclick = async e => {
+    const k = e.target.closest('button')?.dataset.k; if (k === 'x') { if (e.target.textContent === 'Stop') run = false; else d.close(); } if (k !== 'go' || busy) return;
+    const l = pick(); let ok = 0, n = 0; busy = true; btn(); q('[data-k=x]').textContent = 'Stop'; d.querySelectorAll('input').forEach(x => { x.disabled = true; });
+    for (const reg of l) {
+      if (!run) break; say(`Sending ${++n} of ${l.length}: ${reg}`); const j = res.get(reg);
+      try { const a = await tries(() => vsAsk(reg, { reg, sb: true, now: j.now, next: j.next })), bad = vsLeft(a); res.set(reg, a); row(reg, bad.length ? 'Not taken over: ' + bad.map(x => VS_NAMES[x]).join(', ') : 'Sent', bad.length ? 'bad' : 'ok'); if (!bad.length) ok++; } catch (x) { row(reg, 'Not sent: ' + x.message, 'bad'); }
+      await wait(1200);
+    }
+    say(`${ok} of ${l.length} aircraft sent.${run ? '' : ' Stopped, the others were not sent.'}${ok < n ? ' Look at the lines in red.' : ''}`); q('[data-k=x]').textContent = 'Close'; q('[data-k=go]').hidden = true;
+  };
+  let same = 0, n = 0, write = true;
+  for (const reg of all) {
+    if (!run) return; say(`Comparing ${++n} of ${all.length}: ${reg}. Nothing is sent yet.`);
+    try { const j = await tries(() => vsAsk(reg)); write &&= j.write; if (vsLeft(j).length) { res.set(reg, j); row(reg); } else same++; } catch (x) { row(reg, 'Left out: ' + x.message, 'bad'); }
+    await wait(600);
+  }
+  if (!run) return; busy = false; say(`${res.size} aircraft differ from OCC, ${same} already the same.${!write ? ' Changes are switched off on the server.' : res.size ? ' Check the changes, take away the tick where nothing should be sent.' : ''}`); q('[data-k=go]').hidden = !res.size || !write; btn();
 }
 async function vaAdd(reg) { // shows what will be created and asks before it is sent
   const ask = async body => { const r = await fetch('api/aircraft-state' + (body ? '' : `?add&reg=${encodeURIComponent(reg)}`), { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key(), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }), j = await r.json().catch(() => null); if (!r.ok || !j?.ac) throw new Error({ exists: 'it is already in vAMSYS', loading: 'the fleet is loading, try again in a minute', 'no fleet': 'vAMSYS has no fleet for this type', 'read only': 'changes are switched off on the server' }[j?.error] || 'no answer from vAMSYS, look there before you try again'); return j; };
@@ -199,6 +229,7 @@ async function vaAdd(reg) { // shows what will be created and asks before it is 
 }
 const STAFF_ACT = {
   vaAdd: b => vaAdd(b.dataset.k), txSend: () => txSend(),
+  vaAll: () => { if (isStaff()) vaAll(); },
   vaSend: () => { const a = acDb().find(x => x.id === ED.id); if (isStaff() && a) vaSend(a.reg); },
   psDir: b => { PS.dir = b.dataset.k; document.querySelectorAll('.psb button').forEach(x => x.setAttribute('aria-pressed', x === b)); psLoad(); },
   stLight: () => { H.mccTheme = mcTheme() === 'light' ? 'dark' : 'light'; if (H.map) delete H.map.light; save(); stTheme(); if (!$('#occ').hidden) omDraw(); },

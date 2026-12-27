@@ -2,7 +2,7 @@
 // Take-off is here; a330ldg.js adds landing. tkP() describes the open computation, tkx() is its data.
 // Numbers come from SimBrief's runway analysis when the plan has one, otherwise from a330calc.js.
 'use strict';
-const isA330 = f => !!f && /^A33/.test(f.type);
+const isA330 = f => !!f && /^A33|^A345$/.test(f.type); // the pages of the A330 also serve the A340-500 (user, 2026-12-27)
 const tkP = () => TKP[page === 'landing' ? 'landing' : 'takeoff'], tkx = f => f[tkP().key];
 let RW = null; // runway table, read on first use
 function rwdb() {
@@ -53,7 +53,7 @@ function tkCompute(f) {
     const c = /^1/.test(T.conf) ? '1+F' : /[23]/.exec(T.conf)?.[0], tw = windC(r.crs, t.wd, t.ws), ti = { ...inp, qnh: t.qnh, oat: t.oat, hw: Math.round(tw.h), cond: /wet/.test(t.cond) ? 'Wet' : 'Dry', ice: /on/i.test(T.ice) ? 'Engine' : 'Off', air: /off/i.test(T.bleed) ? 'Off' : 'On', conf: c, tow: t.tow, thr: /flex/i.test(T.thr) ? 'FLEX' : 'TOGA', flex: null };
     const same = c && Math.abs(tow - t.tow) <= 500 && inp.qnh === ti.qnh && inp.oat === ti.oat && inp.hw === ti.hw && ['cond', 'ice', 'air', 'thr'].every(k => inp[k] === ti[k]) && (x.conf === 'OPT' || x.conf === c) && (inp.flex == null || inp.flex === T.flex);
     const own = A330.calc({ ...inp, conf: x.conf === 'OPT' && c ? c : inp.conf, flex: null });
-    if (same) { out = { ...(own.error ? { g2: null, all: null, maxalt: null } : own), error: null, conf: c, flex: ti.thr === 'FLEX' ? T.flex : null, maxFlex: T.flex || null, v1: T.v1, vr: T.vr, v2: T.v2, gd: T.gd || A330.greenDot(tow), lim: T.lim || '–', d: { v1: T.dv1, asd: T.asd, tod: T.tod }, mtow: T.mtow, mlim: '' }; src = 'sb'; }
+    if (same) { out = { ...(own.error ? { g2: null, all: null, maxalt: null } : own), error: null, conf: c, flex: ti.thr === 'FLEX' ? T.flex : null, maxFlex: T.flex || null, v1: T.v1, vr: T.vr, v2: T.v2, gd: T.gd || A330.greenDot(tow, f.type), lim: T.lim || '–', d: { v1: T.dv1, asd: T.asd, tod: T.tod }, mtow: T.mtow, mlim: '' }; src = 'sb'; }
     else if (c) { // shift our own estimate by its difference to SimBrief at SimBrief's conditions
       const ref = A330.calc(ti);
       if (!own.error && !ref.error) {
@@ -182,7 +182,7 @@ function tkStore(next) {
   else if (k === 'qnh') { if (n < 900 || n > 1060) return err('Enter 900 to 1060.'); x.qnh = n; }
   else if (k === 'tow') { const w = n > 1000 ? n : n * 1000, M = Math.max(typeOf(f).mtow || 0, 242000); if (w < 120000 || w > M) return err(`Enter 120.0 to ${(M / 1000).toFixed(1)} t.`); if (Math.abs(w - Math.round(load(f).tow / 100) * 100) < 60) delete x.tow; else x.tow = Math.round(w); }
   else if (k === 'lw') { const w = n > 1000 ? n : n * 1000, M = Math.max(typeOf(f).mtow || 0, 242000); if (w < 120000 || w > M) return err(`Enter 120.0 to ${(M / 1000).toFixed(1)} t.`); delete x.lw; if (Math.abs(w - lkLw(f)) >= 60) x.lw = Math.round(w); }
-  else if (k === 'ga') { if (B[0] === 'MIN' || !has) delete x.ga; else { if (n < 2.1 || n > 10) return err('Enter 2.1 to 10.0, or MIN.'); x.ga = Math.round(n * 10) / 10; } }
+  else if (k === 'ga') { if (B[0] === 'MIN' || !has) delete x.ga; else { const m = lkMin({}, f); if (n < m || n > 10) return err(`Enter ${m} to 10.0, or MIN.`); x.ga = Math.round(n * 10) / 10; } }
   else if (k === 'vp') { if (n < 0 || n > 15) return err('Enter 0 to 15.'); x.vp = Math.round(n); }
   else if (k === 'flex') { if (B[0] === 'MAX' || !has) delete x.flex; else { const lo = (x.oat ?? 0) + 1; if (n < lo || n > 70) return err(`Enter ${lo} to 70, or MAX.`); x.flex = Math.round(n); } }
   else if (k === 'shift') { const r = tkRunways(f).find(q => q.id === x.rwy); if (n < 0 || n > r.len - 1200) return err(`Enter 0 to ${n0(r.len - 1200)} m.`); if (n) x.shift = Math.round(n); else delete x.shift; }
@@ -212,7 +212,7 @@ function tkManSave(f) {
   if (!(v1 >= 90 && v1 <= vr && vr < v2 && v2 <= 220)) return err('Check the speeds: V1 ≤ VR < V2, from 90 to 220 kt.');
   if (flex && (flex <= x.oat || flex > 75)) return err('FLEX must be above the OAT and not above 75 °C.');
   if (flex && !['Dry', 'Wet'].includes(x.cond)) return err('FLEX is not allowed on a contaminated runway.');
-  if (mtow && (mtow < 120000 || mtow > 300000)) return err('MTOW must be from 120 to 300 t.');
+  if (mtow && (mtow < 120000 || mtow > 400000)) return err('MTOW must be from 120 to 300 t.');
   if (mtow && mtow < tow) return err('MTOW is below the TOW. Reduce the weight or change the inputs.');
   if (asd && (asd < 500 || asd > len)) return err(`ASD must be from 500 to ${n0(len)} m.`);
   if (gd && (gd <= v2 || gd > 300)) return err('Green dot must be above V2 and not above 300 kt.');
