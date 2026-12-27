@@ -140,7 +140,7 @@ function editFlight(f) {
 }
 act.flMenu = e => {
   const f = S.flights[e.dataset.id], b = (t, a, c = '') => `<button class="btn ${c}" style="width:100%;margin-bottom:7px" data-a="flDo" data-id="${f.id}" data-k="${a}">${t}</button>`;
-  dialog(f.callsign, b('Open map', 'map') + b('Open briefing', 'briefing') + (f.closed ? (postOk(f) ? b('AML and report', 'report') : '') + b('Reopen flight', 'reopen') : (f.id === S.cur ? '' : b('Set as current', 'cur')) + b('Report and close', 'report') + b('Edit', 'edit')) + b('Duplicate', 'dup') + b('Export as file', 'exp') + b('Remove', 'del', 'd'), [['Cancel']]);
+  dialog(f.callsign, b('Open map', 'map') + b('Open briefing', 'briefing') + (f.closed ? (postOk(f) ? b('AML and report', 'report') : '') + b('Reopen flight', 'reopen') : (f.id === S.cur ? '' : b('Set as current', 'cur')) + b('Close flight', 'report') + b('Edit', 'edit')) + b('Duplicate', 'dup') + b('Export as file', 'exp') + b('Remove', 'del', 'd'), [['Cancel']]);
 };
 act.flDo = e => {
   const f = S.flights[e.dataset.id], k = e.dataset.k; closeDialog();

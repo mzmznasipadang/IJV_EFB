@@ -1,4 +1,4 @@
-// Briefing: dashboard, flight preparation, navigation log, NOTAM, weather, OFP. Also map, charts, flight report and closing (shown on the AML page Log Pages).
+// Briefing: dashboard, flight preparation, navigation log, NOTAM, weather, OFP. Also map, charts, flight report and closing (shown on the AML page Close Flight).
 'use strict';
 const ntCount = f => [f.o.from, f.o.to, ...f.o.altns].reduce((a, p) => a + p.notams.filter(n => !(f.seen || []).includes(p.icao + n.id)).length, 0);
 TABS.briefing = f => [['dash', 'Dashboard', 0, 'home'], ['prep', 'Flt Prep', checks(f).filter(c => c[0] === 'bad').length, 'tower'], ['nav', 'In Flight', 0, 'plane'], ['notam', 'NOTAM', ntCount(f), 'folder'], ['wx', 'Weather', 0, 'sun'], ['ofp', 'OFP', 0, 'clip']];
@@ -49,7 +49,7 @@ function dash(f) {
   const sd = standLine(f, 'dep'), sa = standLine(f, 'arr'), gap = sd || sa ? '<span class="pkst"><b>&nbsp;</b></span>' : ''; // keeps the route line straight
   const etops = etopsOn(f) || etopsOf(f);
   return `<div class="dsh${o.src === 'Estimate' ? '' : ' nn'}">${o.src === 'Estimate' ? '<div class="note" style="margin:0;grid-area:nt">Estimated plan on a direct route without wind. Import a SimBrief plan for the real route, weather and NOTAMs.</div>' : ''}
-<div class="dst"><button class="dt sw" data-a="go" data-p="flights" aria-label="Flight Manager">${ic('swap')}</button><div class="dt"><b class="fn">${esc(f.callsign)}${no !== f.callsign ? '/' + esc(no) : ''}</b><div><span>Status</span><b class="${stat === 'Planned' ? '' : 'ok'}">${stat}</b></div><div><span>Acceptance</span><b class="${f.sign ? 'ok' : 'warn'}">${f.sign ? 'Signed' : 'Open'}</b></div><div><span>PFR</span><b class="${!postOk(f) ? 'ok' : f.t.in ? 'warn' : ''}"><button data-a="go" data-p="techlog" data-t="log" aria-label="Flight report: open Log Pages" style="background:none;border:0;padding:0;min-height:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer">${!postOk(f) ? 'Sent' : 'Open'}</button></b></div></div></div>
+<div class="dst"><button class="dt sw" data-a="go" data-p="flights" aria-label="Flight Manager">${ic('swap')}</button><div class="dt"><b class="fn">${esc(f.callsign)}${no !== f.callsign ? '/' + esc(no) : ''}</b><div><span>Status</span><b class="${stat === 'Planned' ? '' : 'ok'}">${stat}</b></div><div><span>Acceptance</span><b class="${f.sign ? 'ok' : 'warn'}">${f.sign ? 'Signed' : 'Open'}</b></div><div><span>PFR</span><b class="${!postOk(f) ? 'ok' : f.t.in ? 'warn' : ''}"><button data-a="go" data-p="techlog" data-t="log" aria-label="Flight report: open Close Flight" style="background:none;border:0;padding:0;min-height:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer">${!postOk(f) ? 'Sent' : 'Open'}</button></b></div></div></div>
 <div class="drt"><button class="rt" data-a="tab" data-t="nav:log" aria-label="Open the Nav Log"><div class="rl">${end(o.from, 'STD', f.std, 'a', '', sd)}${end(o.to, 'STA', f.sta, 'z', n.started && !f.t.in && late ? `<em>${late < 0 ? '-' : '+'}${dur(Math.abs(late) * 60)}</em>` : '', sa)}<div class="al">${o.altns.slice(0, 2).map((a, i) => `<b>${esc(a.icao)}</b><span>${i ? 'Secondary' : 'Primary'} ALTN</span>${i ? '' : gap + '<i></i>'}`).join('') || '<b>–</b><span>No ALTN</span>' + gap + '<i></i>'}</div></div><div class="tm"><span>Estimated Block Time <b>${dur((f.sta - f.std) / 1000)}</b></span><span>Flight Time <b>${dur(o.ete)}</b></span><span>Time To Alternate <b>+${dur(o.ft.altn)}</b></span></div></button><div class="qa">${etops ? '<button data-a="tab" data-t="nav:etops">' + (etpOnly(f) ? 'ETP' : 'ETOPS') + '</button>' : ''}<button data-a="tab" data-t="nav:altn">All Alternates (${o.altns.length})</button></div></div>
 <button class="dt dlf" data-a="tab" data-t="prep:load" aria-label="Open Load and Fuel">${kg('T/O Gross Wt', l.tow, l.tow > T.mtow ? 'bad' : 'ok')}${kg('Block Fuel', u.block, 'info')}${kg('Fuel at TOC', toc && toc.rem ? toc.rem + picExtra(f) : null)}${kg('Min Diversion Fuel', u.min)}${kg('Landing Wt', l.law, l.law > T.mlw ? 'bad' : 'ok')}${kg('Min Fuel for T/O', u.req, 'ok')}${kg('Plan Landing Fuel', u.land, 'ok')}${kg('MDF Margin', u.land - u.min, u.land < u.min ? 'bad' : '')}</button>
 <div class="dnw">${groupTiles(f, 'dep', 'Departure')}${groupTiles(f, 'enr', 'Enroute & Alternate')}${groupTiles(f, 'arr', 'Destination')}</div>
@@ -164,15 +164,15 @@ act.nvg = () => {
 };
 const chartsPage = f => `<div class="wrap"><div class="card"><h2>Terminal charts</h2><p>Charts open in one Navigraph window beside the EFB, with your own subscription. The same window is used again each time.</p><button class="btn p" data-a="nvg">Open Navigraph Charts</button>${f ? `<h3 style="margin-top:18px">Charts for this flight</h3>${phases(f).map(([k, p]) => `<div class="chk"><b style="width:60px">${esc(p.icao)}</b><span style="flex:1">${esc(p.name)} <span class="mu">${k}</span></span>${APCAT[p.icao] ? `<span class="pill">Cat ${APCAT[p.icao]}</span>` : ''}<button class="btn s" data-a="docFind" data-id="OM-C" data-q="${esc((AP[p.icao]?.city || p.name).split(/[ /-]/)[0])}">OM-C</button></div>`).join('')}` : ''}</div></div>`;
 
-// ---- flight report and closing: part of Log Pages of the AML, see amlLog in techlog.js ----
+// ---- flight report and closing: part of Close Flight of the AML, see amlLog in techlog.js ----
 function repCards(f) {
   const ro = postOk(f) ? '' : 'disabled', used = num(f.fuel.out) - num(f.fuel.in);
-  return `<div class="card"><h2>Flight report: fuel and landing</h2><div class="form">${bind('Fuel off blocks (kg)', 'f.fuel.out', `inputmode="numeric" placeholder="${Math.round(fuelOf(f).block)}" ${ro}`)}${bind('Fuel on blocks (kg)', 'f.fuel.in', 'inputmode="numeric" ' + ro)}${bindSel('Pilot flying, landing', 'f.rep.pf', ['', 'Captain', 'First Officer', 'Autoland'])}${bindSel('Approach', 'f.rep.app', ['', 'ILS', 'RNP', 'VOR', 'NDB', 'Visual', 'Circling'])}</div>${used > 0 ? `<p class="sm mu" style="margin:10px 0 0">Used ${n0(used)} kg. Planned trip and taxi ${n0(f.o.f.trip + f.o.f.taxi)} kg.</p>` : ''}</div>
-<div class="card"><h2>Flight report: delay and remarks</h2><div class="form">${bindSel('Delay code', 'f.rep.dc', [['', 'None'], ...DELAYS.flatMap(c => c.codes.map(x => [x[0], x[0] + ' ' + x[1]]))])}</div><label class="f" style="margin-top:10px">Remarks<textarea rows="3" data-b="f.rep.rem" ${ro}>${esc(f.rep.rem || '')}</textarea></label></div>`;
+  return `<div class="card"><h2>2. Fuel and landing</h2><div class="form">${bind('Fuel off blocks (kg)', 'f.fuel.out', `inputmode="numeric" placeholder="${Math.round(fuelOf(f).block)}" ${ro}`)}${bind('Fuel on blocks (kg)', 'f.fuel.in', 'inputmode="numeric" ' + ro)}${bindSel('Pilot flying, landing', 'f.rep.pf', ['', 'Captain', 'First Officer', 'Autoland'])}${bindSel('Approach', 'f.rep.app', ['', 'ILS', 'RNP', 'VOR', 'NDB', 'Visual', 'Circling'])}</div>${used > 0 ? `<p class="sm mu" style="margin:10px 0 0">Used ${n0(used)} kg. Planned trip and taxi ${n0(f.o.f.trip + f.o.f.taxi)} kg.</p>` : ''}</div>
+<div class="card"><h2>3. Delay and remarks</h2><div class="form">${bindSel('Delay code', 'f.rep.dc', [['', 'None'], ...DELAYS.flatMap(c => c.codes.map(x => [x[0], x[0] + ' ' + x[1]]))])}</div><label class="f" style="margin-top:10px">Remarks<textarea rows="3" data-b="f.rep.rem" ${ro}>${esc(f.rep.rem || '')}</textarea></label></div>`;
 }
 function closeCard(f) {
   const d = discrepancies(f);
-  return `<div class="card"><h2>Check and close</h2>${d.length ? d.map(x => `<div class="chk"><i class="dot ${x[0]}"></i><span class="sm">${esc(x[1])}</span></div>`).join('') : '<p class="ok">All entries are complete and plausible.</p>'}${!postOk(f) ? `<p>Closed ${dmy(f.closed)} by ${esc(f.rep.sign || '')}</p>` : `<p class="sm mu">${f.closed ? 'The PIREP has closed this flight. Sign the AML and the report. ' : ''}Closing adds the sector to the flight history of ${esc(f.reg)}.</p><div class="row"><button class="btn p" data-a="closeFlight" ${d.some(x => x[0] === 'bad') ? 'disabled' : ''}>${f.closed ? 'Sign the report' : 'Sign and close flight'}</button></div>`}</div>`;
+  return `<div class="card"><h2>6. Sign and close</h2>${d.length ? d.map(x => `<div class="chk"><i class="dot ${x[0]}"></i><span class="sm">${esc(x[1])}</span></div>`).join('') : '<p class="ok">All entries are complete and plausible.</p>'}${!postOk(f) ? `<p>Closed ${dmy(f.closed)} by ${esc(f.rep.sign || '')}</p>` : `<p class="sm mu">${f.closed ? 'The PIREP has closed this flight. ' : ''}One signature for the AML page and the flight report. Closing adds the sector to the flight history of ${esc(f.reg)}.</p><div class="row"><button class="btn p" data-a="${f.aml?.sign ? 'closeFlight' : 'amlSign'}" ${d.some(x => x[0] === 'bad') ? 'disabled' : ''}>${f.aml?.sign ? (f.closed ? 'Sign the report' : 'Sign and close flight') : f.closed ? 'Sign AML and report' : 'Sign AML and close flight'}</button></div>`}</div>`;
 }
 function flownCard() { // all flights closed in this browser, shown under CLOSED in the Flight Manager
   const past = Object.entries(S.ac).flatMap(([r, a]) => a.legs.map(l => ({ ...l, reg: r }))).sort((a, b) => b.std - a.std);
@@ -183,16 +183,19 @@ function discrepancies(f) {
   const t = f.t, a = [], used = num(f.fuel.out) - num(f.fuel.in), plan = f.o.f.trip + f.o.f.taxi; if (!postOk(f)) return a;
   if (!f.sign) a.push(f.closed ? ['warn', 'The flight was flown without a flight acceptance.'] : ['bad', 'The flight was not accepted. Sign it in Flight Prep.']);
   if (!t.out || !t.off || !t.on || !t.in) a.push(['bad', 'Enter all four times.']); else if (!(t.out <= t.off && t.off < t.on && t.on <= t.in)) a.push(['bad', 'The times are not in order.']); else if (amlOdd(amlTimes(f))) a.push(['warn', amlOdd(amlTimes(f))]);
-  if (!f.aml?.sign) a.push(['bad', 'Sign the AML page of this flight.']);
+  if (!f.aml?.sign && f.aml?.def.some(x => !x.text)) a.push(['bad', 'Write the entry of each defect found before the flight.']);
   if (!num(f.fuel.out) || !num(f.fuel.in)) a.push(['bad', 'Enter fuel off and on blocks.']); else { if (used <= 0) a.push(['bad', 'Fuel on blocks is not less than fuel off blocks.']); else if (Math.abs(used - plan) > plan * 0.1) a.push(['warn', `Fuel used differs ${Math.round((used - plan) / plan * 100)}% from the plan. Explain it in the remarks.`]); if (num(f.fuel.in) < f.o.f.res) a.push(['warn', 'Landed with less than final reserve. An Air Safety Report is needed (OM Part A 23.2).']); }
   if (!f.rep.pf) a.push(['bad', 'Select who made the landing.']);
   if (delay(f) > 15 && !f.rep.dc) a.push(['bad', `Departure delay of ${delay(f)} minutes. Select a delay code.`]);
   return a;
 }
-act.closeFlight = () => {
+function closeDo(f, name) { // signs the report, closes the flight and takes the next one
+  f.rep.sign = name; f.closed ||= Date.now(); addLeg(f);
+  let nx = null; if (S.cur === f.id) { nx = pickCur(); S.cur = nx?.id || null; if (nx) S.view = nx.id; }
+  return nx ? ` ${nx.callsign} is now the current flight.` : '';
+}
+act.closeFlight = () => { // only when the AML page is signed already, for example of a flight that was opened again
   const f = F(); dialog('Sign and close', field('Name of the PIC', 'n', f.sign?.name || cptOf(f)), [['Cancel'], ['Close flight', 'p', v => {
-    if (!v.n) return false; f.rep.sign = v.n; f.closed ||= Date.now(); addLeg(f);
-    let nx = null; if (S.cur === f.id) { nx = pickCur(); S.cur = nx?.id || null; if (nx) S.view = nx.id; }
-    toast('Flight closed and added to the flight history' + (nx ? `. ${nx.callsign} is now the current flight` : ''));
+    if (!v.n) return false; toast('Flight closed and added to the flight history.' + closeDo(f, v.n));
   }]]);
 };
