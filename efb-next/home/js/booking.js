@@ -17,7 +17,9 @@ const BK = {
   },
   day(r, t) { const d = new Date(t), s = d.toISOString().slice(0, 10); return (!r.days || r.days.includes(d.getUTCDay() || 7)) && (!r.a || r.a <= s) && (!r.z || r.z >= s); }, // does it fly on this day (UTC)?
   time: x => { const m = /^(\d{1,2}):?(\d{2})$/.exec(String(x || '').trim()); return m && +m[1] < 24 && +m[2] < 60 ? (+m[1] * 60 + +m[2]) * 6e4 : null; },
-  block(r) { const a = BK.time(r.dep), b = BK.time(r.arr); return a == null || b == null || a === b ? 0 : (b - a + 864e5) % 864e5; },
+  block(r) { const a = BK.time(r.dep), b = BK.time(r.arr); if (a != null && b != null && a !== b) return (b - a + 864e5) % 864e5; // block time: vAMSYS, else the timetable of the roster, else the distance
+    if (r.len) return r.len * 6e4; const on = x => rAp(x.f).c === r.from && rAp(x.t).c === r.to, l = R_LEGS.find(x => BK.same(r.cs, 'GIA' + x.no) && on(x)) || R_LEGS.find(on); if (l) return l.b * 6e4;
+    const p = i => AIRPORTS.find(x => x.icao === i), [f, t] = [p(r.from), p(r.to)], q = Math.PI / 180, nm = r.nm || (f && t ? 1.06 * 3440 * Math.acos(Math.min(1, Math.sin(f.lat * q) * Math.sin(t.lat * q) + Math.cos(f.lat * q) * Math.cos(t.lat * q) * Math.cos((f.lon - t.lon) * q))) : 0); return nm ? Math.round(nm / 440 * 60 + 35) * 6e4 : 0; },
   same: (a, b) => { const n = x => String(x).toUpperCase().replace(/^([A-Z]+)0+(?=\d)/, '$1'); return n(a) === n(b); },
   find(cs, from, to, std) { // the flight in vAMSYS; when it is there more than once, the one of this day, then the nearest time
     const l = (BK.d?.r || []).filter(r => BK.same(r.cs, cs) && r.from === from && r.to === to), off = r => { const x = Math.abs((BK.time(r.dep) ?? 0) - std % 864e5); return Math.min(x, 864e5 - x); }; return l.sort((a, b) => BK.day(b, std) - BK.day(a, std) || off(a) - off(b))[0] || null;
@@ -34,7 +36,7 @@ const BK = {
   },
   sid: id => 'IJV_' + id, // static ID of the plan in SimBrief: the same on every device
   link(b) { // SimBrief with everything filled in; the pilot presses Generate there
-    const d = new Date(b.std), bl = Math.round(b.block / 6e4), M = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' '), n = String(b.cs).replace(/^[A-Z]{3}/, '');
+    const d = new Date(b.std), bl = Math.round(b.len / 6e4), M = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' '), n = String(b.cs).replace(/^[A-Z]{3}/, '');
     const q = { ...b.sb, airline: String(b.cs).slice(0, 3), fltnum: n, callsign: b.cs, date: String(d.getUTCDate()).padStart(2, '0') + M[d.getUTCMonth()] + String(d.getUTCFullYear()).slice(2), deph: d.getUTCHours(), depm: d.getUTCMinutes(), static_id: BK.sid(b.id), reg: String(b.reg).replace(/-/g, '') };
     if (bl) Object.assign(q, { steh: Math.floor(bl / 60), stem: bl % 60 }); if (b.route) q.route = b.route; if (b.pax != null) q.pax = b.pax; if (b.cargo != null) q.cargo = (b.cargo / 1000).toFixed(3); if (b.a) { q.altn = q.altn_1_id = b.a; q.altn_count = b.b ? 2 : 1; if (b.b) q.altn_2_id = b.b; }
     return 'https://dispatch.simbrief.com/options/custom?' + new URLSearchParams(q);
@@ -45,7 +47,7 @@ const BK = {
 };
 
 // ---- pages in Crew Roster: all open flights (tab Flights), and the booking of one flight (RV.book) ----
-const B_CLASS = { '': 'All aircraft', B73: 'Boeing 737', A33: 'Airbus A330', B77: 'Boeing 777' }, bIso = t => new Date(t).toISOString().slice(0, 10), bName = i => CITIES[i] || CITIES[rAp(i).i] || rAp(i).n || i, bCity = i => esc(bName(i)), bPlus = (i, t, d) => { const n = Math.floor((t + rOff(i, t) * 6e4) / 864e5) - d / 864e5; return n > 0 ? ' +' + n : n < 0 ? ' −' + -n : ''; }, bF = { q: '', day: '', ac: '', from: '', at: 0 };
+const B_CLASS = { '': 'All aircraft', B73: 'Boeing 737', A33: 'Airbus A330', B77: 'Boeing 777', H: 'Heritage flights' }, bOld = r => /\dH$/.test(r.cs), bIso = t => new Date(t).toISOString().slice(0, 10), bName = i => CITIES[i] || CITIES[rAp(i).i] || rAp(i).n || i, bCity = i => esc(bName(i)), bPlus = (i, t, d) => { const n = Math.floor((t + rOff(i, t) * 6e4) / 864e5) - d / 864e5; return n > 0 ? ' +' + n : n < 0 ? ' −' + -n : ''; }, bF = { q: '', day: '', ac: '', from: '', at: 0 };
 const bGo = () => { if (!$('#roster').hidden) rDraw(); }, bMark = { ok: ['k-ok', 'Suitable'], near: ['k-warn', 'Near minima'], low: ['k-bad', 'Not suitable'], none: ['k-none', 'No forecast'] };
 function bLoad() { // once per visit of the page
   if (BK.busy || BK.d && Date.now() - BK.at < 3e5 || !VA.linked()) return; BK.busy = true; BK.err = '';
@@ -55,8 +57,8 @@ const bAt = m => { const l = [...m.R.log, ...m.R.book].filter(x => x.to && x.std
 function bRows() {
   if (!VA.linked()) return '<p class="rn">Not available in test mode. Sign in with vAMSYS to see the flights.</p>'; if (!BK.d) return `<p class="rn" role="status">${esc(BK.err || 'Reading the flights of vAMSYS…')}</p>`;
   const day = Date.parse(bF.day + 'T00:00Z'), q = bF.q.trim().toUpperCase().replace(/^BALI$/, 'DENPASAR'), n = q.replace(/^GA ?(?=\d)/, 'GIA'), types = new Map(); for (const a of BK.d.ac) types.set(a.f, a.type); if (isNaN(day)) return '<p class="rn">Choose a date.</p>';
-  const l = BK.d.r.filter(r => BK.day(r, day) && (!bF.from || r.from === bF.from) && (!bF.ac || r.f.some(f => types.get(f)?.startsWith(bF.ac))) && (!q || r.cs.includes(n) || [r.from, r.to].some(i => i === q || rAp(i).i === q || (bName(i) + ' ' + rAp(i).n).toUpperCase().includes(q)))).sort((a, b) => a.dep < b.dep ? -1 : 1);
-  return `<p class="rn" role="status">${l.length} ${l.length === 1 ? 'flight' : 'flights'}, local times${l.length > 80 ? ', the first 80 are shown. Search to see fewer.' : ''}</p>` + (l.length ? `<div class="rc">${l.slice(0, 80).map(r => { const s = day + (BK.time(r.dep) || 0), t = [...new Set(r.f.map(f => types.get(f)).filter(Boolean))].join(' '); return `<button class="rl" data-a="bOpen" data-k="${r.id}|${s}"><span class="ic">${rI('fly')}</span><span class="n"><small>${esc(r.cs)}</small><small>${esc(t)}</small></span><span class="t"><small>${bCity(r.from)}</small><b>${esc(rAp(r.from).i)} ${rLt(r.from, s)}${bPlus(r.from, s, day)}</b></span>${rI('arr')}<span class="t e"><small>${bCity(r.to)}</small><b>${esc(rAp(r.to).i)} ${rLt(r.to, s + BK.block(r))}${bPlus(r.to, s + BK.block(r), day)}</b></span></button>`; }).join('')}</div>` : '<div class="rc"><div class="rp"><span><b>No flight found</b><small>Change the date or the search. If a flight is missing in vAMSYS, please contact staff.</small></span></div></div>');
+  const l = BK.d.r.filter(r => BK.day(r, day) && (!bF.from || r.from === bF.from) && bOld(r) === (bF.ac === 'H') && (!bF.ac || bF.ac === 'H' || r.f.some(f => types.get(f)?.startsWith(bF.ac))) && (!q || r.cs.includes(n) || [r.from, r.to].some(i => i === q || rAp(i).i === q || (bName(i) + ' ' + rAp(i).n).toUpperCase().includes(q)))).sort((a, b) => a.dep < b.dep ? -1 : 1);
+  return `<p class="rn" role="status">${l.length} ${l.length === 1 ? 'flight' : 'flights'}, local times${l.length > 80 ? ', the first 80 are shown. Search to see fewer.' : ''}</p>` + (l.length ? `<div class="rc">${l.slice(0, 80).map(r => { const s = day + (BK.time(r.dep) || 0), t = [...new Set(r.f.map(f => types.get(f)).filter(Boolean))].join(' '); return `<button class="rl" data-a="bOpen" data-k="${r.id}|${s}"><span class="ic">${rI('fly')}</span><span class="n"><small>${esc(r.cs)}</small><small>${esc(t)}</small></span><span class="t"><small>${bCity(r.from)}</small><b>${esc(rAp(r.from).i)}${r.dep ? ' ' + rLt(r.from, s) + bPlus(r.from, s, day) : ''}</b></span>${rI('arr')}<span class="t e"><small>${bCity(r.to)}</small><b>${esc(rAp(r.to).i)}${r.dep && BK.block(r) ? ' ' + rLt(r.to, s + BK.block(r)) + bPlus(r.to, s + BK.block(r), day) : ''}</b></span></button>`; }).join('')}</div>` : '<div class="rc"><div class="rp"><span><b>No flight found</b><small>Change the date or the search. If a flight is missing in vAMSYS, please contact staff.</small></span></div></div>');
 }
 function bTab(m) { // all flights that can be booked, also without a roster
   if (!bF.day) bF.day = bIso(Date.now()); if (!bF.at) { bF.at = 1; bF.from = bAt(m); } bLoad(); const deps = [...new Set((BK.d?.r || []).map(r => r.from))].sort((a, b) => bName(a) < bName(b) ? -1 : 1); if (bF.from && BK.d && !deps.includes(bF.from)) bF.from = '';
@@ -65,7 +67,7 @@ function bTab(m) { // all flights that can be booked, also without a roster
 }
 function bStart(b) { // b: { cs, from, to, std, reg, ac } of a roster flight, or r (flight of vAMSYS) and std
   b.r ||= BK.find(b.cs, b.from, b.to, b.std); if (!b.r) { if (BK.d) bMissing(b); return bGo(); }
-  const r = b.r, l = BK.craft(r, r.from), cls = b.cl && l.filter(a => a.type.startsWith(b.cl)); b.sta0 = BK.block(r) || b.sta - b.std || 72e5; b.day ||= bIso(b.std); b.etd ||= hm(b.std).replace(':', ''); b.acs = l; if (!b.ai) { const c = cls?.length ? cls : l, here = c.filter(a => a.at === r.from), o = here.length ? here : c; b.ai = (l.find(a => a.reg === b.reg) || o[Math.floor(Math.random() * o.length)])?.id || 0; } /* any aircraft, first of all one that stands there */ bGo(); bPlan();
+  const r = b.r, l = BK.craft(r, r.from), cls = b.cl && l.filter(a => a.type.startsWith(b.cl)); b.len = BK.block(r) || b.sta - b.std || 0; b.sta0 = b.len || 72e5; b.day ||= bIso(b.std); b.etd ??= hm(b.std).replace(':', ''); b.acs = l; if (!b.ai) { const c = cls?.length ? cls : l, here = c.filter(a => a.at === r.from), o = here.length ? here : c; b.ai = (l.find(a => a.reg === b.reg) || o[Math.floor(Math.random() * o.length)])?.id || 0; } /* any aircraft, first of all one that stands there */ bGo(); bPlan();
 }
 function bMissing(b) {
   RV.book = null; const d = document.createElement('dialog'); d.id = 'nobook'; d.setAttribute('aria-labelledby', 'nbt'); d.innerHTML = `<h2 id="nbt">${esc(b.cs)} is not in vAMSYS</h2><p>${esc(rAp(b.from).i)} to ${esc(rAp(b.to).i)} cannot be booked, because vAMSYS does not have this flight. Please contact staff to have it added.</p><button type="button" class="p" data-k="f">Choose another flight</button><button type="button">Close</button>`;
@@ -91,7 +93,7 @@ function bPage() {
   const head = `${back}<div class="rc rt" id="bt">${box(r.from, std, 'Departs')}<span class="mid"><small>${rDurT(b.sta0)}</small>${rI('arr')}</span>${box(r.to, sta, 'Arrives')}</div>`;
   if (b.done) return head + bDone(b.done);
   return `${head}<h4>${esc(b.cs || r.cs)} · ${bCity(r.from)} to ${bCity(r.to)}</h4><div class="rc bf">${f('Date (UTC)', inp('day', 'type="date"'))}${f('ETD (UTC)', inp('etd', 'inputmode="numeric" placeholder="HHMM" maxlength="5"'))}${f('Aircraft', `<select data-b="ai">${b.acs.map(x => `<option value="${x.id}"${x.id === b.ai ? ' selected' : ''}>${esc(x.reg)} · ${esc(x.type)}${x.at ? ` · at ${esc(rAp(x.at).i)}` : ''}</option>`).join('')}</select>`)}${f('Network', `<select data-b="net">${[['', 'As set in vAMSYS'], ['vatsim', 'VATSIM'], ['ivao', 'IVAO'], ['offline', 'Offline']].map(([k, t]) => `<option value="${k}"${k === (b.net || '') ? ' selected' : ''}>${t}</option>`).join('')}</select>`)}${f('Passengers', inp('pax', 'inputmode="numeric" placeholder="By vAMSYS"'))}${f('Cargo (kg)', inp('cargo', 'inputmode="numeric" placeholder="By vAMSYS"'))}</div>
-<p class="rn">Scheduled departure ${esc(r.dep.replace(':', ''))}Z. You may fly at another time: type your own ETD.</p><h4>Weather and alternates</h4><div id="bw">${bWx(b)}</div>
+<p class="rn">${r.dep ? `Departure in vAMSYS ${esc(r.dep.replace(':', ''))}Z. You may fly at another time: type your own ETD.` : 'vAMSYS has no departure time for this flight. Type your ETD.'}</p><h4>Weather and alternates</h4><div id="bw">${bWx(b)}</div>
 <p class="rw" id="be" role="alert"${b.err ? '' : ' hidden'}>${esc(b.err || '')}</p>${!a ? '<p class="rw">No aircraft in service for this flight. Please contact staff.</p>' : VA.more() ? `<button class="rb go" data-a="bSend"${b.busy ? ' disabled' : ''}>${b.busy ? b.wx || b.wxe ? 'Booking…' : 'Reading forecasts…' : 'Book flight'}</button>` : '<button class="rb go" data-a="bAllow">Allow bookings in vAMSYS</button><p class="rn">Needed once on this device: vAMSYS asks whether the EFB may book for you. After that you come back to this page.</p>'}`;
 }
 function bDone(d) { // booked: the flight plan is next
@@ -102,7 +104,7 @@ async function bLink(quiet) {
   try { await BK.attach(d.id); d.ok = 1; BK.keep(d); toast('Flight plan linked to your booking'); if (useVa()) loadVa(); else if (H.sb) loadOfp(true); } catch (e) { if (!quiet || e.why !== 'invalid_dispatch_id') d.err = BK.why(e); } BK.lk = false; bGo();
 }
 const BOOK_ACT = {
-  bOpen: e => { const [id, s] = e.dataset.k.split('|'), r = BK.d.r.find(x => x.id === +id); RV.book = { r, cs: r.cs, std: +s }; RV.book.sta = +s + BK.block(r); bStart(RV.book); $('#roster .rone').scrollTop = 0; },
+  bOpen: e => { const [id, s] = e.dataset.k.split('|'), r = BK.d.r.find(x => x.id === +id); RV.book = { r, cs: r.cs, std: +s, ...(r.dep ? {} : { etd: '' }) }; RV.book.sta = +s + BK.block(r); bStart(RV.book); $('#roster .rone').scrollTop = 0; },
   bLeg: e => { const m = rModel(), l = m.items.flatMap(i => i.duties.flatMap(d => d.legs || [])).find(x => x.std + '|' + x.no === e.dataset.k); if (!l) return; const cl = /^3/.test(l.ac) ? 'A33' : /^77/.test(l.ac) ? 'B77' : 'B73'; RV.book = { cs: 'GIA' + l.no, from: rAp(l.from).c, to: rAp(l.to).c, std: l.std, sta: l.sta, reg: l.reg, cl }; if (BK.d && Date.now() - BK.at < 3e5) bStart(RV.book); else rGo({}); },
   bMine: e => { const d = BK.mine()[e.dataset.k]; if (d) { RV.book = { r: d.r, std: d.std, day: bIso(d.std), etd: hm(d.std), sta0: d.block, acs: [], done: d }; rGo({}); } },
   bOff: () => { RV.book = null; rGo({}); }, bAgain: () => bPlan(), bSb: () => { RV.book.done.open = 1; }, bLink: () => bLink(),
@@ -112,7 +114,7 @@ const BOOK_ACT = {
     b.err = ''; b.busy = true; bGo(); await bPlan(); // the alternates belong to the booking
     try {
       const j = await BK.book({ r: b.r, ac: a, std, cs: b.cs, pax: b.pax, cargo: b.cargo, net: b.net, route: b.d?.route?.r });
-      b.done = { id: j.id, r: b.r, cs: j.callsign || b.r.cs, reg: a.reg, std, block: b.sta0, route: b.d?.route?.r || '', pax: j.passengers ?? (b.pax ? +b.pax : null), cargo: j.cargo ?? (b.cargo ? +b.cargo : null), a: b.a || '', b: b.b || '', sb: b.d?.sb || { type: a.type, orig: b.r.from, dest: b.r.to, units: 'KGS' } }; BK.keep(b.done); b.busy = false; toast('Flight booked in vAMSYS'); rGo({}); rSync(); if (useVa()) loadVa();
+      b.done = { id: j.id, r: b.r, cs: j.callsign || b.r.cs, reg: a.reg, std, block: b.sta0, len: b.len, route: b.d?.route?.r || '', pax: j.passengers ?? (b.pax ? +b.pax : null), cargo: j.cargo ?? (b.cargo ? +b.cargo : null), a: b.a || '', b: b.b || '', sb: b.d?.sb || { type: a.type, orig: b.r.from, dest: b.r.to, units: 'KGS' } }; BK.keep(b.done); b.busy = false; toast('Flight booked in vAMSYS'); rGo({}); rSync(); if (useVa()) loadVa();
     } catch (e) { no(e.status === 403 ? BK.why(e) : 'Not booked: ' + BK.why(e)); }
   }
 };

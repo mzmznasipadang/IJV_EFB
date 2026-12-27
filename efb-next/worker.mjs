@@ -675,13 +675,13 @@ async function amlShared(req, env) {
 }
 // Flights that a pilot can book (user, 2026-12-27): the routes of vAMSYS with a Garuda call sign that are open for booking, and the aircraft of their fleets that are in service.
 // The booking itself is made in the browser with the key of the pilot (js/booking.js). Routes and aerodromes are read again after 6 h
-const SCH = { at: 0, r: null, run: null, ap: new Map() }, DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const SCH = { at: 0, bad: 0, r: null, run: null, ap: new Map() }, DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 async function schRead(env) {
   const all = async (path, f) => { for (let c = '', i = 0; i < 60; i++) { const j = await opsGet(env, path + 'page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : '')); (j.data || []).forEach(f); c = j.meta?.next_cursor; if (!c) return; } throw new Error('too many'); };
-  const ap = new Map(), r = [], t = x => String(x || '').match(/(\d\d:\d\d)(:\d\d)?/)?.[1] || ''; await all('/airports?', a => ap.set(a.id, String(a.icao || '').toUpperCase()));
+  const ap = new Map(), r = [], t = x => String(x || '').match(/(\d\d:\d\d)(:\d\d)?/)?.[1] || '', mins = x => { const m = /^(\d+):(\d\d)/.exec(x || ''); return m ? +m[1] * 60 + +m[2] : 0; }; /* most routes of vAMSYS have no arrival time */ await all('/airports?', a => ap.set(a.id, String(a.icao || '').toUpperCase()));
   await all('/routes?filter[hidden]=false&', x => {
     const cs = String(x.callsign || '').toUpperCase(), fn = String(x.flight_number || '').toUpperCase(), from = ap.get(x.departure_id), to = ap.get(x.arrival_id); if (x.hidden || !from || !to || !/^GIA/.test(cs) && !/^GA ?\d/.test(fn)) return;
-    r.push({ id: x.id, cs: cs || 'GIA' + fn.replace(/\D/g, ''), from, to, dep: t(x.departure_time), arr: t(x.arrival_time), days: (x.service_days || []).map(d => DAYS.indexOf(String(d).toLowerCase()) + 1).filter(Boolean).join(''), a: String(x.start_date || '').slice(0, 10), z: String(x.end_date || '').slice(0, 10), f: (x.fleet_ids || []).map(Number), fl: x.altitude || 0 });
+    r.push({ id: x.id, cs: cs || 'GIA' + fn.replace(/\D/g, ''), from, to, dep: t(x.departure_time), arr: t(x.arrival_time), days: (x.service_days || []).map(d => DAYS.indexOf(String(d).toLowerCase()) + 1).filter(Boolean).join(''), a: String(x.start_date || '').slice(0, 10), z: String(x.end_date || '').slice(0, 10), f: (x.fleet_ids || []).map(Number), fl: x.altitude || 0, len: mins(x.flight_length), nm: +x.flight_distance || 0 });
   });
   Object.assign(SCH, { r, ap, at: Date.now() });
 }
@@ -689,15 +689,15 @@ const rawReg = r => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function schedule(req, env) {
   if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
   try {
-    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); if (!SCH.run && Date.now() - SCH.at > 216e5) SCH.run = schRead(env).finally(() => { SCH.run = null; });
-    if (!SCH.r) { const ok = await Promise.race([SCH.run, new Promise(f => setTimeout(f, 2e4, 'wait'))]); if (ok === 'wait') return stop(503, 'loading'); } else SCH.run?.catch(e => console.error('schedule', e.message));
+    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); if (!SCH.run && Date.now() - SCH.at > 216e5 && Date.now() - SCH.bad > 2e4) SCH.run = schRead(env).catch(e => { SCH.bad = Date.now(); throw e; }).finally(() => { SCH.run = null; });
+    if (!SCH.r) { if (!SCH.run) return stop(503, 'loading'); const ok = await Promise.race([SCH.run, new Promise(f => setTimeout(f, 2e4, 'wait'))]); if (ok === 'wait') return stop(503, 'loading'); } else SCH.run?.catch(e => console.error('schedule', e.message));
     await fleetLoad(env); const down = new Set(Object.values((await env.AML?.get())?.p || {}).filter(([, p]) => ['shop', 'review'].includes(p.st)).map(([, p]) => rawReg(p.reg))), use = new Set(SCH.r.flatMap(x => x.f)), seen = new Set(), ac = [];
     for (const [i, a] of [...P.ac].sort(([x], [y]) => (vaIds(P.regs.get(y))[0] === y) - (vaIds(P.regs.get(x))[0] === x))) { // the aircraft of today before an old one with the same registration
       const g = P.regs.get(i), o = P.occ?.get(g), k = g + a.type; if (!use.has(+P.fleet.get(i)) || a.hide || a.fh || down.has(g) || o && o.type === a.type && o.status && o.status !== 'Active' || seen.has(k)) continue;
       seen.add(k); ac.push({ id: i, reg: a.reg, type: a.type, f: +P.fleet.get(i), at: P.ap.get(P.last.get(i)?.ap)?.icao || SCH.ap.get(P.last.get(i)?.ap) || '' });
     }
     const has = new Set(ac.map(a => a.f)); return json(JSON.stringify({ at: SCH.at, r: SCH.r.filter(x => x.f.some(f => has.has(f))), ac: ac.sort((a, b) => a.reg < b.reg ? -1 : 1) }), 200, 'no-store');
-  } catch (e) { return e.message === 'loading' ? stop(503, 'loading') : stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
+  } catch (e) { console.error('schedule', e.message); return /^loading$|^status (429|5\d\d)$/.test(e.message) ? /* vAMSYS is busy, mostly after a restart of the server: the EFB asks again */ stop(503, 'loading') : stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
 }
 // What the dispatch of a flight needs: newest company route, approved alternates, and the data of the aircraft in the form of the SimBrief dispatch link (weights in 1000 lb there, passenger weight in lb with baggage)
 const sbHome = i => /^W[AIR]/.test(i), sbWide = t => /^(A33|A34|B77)/.test(t);
