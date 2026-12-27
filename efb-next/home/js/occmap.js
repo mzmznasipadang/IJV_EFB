@@ -50,7 +50,7 @@ async function omLoad(hand) {
   omShow(); if (!OM.err) { await sqLoad(); omShow(); }
 }
 const omOpen = () => !!$('#om') && !$('#occ').hidden;
-function omTimer() { clearTimeout(OM.timer); OM.timer = setTimeout(async () => { if (!omOpen()) return; if (!document.hidden) await omLoad(); omTimer(); }, OM.sample ? 10000 : 60000); }
+function omTimer() { clearTimeout(OM.timer); OM.timer = setTimeout(async () => { if (!omOpen()) return; if (!document.hidden) await fwLoad(); omTimer(); }, OM.sample ? 10000 : 60000); }
 
 // ---- geometry ----
 const omR = d => d * Math.PI / 180, omD = r => r * 180 / Math.PI, omX = lon => (lon + 180) / 360, omY = lat => { const s = Math.sin(omR(Math.max(-85, Math.min(85, lat)))); return .5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
@@ -153,13 +153,13 @@ function omMount() {
   el.addEventListener('dblclick', ev => { if (!ev.target.closest('button,a,.pl,.omk')) zoom(1, ...at(ev)); });
   el.addEventListener('keydown', ev => { if (ev.target !== el) return; const k = { ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] }[ev.key]; if (k) { ev.preventDefault(); pan(...k); } else if (ev.key === '+' || ev.key === '=') zoom(1); else if (ev.key === '-') zoom(-1); });
   omDraw = d => { if (d === 'see') { const f = omSel(); if (f && ok2(f) && innerWidth > 860) { const x = X(f), y = Y(f), r = w - 400; const top = Math.min(170, h / 3); if (x > r || x < 40 || y < top || y > h - 60) pan(x > r || x < 40 ? r / 2 - x : 0, y < top || y > h - 60 ? h / 2 - y : 0); } } else if (d === 0) { fit(); draw(); } else if (d) zoom(d); else draw(); };
-  new ResizeObserver(draw).observe(el); omShow(); omLoad().then(omTimer);
+  new ResizeObserver(draw).observe(el); omShow(); fwLoad().then(omTimer);
 }
 function omShow() { // everything that follows the flights; the text being typed is left alone
   if (!omOpen()) return; const n = $('.omn'); n.hidden = !(OM.sample || OM.err || OM.at && !OM.l.length); n.className = 'omn' + (OM.sample ? ' smp' : ''); n.textContent = OM.err || (OM.sample ? 'SAMPLE FLIGHTS – NOT REAL' : 'No active flights at the moment');
   const em = OM.l.filter(omEm), et = em.map(f => `${f.cs} squawks ${f.sq} · ${omEm(f)}`).join('   '), eb = $('.ome'); if (OM.em !== et || eb.hidden !== !et || !eb.textContent) { OM.em = et; eb.hidden = !et; eb.textContent = et; }
   $('#omf').innerHTML = `<div class="omb"><h2>${OM.l.length} ${OM.sample ? 'sample' : 'live'} flight${OM.l.length === 1 ? '' : 's'}</h2><span>${OM.at ? 'Updated ' + hm(OM.at) + ' UTC' + (OM.sqe ? ' · no squawk from ' + OM.sqe : '') : 'Loading…'}</span><button class="btn s" data-a="omLoad">Update</button></div>${OM.l.length ? `<div class="tw"><table><thead><tr><th>Callsign</th><th>Pilot</th><th>From</th><th>To</th><th>Aircraft</th><th>Time left</th><th>Distance left</th><th>Status</th><th>Squawk</th><th>Network</th></tr></thead><tbody>${[...OM.l].sort((a, b) => !!omEm(b) - !!omEm(a) || a.cs.localeCompare(b.cs)).map(f => { const k = f.dist > 0 && f.rem != null ? Math.max(0, Math.min(100, 100 - f.rem / f.dist * 100)) : 0; return `<tr data-a="omPick" data-k="${esc(f.id)}" class="${f.id === OM.sel ? 'on ' : ''}${omEm(f) ? 'em' : ''}" style="--k:${k.toFixed(0)}%"><td><button>${esc(f.cs)}</button>${txMark(txUn(f.cs))}</td><td>${omPilot(f)}</td><td>${esc(f.from.icao)}</td><td>${esc(f.to.icao)}</td><td>${esc(f.type)}<small>${esc(f.reg)}</small></td><td>${esc(f.ete) || '–'}</td><td>${f.rem == null ? '–' : omNum(f.rem) + ' NM'}</td><td>${esc(f.phase) || '–'}</td><td>${esc(f.sq) || '–'}${omEm(f) ? `<small>${omEm(f)}</small>` : ''}</td><td>${esc(f.net) || '–'}</td></tr>`; }).join('')}</tbody></table></div>` : ''}`;
-  omInfo(); omDraw();
+  omInfo(); omDraw(); fwShow();
 }
 
 // ---- selected flight and telex ----
@@ -266,7 +266,7 @@ Object.assign(STAFF_ACT, {
   sigLayer: e => { const k = e.dataset.k, m = H.map ??= {}; m['s' + k] = !sigOn(k); e.setAttribute('aria-pressed', m['s' + k]); OM.wx = 1; save(); omDraw(); },
   sigTime: e => { const d = +e.dataset.d; OM.wt = !!d; WX.v = d ? WX.v + d * HR : sigNow(); OM.wx = 1; omDraw(); },
   omEmg: () => { const f = OM.l.find(omEm); if (f) STAFF_ACT.omPick({ dataset: { k: String(f.id) } }); },
-  omLoad: () => omLoad(true), omZoom: e => omDraw(+e.dataset.k),
+  omLoad: () => fwLoad(true), omZoom: e => omDraw(+e.dataset.k),
   omPick: e => { const f = OM.l.find(x => String(x.id) === e.dataset.k); if (!f) return; if (f.id !== OM.sel) Object.assign(OM, { sel: f.id, telex: false, to: f.cs, text: '', on: '' }); omPanel(); omShow(); omDraw('see'); $('#omp .btn').focus({ preventScroll: true }); if (innerWidth <= 860) $('#omp').scrollIntoView({ block: 'nearest' }); },
   omClose: () => { Object.assign(OM, { sel: 0, telex: false, text: '' }); omPanel(); omShow(); },
   txNew: async () => { txOpen(''); txThread(); $('#omto')?.focus(); if (Date.now() - (OM.at || 0) > 60000) await omLoad(); const d = $('#omcs'); if (d) d.innerHTML = omCs(); },
