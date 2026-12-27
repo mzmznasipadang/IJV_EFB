@@ -206,6 +206,24 @@ async function vaSb(env, path, a, only) { // only = send just these values
 // Minutes = taxi fuel in the company OFPs of 2025 and 2026 / flow of the type (B738 12, A330 25, B77W 33 kg/min); those of the 737 where it flies. Aerodromes not listed stay as they are
 const TAXI = { WIII: 29, WADD: 22, WARR: 21, WIMM: 22, WICC: 22, WIPP: 19, WITT: 18, WIBB: 18, WIOO: 19, WIHH: 20, WIEE: 24, WAAA: 23, WAHH: 23, WAHI: 19, WAHS: 20, WAJJ: 20, WAKK: 18, WALL: 18, WALS: 20, WSSS: 30, VTBS: 23, VHHH: 33, VOHS: 29, OJAI: 29, OEJN: 29, OEMA: 27, EHAM: 39, EGSS: 25 };
 // Enroute alternates and track numbers of a route for the pilots (js/etops.js of vGIA), newest OFP first; without an OFP that way the ones of the way back, turned round
+// Runway ends of OurAirports (public domain), second source for the runway of an OFP PDF. Read again at the start of every AIRAC cycle of 28 days (user, 2026-12-27); OurAirports itself has no cycles, so this is its newest state on that day
+const airac = t => { const at = Date.UTC(2026, 0, 22) + Math.floor((t - Date.UTC(2026, 0, 22)) / 24192e5) * 24192e5, y = new Date(at).getUTCFullYear(); return String(y % 100).padStart(2, '0') + String(Math.floor((at - Date.UTC(y, 0, 1)) / 24192e5) + 1).padStart(2, '0'); };
+const RWYOLD = { WARQ: 'WAHQ', WARS: 'WAHS', WARJ: 'WAHH', WABP: 'WAYY', WIPT: 'WIEE', WIPA: 'WIJJ', WIPK: 'WIKK' }; // OurAirports still has the former codes; the same list as in database/mkrwyends.py
+export function rwyRead(csv, want) {
+  const out = new Map(), rows = csv.split(/\r?\n/), cut = l => [...l.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map(m => (m[1] ?? m[2] ?? '').trim()), head = cut(rows[0]), col = k => head.indexOf(k), C = ['airport_ident', 'length_ft', 'closed', 'le_ident', 'le_latitude_deg', 'le_longitude_deg', 'he_ident', 'he_latitude_deg', 'he_longitude_deg'].map(col); if (C.includes(-1)) throw new Error('other columns');
+  for (const l of rows.slice(1)) { const q = l.match(/^\d+,\d+,"([A-Z]{4})"/)?.[1], i = RWYOLD[q] || q; if (!want.has(i)) continue; const f = cut(l), [, len, shut, ...e] = C.map(k => f[k]); if (shut === '1' || !(+len >= 5900) || ![e[0], e[3]].every(x => /^\d\d?[LCR]?$/.test(x)) || ![1, 2, 4, 5].every(k => e[k] && isFinite(e[k]))) continue;
+    out.set(i, [...(out.get(i) || []), e.map((x, k) => k % 3 ? (+x).toFixed(4) : x.replace(/^(\d)(?!\d)/, '0$1')).join(',')]); }
+  return [...out].sort(([a], [b]) => a < b ? -1 : 1).map(([k, v]) => k + '|' + v.join(';')).join('\n');
+}
+let rwyAt = 0;
+export async function rwyTick(env) {
+  if (!env.RUNWAYS || Date.now() - rwyAt < 36e5) return; rwyAt = Date.now(); // after a failure again in an hour; the list before stays
+  try {
+    const now = airac(Date.now()), d = await env.RUNWAYS.get(); if (d?.airac === now) return; const base = (await (await env.ASSETS.fetch(new Request('http://efb/gia/js/rwyends.js'))).text()).match(/`([^`]*)`/)[1], n = t => t.split('\n').length;
+    const r = await fetch('https://davidmegginson.github.io/ourairports-data/runways.csv', { signal: AbortSignal.timeout(6e4) }); if (!r.ok) throw new Error('status ' + r.status);
+    const txt = rwyRead(await r.text(), new Set(base.split('\n').map(l => l.slice(0, 4)))); if (n(txt) < n(d?.txt || base) * .95) throw new Error('only ' + n(txt) + ' aerodromes'); await env.RUNWAYS.put({ airac: now, at: Date.now(), txt }); console.log('runways: AIRAC', now, n(txt), 'aerodromes');
+  } catch (e) { console.error('runways', e.message); }
+}
 async function enroute(req, env, url) {
   const a = url.searchParams.get('from') || '', b = url.searchParams.get('to') || ''; if (!/^[A-Z]{4}$/.test(a) || !/^[A-Z]{4}$/.test(b)) return stop(400, 'bad request'); if (!env.ROUTES) return stop(503, 'not set up');
   try {
@@ -790,6 +808,7 @@ export default {
     if (url.pathname === '/api/safety') return req.method === 'GET' || req.method === 'POST' ? safety(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/routes') return req.method === 'GET' || req.method === 'POST' ? companyRoutes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/enroute') return req.method === 'GET' ? enroute(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/runways') { const d = req.method === 'GET' && await env.RUNWAYS?.get(); return d ? json(JSON.stringify(d), 200, 'public, max-age=3600') : stop(404, 'no data'); }
     if (url.pathname === '/api/simbrief') return req.method === 'POST' ? sbSign(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/schedule') return req.method === 'GET' ? schedule(req, env, url.searchParams.has('new')) : stop(405, 'bad request');
     if (url.pathname === '/api/dispatch') return req.method === 'GET' ? dispatch(req, env, url) : stop(405, 'bad request');

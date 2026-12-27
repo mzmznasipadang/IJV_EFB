@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { runInNewContext } from 'node:vm';
-import worker, { amlTick } from './worker.mjs';
+import worker, { amlTick, rwyTick } from './worker.mjs';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
 const files = new Map(); // only what is in this map can be served, so a path can never leave the two folders
@@ -78,7 +78,13 @@ const ROUTES = {
   get: async () => JSON.parse(await readFile(roFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })),
   put: async d => { await writeFile(roFile() + '.tmp', JSON.stringify(d), { mode: 0o600 }); await rename(roFile() + '.tmp', roFile()); }
 };
-const env = { ...process.env, ...(process.env.SIMBRIEF_API_KEY ? { SIMBRIEF_SIGN: t => createHash('md5').update(process.env.SIMBRIEF_API_KEY + t).digest('hex') } : {}), ROUTES, SAFETY, LOGBOOK, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
+// runway ends of OurAirports, renewed by rwyTick
+const rwFile = () => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'runways.json'); let rwys;
+const RUNWAYS = {
+  get: async () => rwys ??= JSON.parse(await readFile(rwFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })),
+  put: async d => { await writeFile(rwFile() + '.tmp', JSON.stringify(d)); await rename(rwFile() + '.tmp', rwFile()); rwys = d; }
+};
+const env = { ...process.env, ...(process.env.SIMBRIEF_API_KEY ? { SIMBRIEF_SIGN: t => createHash('md5').update(process.env.SIMBRIEF_API_KEY + t).digest('hex') } : {}), ROUTES, RUNWAYS, SAFETY, LOGBOOK, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
 
 const wx = new Map(); // Node ignores the Cloudflare cache options of worker.mjs, so the weather answers are kept here
 async function weather(req) {
@@ -107,5 +113,6 @@ export const server = createServer(async (req, res) => {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   server.listen(process.env.PORT || 8080); setInterval(amlTick, 60000, env); // hangar and AOG to vAMSYS
+  rwyTick(env); setInterval(rwyTick, 6e5, env); // runway data at every AIRAC cycle
   process.on('SIGTERM', () => process.exit());
 }
