@@ -65,6 +65,21 @@ async function opsGet(env, path, put, how = 'PUT') {
 }
 async function opsWhy(r) { const j = await r.json().catch(() => null); return (Object.entries(j?.errors || {}).map(([k, v]) => `${k}: ${[v].flat().join(' ')}`).join('\n') || String(j?.message || 'no reason given')).slice(0, 600); } // what vAMSYS does not accept
 async function flightMap(env) { if (Date.now() - live.at > 30000) live = { at: Date.now(), data: (await opsGet(env, '/flight-map')).data || [] }; return live.data; }
+// Flight Watch of OCC: what vGIA knows about the live flights, from the data of the pilot (/api/state): times, alternates, and the fuel expected at the destination after the last AFOB of the Nav Log. No names, no other flights
+const WATCH = new Map(); // kept for 60 s per pilot
+async function watchOf(env, l) {
+  const out = {}; if (!env.PILOTS) return out; for (const [k, v] of WATCH) if (Date.now() - v.at > 6e4) WATCH.delete(k);
+  for (const x of l) {
+    const id = String(x.pilot?.username || '').toUpperCase(), cs = [x.booking?.callsign, x.booking?.flightNumber].map(flKey).filter(Boolean); if (!/^[A-Z]{3}\d{1,6}$/.test(id) || !cs.length) continue;
+    try {
+      if (!WATCH.has(id)) WATCH.set(id, { at: Date.now(), k: (await env.PILOTS.get(id))?.k || {} }); const { k } = WATCH.get(id), js = i => k[i]?.[1] ? JSON.parse(k[i][1]) : null;
+      const [i, f] = Object.keys(k).filter(i => i.startsWith('f:')).map(i => [i.slice(2), js(i)]).filter(([, f]) => f && !f.closed && [f.callsign, f.no].some(c => cs.includes(flKey(c))) && Math.abs(f.std - Date.now()) < 864e5).sort((a, b) => Math.abs(a[1].std - Date.now()) - Math.abs(b[1].std - Date.now()))[0] || [], o = f && js('o:' + i); if (!o) continue;
+      const w = o.wps || [], n = v => v == null || v === '' || !Number.isFinite(+String(v).replace(/[\s,]/g, '')) ? null : +String(v).replace(/[\s,]/g, ''), at = w.findLastIndex((_, j) => n(f.log?.[j]?.afob) !== null), fuel = at < 0 || !w.at(-1)?.rem || !Number.isFinite(w[at].rem) ? null : Math.round(n(f.log[at].afob) - w[at].rem + w.at(-1).rem);
+      out[x.bookingId] = { std: f.std, sta: f.sta || 0, out: f.t?.out || 0, off: f.t?.off || 0, on: f.t?.on || 0, alt: (o.altns || []).map(a => a.icao).filter(Boolean).slice(0, 3), fuel, res: o.f?.res || 0, need: (o.f?.altn || 0) + (o.f?.res || 0) };
+    } catch (e) { console.error('watch', id, e.message); }
+  }
+  return out;
+}
 async function liveFlights(req, env) { // answers are kept for 30 s, because vAMSYS allows 100 requests a minute for the whole airline
   if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
   try {
@@ -74,7 +89,7 @@ async function liveFlights(req, env) { // answers are kept for 30 s, because vAM
     if (users.some(u => !names.has(u)) && Date.now() - namesAt > 6e5) { // the flight map has no names, the pilot list has
       namesAt = Date.now(); try { for (let c = '', i = 0; i < 20; i++) { const j = await opsGet(env, '/pilots?page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : '')); for (const p of j.data || []) names.set(p.username, p.name); c = j.meta?.next_cursor; if (!c) break; } } catch (e) { /* the ID is shown instead */ }
     }
-    return json(JSON.stringify({ at: live.at, data: live.data, names: Object.fromEntries(users.filter(u => names.has(u)).map(u => [u, names.get(u)])) }), 200, 'no-store');
+    return json(JSON.stringify({ at: live.at, data: live.data, efb: await watchOf(env, live.data), names: Object.fromEntries(users.filter(u => names.has(u)).map(u => [u, names.get(u)])) }), 200, 'no-store');
   } catch (e) { return stop(502, e.message === 'sign-in' ? 'key' : 'no data'); }
 }
 

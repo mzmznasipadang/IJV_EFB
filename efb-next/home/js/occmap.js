@@ -44,7 +44,7 @@ async function omLoad(hand) {
   try {
     const key = H.how === 'va' ? await VA.key() : '', r = await fetch('api/live', { cache: 'no-store', headers: key ? { Authorization: 'Bearer ' + key } : {} }), j = await r.json().catch(() => null);
     if (!r.ok || !Array.isArray(j?.data)) { if (LOCALHOST && r.status === 404) sample = true; else throw new Error(r.status === 403 ? 'The server did not accept your staff sign-in' : r.status === 503 || r.status === 404 ? 'Live flights are not set up on the server yet' : j?.error === 'key' ? 'vAMSYS does not accept the API key of the server' : 'vAMSYS gives no live flights at the moment'); }
-    OM.l = sample ? omSample() : j.data.map(f => omPack(f, j.names)); OM.at = sample ? Date.now() : j.at || Date.now(); OM.sample = sample; OM.err = ''; sqSet();
+    OM.l = sample ? fwSample(omSample()) : j.data.map(f => ({ ...omPack(f, j.names), efb: j.efb?.[f.bookingId] || null })); OM.at = sample ? Date.now() : j.at || Date.now(); OM.sample = sample; OM.err = ''; sqSet();
   } catch (e) { OM.err = e instanceof TypeError ? 'No connection' : e.message; if (OM.sample) { OM.l = []; OM.sample = false; } if (hand) toast(OM.err); }
   OM.busy = false; if (OM.sel && !OM.l.some(f => f.id === OM.sel)) { if (!OM.text) OM.sel = 0; }
   omShow(); if (!OM.err) { await sqLoad(); omShow(); }

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
 import { server } from './server.mjs';
 import worker, { amlTick } from './worker.mjs';
 
@@ -420,4 +420,28 @@ test('signs a flight plan for SimBrief without giving the key away', async t => 
   const env = { SIMBRIEF_SIGN: x => md5('KEY' + x), ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } }, b = { orig: 'WIII', dest: 'WIEE', type: 'B738', out: 'https://efb.test/' }, ask = async (id, body, e = env) => { const r = await w.fetch(new Request('http://efb/api/simbrief', { method: 'POST', headers: { Authorization: 'Bearer simbriefkey-' + id }, body: JSON.stringify(body) }), e); return [r.status, await r.json().catch(() => null)]; };
   assert.deepEqual(await ask('IJV0300', b), [200, { apicode: md5('KEYWIIIWIEEB7381800000000https://efb.test/'), outputpage: 'https://efb.test/', timestamp: 1.8e9 }]);
   assert.deepEqual([(await ask('', b))[0], (await ask('IJV0300', { ...b, out: 'javascript:x' }))[0], (await ask('IJV0300', b, { ...env, SIMBRIEF_SIGN: undefined }))[0]], [403, 400, 503]);
+});
+
+test('adds times, alternates and expected fuel of vGIA to the live flights', async t => {
+  const { default: w } = await import('./worker.mjs?watch'), now = Date.UTC(2026, 11, 27, 5); t.mock.timers.enable({ apis: ['Date'], now });
+  const o = { altns: [{ icao: 'WARR' }], f: { altn: 1500, res: 1100 }, wps: [{ rem: 7000 }, { rem: 5000 }, { rem: 3500 }] }, f = x => JSON.stringify({ callsign: 'GIA420', std: now - 36e5, sta: now + 36e5, t: { out: now - 35e5 }, log: { 1: { afob: '4 200' } }, ...x });
+  const get = async k => { t.mock.method(globalThis, 'fetch', async (u, q = {}) => { u = String(u); if (u.endsWith('/pilot/profile')) return Response.json({ data: { username: 'IJV0001' } }); if (u.endsWith('/oauth/token')) return Response.json({ access_token: 'k', expires_in: 86400 }); return Response.json({ data: u.endsWith('/flight-map') ? [{ bookingId: 7, pilot: { username: 'IJV0100' }, booking: { callsign: 'GIA420' } }, { bookingId: 8, pilot: { username: '../x' }, booking: { callsign: 'GIA1' } }] : [] }); });
+    return (await w.fetch(new Request('http://efb/api/live', { headers: { Authorization: 'Bearer staff-key-123' } }), { VAMSYS_OPS_ID: '1', VAMSYS_OPS_SECRET: 's', PILOTS: { get: async id => { assert.equal(id, 'IJV0100'); return k; } }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } })).json(); };
+  assert.deepEqual((await get({ k: { 'f:a': [1, f()], 'o:a': [1, JSON.stringify(o)], 'f:b': [1, f({ closed: 1, std: now })], 'o:b': [1, JSON.stringify(o)] } })).efb, { 7: { std: now - 36e5, sta: now + 36e5, out: now - 35e5, off: 0, on: 0, alt: ['WARR'], fuel: 2700, res: 1100, need: 2600 } });
+  t.mock.timers.setTime(now + 7e4); assert.equal((await get({ k: { 'f:a': [1, f({ log: {} })], 'o:a': [1, JSON.stringify(o)] } })).efb[7].fuel, null); t.mock.timers.setTime(now + 14e4); assert.deepEqual((await get({ k: {} })).efb, {});
+});
+
+test('finds the flights that need attention in Flight Watch', async () => {
+  const c = createContext({ console, localStorage: { getItem: () => null, setItem() { } }, document: { addEventListener() { }, documentElement: { dataset: {} } }, location: { hostname: 'x', pathname: '/' }, setInterval() { }, setTimeout() { } }); c.window = c;
+  const src = f => readFileSync(new URL(f, import.meta.url), 'utf8'), pick = (s, n) => s.split(/\r?\n/).find(l => l.startsWith(n)); const map = src('home/js/occmap.js');
+  runInContext(src('gia/js/airports.js') + ";const OM={at:0,l:[]},STAFF_ACT={},FLEET={B738:{xw:{Wet:25}}},acFind=()=>({type:'B738'}),amlOver=p=>p.due<'2026',p2=n=>String(n).padStart(2,'0'),hm=ms=>new Date(ms).toISOString().slice(11,16),HR=36e5;" + src('gia/js/altn.js').replace(/^if \(typeof module.*$/m, '') + pick(map, 'const EMG') + '\n' + pick(map, 'const omGround').replace(/, omSel = .*$/, ';') + "\nconst omNum=v=>String(v);" + src('home/js/watch.js') + ';globalThis.W={fwFind,OM}', c);
+  const now = Date.UTC(2026, 11, 27, 5), ok = { WADD: { metar: 'METAR WADD 270500Z 09008KT 9999 SCT020 30/24 Q1010', taf: 'TAF WADD 270400Z 2704/2804 09008KT 9999 SCT020' }, WARR: { taf: 'TAF WARR 270400Z 2704/2804 09008KT 9999 SCT020' } }; c.W.OM.at = now;
+  const fl = (x, e) => ({ cs: 'GIA420', reg: 'PK-GFA', from: { icao: 'WIII' }, to: { icao: 'WADD' }, gs: 440, rem: 300, dist: 530, ete: '00:45', sq: '2000', efb: { std: now - 36e5, sta: now + 27e5, out: 1, alt: ['WARR'], fuel: 3500, res: 1100, need: 2600, ...e }, ...x });
+  const k = (f, x = {}) => Array.from(c.W.fwFind(f, { wx: ok, aml: [], tx: [], ...x }, now), q => q.k + q.n).join(' ');
+  assert.equal(k(fl()), ''); assert.equal(k(fl({ sq: '7700' })), 'sq3'); assert.equal(k(fl({}, { sta: now + 17e5 })), 'late2'); assert.equal(k(fl({}, { fuel: 2000 })), 'fuel2'); assert.equal(k(fl({}, { fuel: 900 })), 'fuel3'); assert.equal(k(fl({ efb: null })), '');
+  const low = { ...ok, WADD: { metar: 'METAR WADD 270500Z 27012KT 0400 FG VV001 24/24 Q1010', taf: ok.WADD.taf } }; assert.equal(k(fl(), { wx: low }), 'wx3'); assert.equal(k(fl({ ete: '03:00', efb: null }), { wx: low }), ''); // the METAR counts in the last hour only
+  assert.equal(k(fl({ ete: '03:00', efb: null }), { wx: { WADD: { taf: 'TAF WADD 270400Z 2704/2804 27012KT 0400 FG VV001' } } }), 'wx3'); assert.equal(k(fl({ efb: null }), { wx: {} }), ''); assert.equal(k(fl(), { wx: { ...ok, WARR: { taf: 'TAF WARR 270400Z 2704/2804 09008KT 0500 FG VV001' } } }), 'alt2');
+  assert.equal(k(fl(), { tx: [{ out: true, at: 1 }, { out: false, at: now }] }), 'tx2'); assert.equal(k(fl(), { tx: [{ out: false, at: 1 }, { out: true, at: now }] }), '');
+  assert.equal(k(fl(), { aml: [{ st: 'shop' }] }), 'ac3'); assert.equal(k(fl(), { aml: [{ st: 'hil', due: '2025-01-01' }] }), 'ac2'); assert.equal(k(fl(), { aml: [{ st: 'hil', due: '2027-01-01' }] }), 'ac1');
+  assert.equal(k(fl({ gs: 0, rem: 530, ete: '' }, { std: now - 2e6, out: 0 })), 'late2'); assert.equal(k(fl({ gs: 5, rem: 2, ete: '' }, { on: 1, out: 0, fuel: 900 })), ''); // landed
 });
