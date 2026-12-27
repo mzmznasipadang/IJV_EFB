@@ -9,9 +9,8 @@ try { localStorage.removeItem('vgia-mora'); } catch (e) { /* table of an earlier
 const fplEtops = s => (txt(s).match(/\b(?:ETOPS|EDTO)[\s\/-]*(\d{2,3})\b/i) || [])[1] || '';
 
 // The B737-800 never flies under ETOPS here. When its SimBrief plan has ETOPS switched on, that is only to get the equal
-// time points for the crew, so diversion time, enroute alternates, validity windows, entry and exit are dropped.
+// time points for the crew, so diversion time, enroute alternates, validity windows, entry and exit are dropped (etops.js).
 const etpOnly = f => f.type === 'B738' || f.type === 'B38M';
-function etopsOf(f) { const e = f.o.etops && typeof f.o.etops === 'object' ? f.o.etops : null; return !e ? e : !etpOnly(f) ? { ...e, alts: etopsWindows(f, e) } : e.etp.length ? { ...e, rule: '', alts: [], entry: null, exit: null } : null; }
 
 // Take-off part of SimBrief's runway analysis, one entry per runway (lengths come in feet)
 function tlrOf(t, kg) {
@@ -40,10 +39,10 @@ function parseSimbrief(j) {
   const lb = /lb/i.test(txt(j.params?.units)) ? 0.45359237 : 1, kg = v => num(v) * lb, g = j.general || {}, w = j.weights || {}, t = j.times || {}, fu = j.fuel, ac = j.aircraft || {};
   const ntm = p => arr(p?.notam?.notamdrec || p?.notam).map(n => ({ id: txt(n.notam_id || n.id), text: txt(n.notam_text || n.notam_raw || n.text || n.notam_report), from: txt(n.date_effective || n.notam_effective_dtg), to: txt(n.date_expire || n.notam_expire_dtg) })).filter(n => n.text);
   const apt = p => ({ icao: txt(p.icao_code), iata: txt(p.iata_code), name: txt(p.name), elev: num(p.elevation), ta: num(p.trans_alt), tl: num(p.trans_level), lat: num(p.pos_lat), lon: num(p.pos_long), rwy: txt(p.plan_rwy), metar: txt(p.metar), taf: txt(p.taf), notams: ntm(p) });
-  const wps = nl => { let d = 0; return arr(nl?.fix || nl).map((x, i) => { d += num(x.distance); return { id: txt(x.ident), name: txt(x.name), awy: txt(x.via_airway), type: txt(x.type), lat: num(x.pos_lat), lon: num(x.pos_long), dist: num(x.distance), dt: d, tt: num(x.track_true), mt: num(x.track_mag), tas: num(x.true_airspeed), gs: num(x.groundspeed), fl: Math.round(num(x.altitude_feet) / 100), wd: num(x.wind_dir), ws: num(x.wind_spd), oat: num(x.oat), dev: x.oat_isa_dev === undefined ? null : num(x.oat_isa_dev), trop: num(x.tropopause_feet), tleg: num(x.time_leg), ttot: num(x.time_total), used: kg(x.fuel_totalused), rem: kg(x.fuel_plan_onboard), mora: num(x.mora), stage: txt(x.stage), fir: txt(x.fir), frq: txt(x.frequency), fx: arr(x.fir_crossing?.fir).map(q => [txt(q.fir_icao), num(q.pos_lat_entry), num(q.pos_long_entry)]).filter(q => q[0]), wl: arr(x.wind_data?.level).map(l => [Math.round(num(l.altitude) / 100), num(l.wind_dir), num(l.wind_spd), num(l.oat)]) }; }); };
+  const wps = nl => { let d = 0; return arr(nl?.fix || nl).map((x, i) => { d += num(x.distance); return { id: txt(x.ident), name: txt(x.name), awy: txt(x.via_airway), type: txt(x.type), lat: num(x.pos_lat), lon: num(x.pos_long), dist: num(x.distance), dt: d, tt: num(x.track_true), mt: num(x.track_mag), tas: num(x.true_airspeed), gs: num(x.groundspeed), fl: Math.round(num(x.altitude_feet) / 100), wd: num(x.wind_dir), ws: num(x.wind_spd), oat: num(x.oat), dev: x.oat_isa_dev === undefined ? null : num(x.oat_isa_dev), trop: num(x.tropopause_feet), tleg: num(x.time_leg), ttot: num(x.time_total), used: kg(x.fuel_totalused), rem: kg(x.fuel_plan_onboard), mora: num(x.mora), stage: txt(x.stage), fir: txt(x.fir), frq: txt(x.frequency), fx: arr(x.fir_crossing?.fir || x.fir_crossing).map(q => [txt(q.fir_icao), num(q.pos_lat_entry), num(q.pos_long_entry)]).filter(q => q[0]), wl: arr(x.wind_data?.level || x.wind_data).map(l => [Math.round(num(l.altitude) / 100), num(l.wind_dir), num(l.wind_spd), num(l.oat)]) }; }); };
   const air = txt(g.icao_airline), fn = txt(g.flight_number), f = { taxi: kg(fu.taxi), trip: kg(fu.enroute_burn), cont: kg(fu.contingency), altn: kg(fu.alternate_burn), res: kg(fu.reserve), add: kg(fu.etops), hold: kg(fu.extra), block: kg(fu.plan_ramp), tkof: kg(fu.plan_takeoff), land: kg(fu.plan_landing) };
   // extra fuel by purpose, when the plan lists it: ATC = holding, WXX = additional, TANKERING, the rest = discretionary
-  const bk = arr(j.fuel_extra?.bucket), bf = l => bk.filter(b => txt(b.label).toUpperCase() === l), bs = (l, k) => bf(l).reduce((s, b) => s + num(b[k]), 0);
+  const bk = arr(j.fuel_extra?.bucket || j.fuel_extra).filter(b => b.label), bf = l => bk.filter(b => txt(b.label).toUpperCase() === l), bs = (l, k) => bf(l).reduce((s, b) => s + num(b[k]), 0);
   if (bk.length) { f.hold = bs('ATC', 'fuel') * lb; f.add += bs('WXX', 'fuel') * lb; }
   f.tank = bs('TANKERING', 'fuel') * lb;
   f.disc = Math.max(0, Math.round(f.tkof - f.trip - f.cont - f.altn - f.res - f.add - f.hold - f.tank)); if (f.disc < 5) f.disc = 0;
@@ -140,7 +139,7 @@ function fuelPts(f, n = nav(f)) {
   const w = f.o.wps, end = w.length - 1, r = {}, t = i => f.log[i]?.ata || n.rows[i].eta, has = i => (f.log[i]?.afob ?? '') !== ''; if (end < 0) return r;
   let last = f.t.off || n.rows[0].eta - w[0].ttot * 1000, i = n.last; for (let k = 0; k <= end; k++) if (has(k)) last = t(k);
   while (i < end && t(end) - last > 36e5) { const due = last + 36e5; let j = i + 1; while (j < end && t(j + 1) <= due) j++; if (j === end) break; r[j] = 'Fuel check by ' + hm(due); last = t(j); i = j; }
-  const e = f.o.etops, c = e?.crit || [...e?.etp || []].sort((x, y) => (x.fob - x.need) - (y.fob - y.need))[0];
+  const e = etopsOf(f), c = e?.crit || [...e?.etp || []].sort((x, y) => (x.fob - x.need) - (y.fob - y.need))[0];
   if (c?.lat != null) { let k = 0; for (let q = 1; q < end; q++) if (gc(w[q], c).d < gc(w[k], c).d) k = q; if (k > n.last && !has(k)) r[k] = 'ETOPS critical point'; }
   return r;
 }

@@ -62,9 +62,9 @@ function putSb(j, auto) { // j: answer of SimBrief, or a plan already read from 
   if (!seen.includes(sbKey(o))) { seen.push(sbKey(o)); if (seen.length > 30) seen.shift(); }
   if (same) { // new edition: keep times and logs, ask for a new acceptance
     if (same.swap && same.type === f.type && f.reg === same.swap.from) f.reg = same.reg; else { delete same.swap; if (f.reg !== same.reg) acLeave(same); }
-    Object.assign(same, { type: f.type, reg: f.reg, std: f.std, sta: f.sta, o, sign: null, ...([f, same].some(q => isA330(q) || isB738(q) || isB777(q)) ? { tk: undefined, to: {}, lk: undefined, ld: {} } : {}) }); if (!same.t.off) { same.log = {}; if (!same.ls.sign) same.ls = f.ls; } ac(f.reg, f.type); if (!auto) S.view = same.id; save(); U.put = same; standLoad(same, !auto); return again ? 'same' : 'rev';
+    Object.assign(same, { type: f.type, reg: f.reg, std: f.std, sta: f.sta, o, sign: null, ...([f, same].some(q => isA330(q) || isB738(q) || isB777(q)) ? { tk: undefined, to: {}, lk: undefined, ld: {} } : {}) }); if (!same.t.off) { same.log = {}; if (!same.ls.sign) same.ls = f.ls; } ac(f.reg, f.type); if (!auto) S.view = same.id; save(); U.put = same; standLoad(same, !auto); enrLoad(same); return again ? 'same' : 'rev';
   }
-  const v = S.view; addFlight(f); if (auto && S.cur !== f.id) { S.view = v; save(); } U.put = f; standLoad(f); return 'new';
+  const v = S.view; addFlight(f); if (auto && S.cur !== f.id) { S.view = v; save(); } U.put = f; standLoad(f); enrLoad(f); return 'new';
 }
 function takeSb(j) { const k = putSb(j); closeDialog(); go('briefing', 'dash'); toast(k === 'new' ? 'Flight imported' : `OFP EDNO ${U.put.o.release} loaded. A new acceptance is needed.`); }
 
@@ -83,11 +83,12 @@ async function autoSb(wait = 0) {
   try {
     if (hasVa()) try { plans.push(...await VA.plans('GIA')); } catch (e) { bad = 'no answer from vAMSYS'; }
     if (u) try { const r = await fetch(sbUrl(u)), j = await r.json().catch(() => null); if (j?.navlog) plans.push(j); else bad = /unknown user/i.test(j?.fetch?.status || '') ? 'SimBrief does not know this user' : 'no plan in SimBrief'; } catch (e) { bad = 'no connection to SimBrief'; }
-    while (typing()) await new Promise(r => setTimeout(r, 1500)); // do not disturb an entry
+    while (SYNC.busy()) await new Promise(r => setTimeout(r, 1500)); // do not disturb an entry; the import menu opens by itself and must not hold up the plan
     plans.sort((a, b) => num(a.params?.time_generated) - num(b.params?.time_generated)); let k = '';
     for (const j of plans) try { k = putSb(j, true) || k; } catch (e) { bad = 'the plan could not be read'; }
+    if (!bad && hasVa() && !u && !plans.length) bad = VA.booked ? 'your vAMSYS booking has no flight plan yet. Dispatch it with SimBrief in vAMSYS' : 'no Garuda booking in vAMSYS';
     AUTO.msg = bad; if (!bad) AUTO.ok = Date.now();
-    if (k) { const f = U.put; render(); toast(k === 'rev' ? `${f.callsign}: OFP EDNO ${f.o.release} loaded. A new acceptance is needed.` : `${f.callsign} ${f.o.from.icao}–${f.o.to.icao} loaded as ${f.id === S.cur ? 'current' : 'next'} flight`); } else { const e = $('#auto'); if (e) e.textContent = autoText(); }
+    if (k) { const f = U.put; if ($('#imenu')) closeDialog(); render(); toast(k === 'rev' ? `${f.callsign}: OFP EDNO ${f.o.release} loaded. A new acceptance is needed.` : `${f.callsign} ${f.o.from.icao}–${f.o.to.icao} loaded as ${f.id === S.cur ? 'current' : 'next'} flight`); } else { const e = $('#auto'); if (e) e.textContent = autoText(); }
   } finally { AUTO.busy = false; }
 }
 const autoText = () => source() === 'pdf' ? 'Dispatch source: OFP PDF' : !sbUser() && !hasVa() ? source() === 'va' ? 'Sign in with vAMSYS on the IJV home page to load flights automatically' : 'Enter your SimBrief username in Settings to load flights automatically' : AUTO.msg ? 'Automatic loading: ' + AUTO.msg : AUTO.ok ? `Flight plans checked ${hm(AUTO.ok)} UTC` : 'Checking for flight plans…';
@@ -112,11 +113,17 @@ function pirClose() {
 window.addEventListener('storage', ev => { if (LOGV) return; if (ev.key === AMLKEY) AMLNET.load(); if (ev.key === KEY && ev.newValue && !typing()) { S = blank(); readS(); render(); } }); // another window of this browser
 window.addEventListener('pageshow', ev => { if (ev.persisted && !LOGV) { S = blank(); readS(); render(); } }); // Safari brings the page back as it was left: read the stored data again
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (S.set.theme === 'auto' && !typing()) render(); });
+function noBook() { // once per visit, also when the home page has shown it (user, 2026-12-27)
+  sessionStorage.setItem('ijv-nobook', '1');
+  dialog('No flight booked', '<p class="mu" id="imenu">Please book your flight in vAMSYS, or open Crew Roster to see your schedule. After you dispatch the flight in vAMSYS, it loads here by itself.</p>', [['Import another plan', '', () => { act.importFlight(); return false; }], ['Crew Roster', '', () => location.assign(HOME + '#roster')], ['Book in vAMSYS', 'p', () => { window.open('https://vamsys.io/', '_blank', 'noopener'); }]]);
+}
+// Until v180 a plan of vAMSYS could be imported by hand with wrong times (1970): such flights are removed
+function dropBad() { const l = Object.values(S.flights).filter(f => !f.closed && f.std < 1e12); for (const f of l) { delete S.flights[f.id]; for (const x of ['cur', 'view']) if (S[x] === f.id) S[x] = null; } if (l.length) save(); }
 async function autoStart() {
-  acLoad(); await SYNC.first(); pirClose(); AMLNET.run();
+  acLoad(); await SYNC.first(); dropBad(); pirClose(); AMLNET.run();
   const run = () => { autoSb(15000); acLoad(); }; document.addEventListener('visibilitychange', run); window.addEventListener('focus', run); window.addEventListener('online', run);
   setInterval(() => { autoSb(hasVa() ? 3e5 : 12e4); acLoad(); }, 30000); await autoSb();
-  if (!anyOpen() && !dlg) location.hash === '#flights/pdf' && pdfMay() ? pdfDialog() : act.importFlight(); // nothing to fly yet
+  if (!anyOpen() && !dlg) location.hash === '#flights/pdf' && pdfMay() ? pdfDialog() : hasVa() && VA.booked === 0 && !sessionStorage.getItem('ijv-nobook') ? noBook() : act.importFlight(); // nothing to fly yet
 }
 function editFlight(f) {
   dialog('Edit flight', `<p class="mu sm">Route, fuel and weights come from the OFP and are not changed here.</p><div class="form">${field('Call sign', 'no', f.callsign)}${field('Date (UTC)', 'date', iso(f.std), 'type="date"')}${field('STD (UTC)', 'std', hm(f.std))}${field('Registration', 'reg', f.reg, 'list="regl"')}</div><datalist id="regl">${acDb().filter(a => a.type === f.type).map(a => `<option>${esc(a.reg)}</option>`).join('')}</datalist><p id="cf" class="bad sm"></p>`,

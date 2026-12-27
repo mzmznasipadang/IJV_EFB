@@ -67,7 +67,7 @@ function bpStations(f) { // every aerodrome of the package once, with the time i
   for (const p of o.altns) if (!has(p.icao)) l.push({ n: 'DESTINATION ALTERNATE AIRPORT', k: 'alt', p, a: eta + (p.time || 0) * 1000, b: eta + (p.time || 0) * 1000 });
   const E = etopsOf(f), known = i => (o.pk?.era || []).find(p => p.icao === i) || { icao: i, iata: AP[i]?.iata || '', name: AP[i]?.name || '', metar: '', taf: '', notams: null };
   for (const a of E?.alts || []) { const from = bpNext(a.from, f.std), to = from && bpNext(a.to, from), s = l.find(x => x.p.icao === a.icao); if (s) s.w = [from, to]; else l.push({ n: 'ENROUTE ALTERNATE AIRPORT', k: 'era', p: known(a.icao), a: from || f.std, b: to || eta, w: from ? [from, to] : null }); }
-  for (const i of [...(o.era || []), ...(o.pk?.era || []).map(p => p.icao)]) if (!has(i)) l.push({ n: 'ENROUTE ALTERNATE AIRPORT', k: 'era', p: known(i), a: f.std, b: eta });
+  for (const i of E?.own ? [] : [...(o.era || []), ...(o.pk?.era || []).map(p => p.icao)]) if (!has(i)) l.push({ n: 'ENROUTE ALTERNATE AIRPORT', k: 'era', p: known(i), a: f.std, b: eta });
   return l.map(s => ({ ...s, metar: s.p.metar || '', taf: s.p.taf || '' })); // only the reports of the plan: a new edition of the plan brings new ones (user, 2026-12-26)
 }
 

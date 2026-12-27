@@ -184,12 +184,20 @@ async function vaSb(env, path, a, only) { // only = send just these values
   put(ac, 'cat', a.wake); put(ac, 'engines', a.eng); put(ac, 'equip', a.eq); put(ac, 'transponder', a.xpdr); put(ac, 'pbn', a.pbn && 'PBN/' + a.pbn); put(ac, 'per', i18.find(x => /^PER\/[A-E]$/.test(x))?.slice(4)); put(ac, 'extrarmk', i18.filter(x => !x.startsWith('PER/')).join(' '));
   if (typeof a.bias === 'number') put(d, 'fuelfactor', (1 + a.bias / 100).toFixed(3), x => (+x).toFixed(3));
   if (a.crz === 'CI' && (num(a.ci) || CIPLAN[a.type])) { put(d, 'cruisemode', 'CI'); put(d, 'cruisesub', String(num(a.ci) || CIPLAN[a.type])); }
-  put(d, 'climb', a.clb); put(d, 'descent', a.des); put(d, 'etopsruleselector', a.etops ? String(a.etops) : ''); put(d, 'contpct', '0.05/15'); put(d, 'resvrule', '30'); // fuel policy: 5 % or 15 minutes, final reserve 30 minutes
+  put(d, 'climb', a.clb); put(d, 'descent', a.des); put(d, 'etopsruleselector', a.etops ? String(a.etops) : /^(A33|B77)/.test(a.type) ? '180' : ''); /* A330 and B777: 180 minutes (user, 2026-12-27); vAMSYS has no ETOPS per route, js/etops.js of vGIA decides that */ put(d, 'contpct', '0.05/15'); put(d, 'resvrule', '30'); // fuel policy: 5 % or 15 minutes, final reserve 30 minutes
   delete all.weight_unit; const so = filled(all); if (so) body.simbrief_overrides = so; return { now, next, body }; // kilograms are the default of vAMSYS; it keeps pounds, so 43 901 kg comes back as 43 900.9
 }
 // Taxi-out minutes of an aerodrome to vAMSYS (user, 2026-12-26). vAMSYS has no taxi fuel for an aircraft: the fuel of the plan = these minutes x taxi fuel flow of the SimBrief profile.
 // Minutes = taxi fuel in the company OFPs of 2025 and 2026 / flow of the type (B738 12, A330 25, B77W 33 kg/min); those of the 737 where it flies. Aerodromes not listed stay as they are
 const TAXI = { WIII: 29, WADD: 22, WARR: 21, WIMM: 22, WICC: 22, WIPP: 19, WITT: 18, WIBB: 18, WIOO: 19, WIHH: 20, WIEE: 24, WAAA: 23, WAHH: 23, WAHI: 19, WAHS: 20, WAJJ: 20, WAKK: 18, WALL: 18, WALS: 20, WSSS: 30, VTBS: 23, VHHH: 33, VOHS: 29, OJAI: 29, OEJN: 29, OEMA: 27, EHAM: 39, EGSS: 25 };
+// Enroute alternates of a route for the pilots (js/etops.js of vGIA), newest OFP first; without an OFP that way the ones of the way back, turned round
+async function enroute(req, env, url) {
+  const a = url.searchParams.get('from') || '', b = url.searchParams.get('to') || ''; if (!/^[A-Z]{4}$/.test(a) || !/^[A-Z]{4}$/.test(b)) return stop(400, 'bad request'); if (!env.ROUTES) return stop(503, 'not set up');
+  try {
+    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); const l = (await env.ROUTES.get())?.enroute || [], of = (x, y) => l.filter(e => e.from === x && e.to === y), go = of(a, b);
+    const sets = go.length ? go : of(b, a).map(e => ({ ...e, altn: [...e.altn].reverse() })); return json(JSON.stringify({ sets: sets.map(({ type, altn, last, notRom }) => ({ type, altn, last, notRom })).sort((x, y) => x.last < y.last ? 1 : -1) }), 200, 'no-store');
+  } catch (e) { return stop(502, 'no answer'); }
+}
 // Company routes of OCC (user, 2026-12-27): routes, alternates, enroute alternates and taxi fuel from the company OFPs, made by database/mkroutes.py. Staff bring the file in; it replaces the one before
 async function companyRoutes(req, env) {
   if (!env.ROUTES) return stop(503, 'not set up');
@@ -682,6 +690,7 @@ export default {
     if (url.pathname === '/api/logbook') return req.method === 'GET' ? logbook(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/safety') return req.method === 'GET' || req.method === 'POST' ? safety(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/routes') return req.method === 'GET' || req.method === 'POST' ? companyRoutes(req, env) : stop(405, 'bad request');
+    if (url.pathname === '/api/enroute') return req.method === 'GET' ? enroute(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/taxi') return req.method === 'GET' || req.method === 'POST' ? taxiTimes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/stands') return req.method === 'GET' ? standTable(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/stand') return req.method === 'GET' ? stand(req, env, url) : stop(405, 'bad request');

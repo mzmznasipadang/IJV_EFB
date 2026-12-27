@@ -5,6 +5,17 @@ const VKEY = 'ijv-vamsys-1', VBASE = 'https://vamsys.io', VSCOPE = 'identity:bas
 const LOCALHOST = ['localhost', '127.0.0.1'].includes(location.hostname); // own computer: the test mode with a typed IJV ID is allowed
 // Who is signed in, from the state of the home page: how = 'va' (vAMSYS) or 'test'
 const signedIn = h => h?.how === 'va' ? VA.linked() : h?.how === 'test' && LOCALHOST && !!h.code;
+// vAMSYS keeps the plans in SimBrief format v2: times as 2026-12-27T03:00:00Z and durations as 01:35:00, where the EFB reads seconds; true and false for 1 and 0. NOTAMs keep their dates.
+const sbPlan = x => {
+  if (typeof x === 'string') try { x = JSON.parse(x); } catch (e) { return null; }
+  const flat = v => {
+    if (typeof v === 'boolean') return v ? '1' : '0';
+    if (typeof v === 'string') { const h = /^(\d{1,3}):([0-5]\d):([0-5]\d)$/.exec(v); return h ? String(+h[1] * 3600 + +h[2] * 60 + +h[3]) : /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)$/.test(v) ? String(Math.round(Date.parse(v) / 1000)) : v; }
+    if (Array.isArray(v)) return v.map(flat);
+    return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, y]) => [k, /^notams?$/.test(k) ? y : flat(y)])) : v;
+  };
+  return x && typeof x === 'object' ? flat(x) : null;
+};
 const VA = {
   on: () => !!VAMSYS_CLIENT,
   tok() { try { return JSON.parse(localStorage.getItem(VKEY)); } catch (e) { return null; } },
@@ -40,11 +51,12 @@ const VA = {
   },
   async key() { if (Date.now() > (VA.tok()?.exp || 0)) await VA.who(); return VA.tok()?.access || ''; }, // valid access key, for the own server
   async who() { return String((await VA.get('/profile'))?.username || '').toUpperCase(); }, // IJV ID of the pilot
+  booked: null, // number of open bookings of the airline at the last look, null = not known
   async plans(line) { // SimBrief plans linked to the next bookings of an airline (404: not dispatched yet)
-    const b = (await VA.get('/bookings?filter[status]=current&sort=departure_time&page[size]=10')).filter(x => !x.deleted_at && !x.pirep_id && String(x.callsign || '').toUpperCase().startsWith(line)).slice(0, 3);
-    const r = await Promise.all(b.map(x => VA.get('/bookings/' + x.id + '/simbrief').catch(() => null))); return r.map(x => x?.ofp_data).map(x => typeof x === 'string' ? JSON.parse(x) : x).filter(x => x?.navlog);
+    const b = (await VA.get('/bookings?filter[status]=current&sort=departure_time&page[size]=10')).filter(x => !x.deleted_at && !x.pirep_id && String(x.callsign || line).toUpperCase().startsWith(line)).slice(0, 5); VA.booked = b.length;
+    let bad = null; const r = await Promise.all(b.map(x => VA.get('/bookings/' + x.id + '/simbrief').catch(e => { if (!/404/.test(e.message)) bad = e; return null; }))), l = r.map(x => sbPlan(x?.ofp_data)).filter(x => x?.navlog); if (!l.length && bad) throw bad; return l;
   },
-  async plan(id) { const x = (await VA.get('/bookings/' + id + '/simbrief').catch(e => { if (/404/.test(e.message)) return null; throw e; }))?.ofp_data; return typeof x === 'string' ? JSON.parse(x) : x || null; },
+  async plan(id) { const x = (await VA.get('/bookings/' + id + '/simbrief').catch(e => { if (/404/.test(e.message)) return null; throw e; }))?.ofp_data; return sbPlan(x); },
   async load() { // next booking, or else the last flight
     const time = x => Date.parse(x || '') || 0, pack = x => ({ id: x.id, callsign: String(x.callsign || x.flight_number || '').toUpperCase(), std: time(x.departure_time), sta: time(x.arrival_time), block: (x.block_time || 0) * 60, from: VAMSYS_AIRPORTS[x.departure_id] || '', to: VAMSYS_AIRPORTS[x.arrival_id] || '' });
     const b = (await VA.get('/bookings?filter[status]=current&sort=departure_time&page[size]=10')).filter(x => !x.deleted_at && !x.pirep_id), out = { at: Date.now(), next: b.length ? pack(b[0]) : null, last: null };

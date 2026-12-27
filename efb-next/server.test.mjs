@@ -354,3 +354,13 @@ test('finds the FOQA events in three levels', async () => {
   assert.deepEqual([ev([], {}, { d: 1300, l: 3600 }), ev([], {}, { d: -20, l: 3600 }), ev([], { touchdowns: [{ time: z(0) }, { time: z(3) }] })], [['dep 3'], ['sho 3'], ['bnc 1']]);
   assert.deepEqual(safEvt([], { landing_g: 1.9 }, { s: 'un', c: [null, { ang: 4.7, bad: ['sink', 'ang'] }] }, {}).map(e => e.join(' ')), ['uns 3 2', 'stp 3 4.7', 'hgs 3 1.9']);
 });
+test('gives the enroute alternates of a route to the pilots, and 180 minutes ETOPS to the wide-body aircraft', async t => {
+  const { default: w } = await import('./worker.mjs?enroute'); t.mock.method(globalThis, 'fetch', async (u, o = {}) => { u = String(u); if (u.endsWith('/pilot/profile')) return Response.json({ data: { username: o.headers.Authorization.split('-')[1] || '' } }); if (u.endsWith('/oauth/token')) return Response.json({ access_token: 'k', expires_in: 86400 });
+    return Response.json({ data: /aircraft\/\d/.test(u) ? { id: 5, registration: 'PK-EE2', simbrief_overrides: {} } : /aircraft/.test(u) ? [{ id: 5, registration: 'PK-EE2', name: 'x' }] : [{ id: 4, code: 'A339', name: 'A339' }] }); });
+  const e = (from, to, last, ...altn) => ({ from, to, type: 'B77W', altn, last, ofps: 3, notRom: [] }), env = { VAMSYS_OPS_ID: '1', VAMSYS_OPS_SECRET: 's', ROUTES: { get: async () => ({ routes: [{ route: 'secret' }], enroute: [e('WIII', 'OEJN', '2025-01-01', 'WIII', 'VCBI'), e('WIII', 'OEJN', '2026-01-01', 'WIII', 'VOMM', 'OEJN'), e('RJTT', 'WIII', '2026-01-01', 'RJTT', 'ROAH', 'WIII')] }) }, AIRCRAFT: { get: async () => [{ reg: 'PK-EE2', type: 'A339' }] }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } };
+  const ask = async (id, q) => { const r = await w.fetch(new Request('http://efb/api/' + q, { headers: id ? { Authorization: 'Bearer enroutekey-' + id } : {} }), env); return [r.status, await r.json().catch(() => null)]; };
+  assert.deepEqual((await ask('IJV0300', 'enroute?from=WIII&to=OEJN'))[1], { sets: [{ type: 'B77W', altn: ['WIII', 'VOMM', 'OEJN'], last: '2026-01-01', notRom: [] }, { type: 'B77W', altn: ['WIII', 'VCBI'], last: '2025-01-01', notRom: [] }] });
+  assert.deepEqual((await ask('IJV0300', 'enroute?from=WIII&to=RJTT'))[1].sets.map(s => s.altn), [['WIII', 'ROAH', 'RJTT']]); assert.deepEqual((await ask('IJV0300', 'enroute?from=WIII&to=VTBS'))[1], { sets: [] });
+  assert.deepEqual([(await ask('', 'enroute?from=WIII&to=OEJN'))[0], (await ask('IJV0300', 'enroute?from=WIII&to=x'))[0], (await ask('IJV0300', 'routes'))[0]], [403, 400, 403]);
+  assert.equal((await ask('IJV0001', 'aircraft-state?sb&reg=PK-EE2'))[1].next.etopsruleselector, '180');
+});

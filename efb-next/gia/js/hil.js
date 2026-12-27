@@ -29,7 +29,7 @@ const wxLow = a => { const c = [...a.t.matchAll(/\b(?:BKN|OVC|VV)(\d{3})/g)].map
 
 // l: items to check (default: the HIL of the aircraft). Each result: k (bad/warn), p (item), t (text for the crew), ask (line for the dispatcher)
 function hilCheck(f, reg = f.reg, l = amlPages(reg, 'hil')) {
-  const o = f.o, out = [], fl = hilFl(o), et = etpOnly(f) ? null : etopsOf(f), rule = etpOnly(f) ? 0 : num(et?.rule) || num(fplEtops(o.fpl)), wx = wxAll(f), noWx = !o.from.metar && !o.to.metar && !o.from.taf && !o.to.taf, pax = Math.max(o.pax || 0, num(f.ls.adl) + num(f.ls.chd)), trk = hilTrack(f), ends = wx.slice(0, 2); let far = null;
+  const o = f.o, out = [], fl = hilFl(o), et = etpOnly(f) ? null : etopsOf(f), rule = etopsOn(f) ? num(et?.rule) || num(fplEtops(o.fpl)) || 180 : 0, wx = wxAll(f), noWx = !o.from.metar && !o.to.metar && !o.from.taf && !o.to.taf, pax = Math.max(o.pax || 0, num(f.ls.adl) + num(f.ls.chd)), trk = hilTrack(f), ends = wx.slice(0, 2); let far = null;
   const dark = lim => trk.find(p => sunEl(p.t, p.lat, p.lon) < lim), names = a => a.map(x => x.icao).join(', ');
   for (const p of l) {
     const c = p.cond || '', op = melOp(p.type, p.mel), x = hilX(p), add = (k, t, ask = '') => out.push({ k, p, t, ask });

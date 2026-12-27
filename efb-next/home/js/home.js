@@ -46,12 +46,21 @@ async function loadOfp(quiet) {
     if (!j?.origin || !j.destination || !j.times) { const no = /unknown user/i.test(String(j?.fetch?.status || '')); if (no) H.ofp = null; throw new Error(no ? NOUSER : 'No flight plan found'); }
     H.ofp = packOfp(j); note.sb = `${H.ofp.callsign} ${H.ofp.from}–${H.ofp.to}`;
   } catch (e) { if (u !== H.sb) return; note.sb = e instanceof TypeError ? 'No connection to SimBrief' : e.message; if (!quiet) toast(note.sb); }
-  save(); draw();
+  save(); draw(); noBook();
 }
 const NOUSER = 'SimBrief does not know this user';
 const ENDED = 'Your vAMSYS sign-in has ended. Please sign in again.';
 async function checkId() { // the vAMSYS account decides who the pilot is, whatever the source of the flights
   if (H.how !== 'va') return; try { const id = await VA.who(); if (id && id !== H.code && H.how === 'va') { H.code = id; save(); show(location.hash.slice(1)); } } catch (e) { if (H.how === 'va' && !VA.linked()) signOut(ENDED); }
+}
+// No booking (user, 2026-12-27): a pop-up once per visit, not over another page. The mark is shared with vGIA in the same tab
+async function noBook() {
+  if (H.how !== 'va' || !signedIn(H) || !['va', 'sb'].includes(H.src) || sessionStorage.getItem('ijv-nobook') || document.hidden) return;
+  if (H.src === 'sb') { if (H.ofp?.sta > Date.now()) return; try { if ((await VA.load()).next) return; } catch (e) { return; } } else if (note.va !== 'Signed in' || H.va?.next) return;
+  if ($('#home').inert || $('#nobook')) return; sessionStorage.setItem('ijv-nobook', '1');
+  const d = document.createElement('dialog'); d.id = 'nobook'; d.setAttribute('aria-labelledby', 'nbt');
+  d.innerHTML = '<h2 id="nbt">No flight booked</h2><p>Please book your flight in vAMSYS, or open Crew Roster to see your schedule. After you dispatch the flight in vAMSYS, it loads here by itself.</p><a class="p" href="https://vamsys.io/" target="_blank" rel="noopener">Book in vAMSYS</a><button type="button" data-k="r">Open Crew Roster</button><button type="button">Close</button>';
+  d.onclick = e => { const b = e.target.closest('a,button'); if (b) { d.close(); if (b.dataset.k) act.roster(); } }; d.onclose = () => d.remove(); document.body.append(d); d.showModal();
 }
 async function loadVa() {
   if (!useVa()) return; note.va = 'Loading…';
@@ -59,7 +68,7 @@ async function loadVa() {
     H.va = await VA.load(); note.va = 'Signed in';
     const j = H.va.next ? await VA.plan(H.va.next.id) : null; H.ofp = j?.origin && j.destination && j.times ? packOfp(j) : null;
   } catch (e) { note.va = 'vAMSYS: ' + (e instanceof TypeError ? 'no connection' : e.message); if (!VA.linked()) return signOut(ENDED); }
-  save(); draw();
+  save(); draw(); noBook();
 }
 // ---- home screen ----
 const pt = (a, r) => [(50 + r * Math.sin(a * Math.PI / 180)).toFixed(1), (50 - r * Math.cos(a * Math.PI / 180)).toFixed(1)];
