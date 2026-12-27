@@ -390,7 +390,7 @@ async function safUse(env, fn) { const r = safJob.then(async () => { const d = a
 export async function safStep(env, rows, n = 24) { // the newest PIREPs first, then page by page back to SAF0. Two requests per PIREP, because vAMSYS allows 100 a minute for the whole airline
   if (!env.SAFETY || !P.ok || safBusy) return; safBusy = true; const out = [], keep = async () => { const x = out.splice(0); if (x.length) await safUse(env, d => { for (const q of x) d.r[q.id] = q; return true; }); }, now = Date.now(), take = l => safUse(env, d => {
     let ch = false; for (const r of l) {
-      const x = d.r[r.id]; if (r.type === 'claim' || msOf(r.created_at) < SAF0) continue; if (x && x.v === SAFV) { const s = { st: r.status || '', pts: r.points || 0, bon: r.bonus_sum || 0 }; if (Object.keys(s).some(k => x[k] !== s[k])) { Object.assign(x, s); ch = true; } } else if (now - msOf(r.created_at) > 9e5 && !SQ.has(r.id)) SQ.set(r.id, r); // 15 min: other tools of the airline still add points
+      const x = d.r[r.id]; if (r.type === 'claim' || msOf(r.created_at) < SAF0) continue; if (x && x.v === SAFV && !(x.e && now - msOf(r.created_at) > 9e5)) { const s = { st: r.status || '', pts: r.points || 0, bon: r.bonus_sum || 0 }; if (Object.keys(s).some(k => x[k] !== s[k])) { Object.assign(x, s); ch = true; } } else if (!SQ.has(r.id)) SQ.set(r.id, r); // e = read in the first 15 min: once more after that, because other tools of the airline still add points
     } return ch;
   });
   try {
@@ -398,12 +398,17 @@ export async function safStep(env, rows, n = 24) { // the newest PIREPs first, t
     const l = [...SQ.values()].sort((a, b) => b.id - a.id).slice(0, n); await usersNeed(env, l.map(r => r.pilot_id));
     for (const i of new Set(l.flatMap(r => [r.departure_airport_id, r.arrival_airport_id]))) if (i && !P.ap.has(i)) await posStep(env, { k: 'ap', id: i });
     const one = async r => {
-      let d = r, pos = []; try { d = { ...r, ...(await opsGet(env, '/pireps/' + r.id)).data }; const j = await opsGet(env, `/pireps/${r.id}/position-reports`); pos = Array.isArray(j) ? j : j.data; } catch (e) { if (e.message !== 'status 404' && !(/^status 5/.test(e.message) && (r.no = (r.no || 0) + 1) > 4)) throw e; } // after five tries without the details
+      let d = r, pos = []; if (!(r.no > 4)) try { d = { ...r, ...(await opsGet(env, '/pireps/' + r.id)).data }; const j = await opsGet(env, `/pireps/${r.id}/position-reports`); pos = Array.isArray(j) ? j : j.data; } catch (e) { if (/^status 5/.test(e.message)) e.one = true; if (e.message !== 'status 404') throw e; } // after five tries without the details
+      try { await work(r, d, pos); } catch (e) { e.one = true; throw e; }
+    }, work = async (r, d, pos) => {
       const ap = safApproach(pos, d), plan = env.LOGBOOK && await env.LOGBOOK.has(r.id) ? (await env.LOGBOOK.get(r.id))?.o : null, a = i => P.ap.get(i)?.icao || '', ac = P.ac.get(r.aircraft_id);
-      const f = safFind(d, ap, plan); out.push({ v: SAFV, id: r.id, by: users.get(r.pilot_id) || '', cs: r.callsign || r.flight_number || '', reg: ac?.reg || '', ty: ac?.type || '', from: a(r.departure_airport_id), to: a(r.arrival_airport_id), out: msOf(r.off_blocks_time || r.departure_time || r.created_at), off: msOf(r.departure_time), on: msOf(r.landing_time), in: msOf(r.on_blocks_time || r.landing_time || r.created_at), air: r.flight_length || 0, fu: r.fuel_used || 0, fpm: r.landing_rate ?? null, g: r.landing_g ?? null, st: d.status || '', pts: d.points || 0, bon: d.bonus_sum || 0, net: r.network || '', ap: ap || { s: 'na', p: [], c: [] }, ...f, ev: safEvt(pos, d, ap, f) }); SQ.delete(r.id);
+      const f = safFind(d, ap, plan); out.push({ v: SAFV, ...(now - msOf(r.created_at) < 9e5 && { e: 1 }), id: r.id, by: users.get(r.pilot_id) || '', cs: r.callsign || r.flight_number || '', reg: ac?.reg || '', ty: ac?.type || '', from: a(r.departure_airport_id), to: a(r.arrival_airport_id), out: msOf(r.off_blocks_time || r.departure_time || r.created_at), off: msOf(r.departure_time), on: msOf(r.landing_time), in: msOf(r.on_blocks_time || r.landing_time || r.created_at), air: r.flight_length || 0, fu: r.fuel_used || 0, fpm: r.landing_rate ?? null, g: r.landing_g ?? null, st: d.status || '', pts: d.points || 0, bon: d.bonus_sum || 0, net: r.network || '', ap: ap || { s: 'na', p: [], c: [] }, ...f, ev: safEvt(pos, d, ap, f) }); SQ.delete(r.id);
     };
-    for (let i = 0; i < l.length; i += 3) { const x = await Promise.allSettled(l.slice(i, i + 3).map(one)), bad = x.find(q => q.status === 'rejected'); if (bad) throw bad.reason; if (out.length >= 8) await keep(); } // three at a time
-    safErr = '';
+    let err = ''; for (let i = 0; i < l.length; i += 3) { // three at a time; a PIREP that cannot be read (one) does not hold up the others
+      const x = await Promise.allSettled(l.slice(i, i + 3).map(one)); let all = null; x.forEach((q, k) => { const e = q.reason; if (!e) return; if (e.one) { const r = l[i + k]; r.no = (r.no || 0) + 1; err = e.message; console.error('safety: PIREP', r.id, e.message); } else all = e; });
+      if (all) throw all; if (out.length >= 8) await keep();
+    }
+    safErr = err;
   } catch (e) { safErr = e.message; console.error('safety', e.message); }
   try { await keep(); } catch (e) { console.error('safety: not saved', e.message); } finally { safBusy = false; }
 }
