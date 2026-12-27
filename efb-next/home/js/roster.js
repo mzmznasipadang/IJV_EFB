@@ -232,6 +232,7 @@ function rModel(R = rGet(), now = Date.now(), alone = new Set()) { // alone: pla
   return { R, now, items: [...keep, ...mine].sort((a, b) => a.s - b.s), gone, acc };
 }
 const rCovered = (R, day) => Object.values(R.cov).some(([a, b]) => day >= a && day <= b);
+const rOffDay = (R, day, now) => rCovered(R, day) || day < rDay(now) && !!R.log.length && day >= rDay(Math.min(...R.log.map(x => x.std))); // also a past day without a PIREP, from the first PIREP of the last 12 months on (user, 2026-12-27)
 
 // ---- crew of a flight ----
 const R_NAMES = ['Aditya Agus Andi Bagus Bayu Budi Dimas Eko Fajar Galih Hendra Ilham Indra Krisna Made Panji Reza Satria Teguh Wahyu Yoga Yusuf'.split(' '), 'Amelia Anisa Ayu Citra Dewi Dian Eka Farah Indah Intan Kartika Lestari Maya Nabila Nadia Putri Ratna Rina Sekar Tiara Wulan Zahra'.split(' '), 'Anggara Firmansyah Gunawan Hidayat Kurniawan Kusuma Mahendra Maulana Nugraha Pamungkas Permana Pradana Prasetyo Purnama Ramadhan Saputra Santoso Setiawan Utama Wibowo Wicaksono Wijaya'.split(' ')];
@@ -282,7 +283,7 @@ function rCal(m) {
   for (let ym = first; ym <= last; ym = rNext(ym, 1)) {
     const [a, b] = rMonth(ym), dow = (a + 4) % 7; h += `<section class="rm" data-m="${ym}"><h3>${new Date(a * R_D).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' })}</h3>${rMon(m, ym)}<div class="rg">`;
     for (let d = a; d <= b; d++) {
-      const c = C.get(d) || (rCovered(m.R, d) ? { ic: 'off', ap: 'CGK' } : null), on = !RV.mon && sel && c?.i === sel, wd = (d + 4) % 7;
+      const c = C.get(d) || (rOffDay(m.R, d, m.now) ? { ic: 'off', ap: 'CGK' } : null), on = !RV.mon && sel && c?.i === sel, wd = (d + 4) % 7;
       h += `<button class="rd${d === RV.day && !RV.mon ? ' on' : on ? ' in' : ''}${d === today ? ' now' : ''}${c ? '' : ' no'}${wd ? '' : ' su'}" ${d === a ? `style="grid-column:${dow + 1}"` : ''} data-a="rDay" data-k="${d}" aria-label="${new Date(d * R_D).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}: ${c ? ({ fly: 'flight', dh: 'deadhead', bed: 'layover', off: 'day off', sby: 'standby', gnd: 'ground activity', free: 'free' })[c.ic] + ' ' + esc(c.ap) : 'nothing planned'}"><b>${d - a + 1}</b>${c ? rI(c.ic, 'k-' + c.ic + (c.c ? ' c-' + c.c : '')) + `<span>${esc(c.ap)}</span>` : ''}${c?.i ? `<i class="${d > c.a && wd && d > a ? 'l' : ''}${d < c.b && wd < 6 && d < b ? ' r' : ''}"></i>` : ''}</button>`;
     }
     h += '</div></section>';
@@ -323,7 +324,7 @@ function rPanel(m) {
   if (RV.leg) { const [id, t] = RV.leg.split('|'), i = m.items.find(x => x.id === id), du = i?.duties.find(x => x.legs?.some(y => y.std === +t)), x = du?.legs.find(y => y.std === +t); if (x) return rLeg(x, du, i, m); RV.leg = null; }
   if (RV.mon && RV.mon <= rYm(m.now)) return rHist(m, RV.mon);
   let h = `<h2>${title}</h2>` + l.map(i => rItem(i, m)).join('');
-  if (!l.length) h += rCells(m).get(d)?.ic === 'bed' ? `<div class="rc"><div class="rp ron">${rI('bed')}<span><small>RON (layover)</small><b>${esc(rCells(m).get(d).ap)}</b></span></div></div>` : g.length ? '' : rCovered(m.R, d) ? `<div class="rc"><div class="rp">${rI('off', 'k-off')}<span><small>Jakarta</small><b>Day off (DO)</b></span></div></div>` : `<div class="rc"><div class="rp"><span><b>${d < rDay(m.now) ? 'No flight on this day' : 'No roster for this day'}</b><small>${d < rDay(m.now) ? 'Past days show your PIREPs.' : 'It is made by itself about a month ahead.'}</small></span></div></div>`;
+  if (!l.length) h += rCells(m).get(d)?.ic === 'bed' ? `<div class="rc"><div class="rp ron">${rI('bed')}<span><small>RON (layover)</small><b>${esc(rCells(m).get(d).ap)}</b></span></div></div>` : g.length ? '' : rOffDay(m.R, d, m.now) ? `<div class="rc"><div class="rp">${rI('off', 'k-off')}<span><small>Jakarta</small><b>Day off (DO)</b></span></div></div>` : `<div class="rc"><div class="rp"><span><b>${d < rDay(m.now) ? 'No flight on this day' : 'No roster for this day'}</b><small>${d < rDay(m.now) ? 'Past days show your PIREPs.' : 'It is made by itself about a month ahead.'}</small></span></div></div>`;
   for (const x of g) h += `<div class="rc gone"><div class="rp">${rI('free')}<span><small>${esc(x.why)}</small><b>${x.p.k === 'fly' ? x.p.duties.flatMap(y => y.legs).map(y => 'GA' + y.no).join(', ') : esc(x.p.name)}</b></span></div></div>` + (R_CAN(x, m) ? `<button class="rb line" data-a="rRestore" data-k="${esc(x.p.id)}">Restore duty</button>` : '');
   if (d >= rDay(m.now) && (g.length || !l.length)) h += '<button class="rb line" data-a="rTab" data-k="fly">Choose a flight to book</button>'; return h;
 }
