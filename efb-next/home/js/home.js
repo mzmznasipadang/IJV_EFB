@@ -23,11 +23,16 @@ const flown = () => flownAll()[0] || null;
 function loaded() { // current flight of vGIA, for the source OFP PDF
   const s = read(AIRLINES.GIA.store), f = s?.flights?.[s.cur]; return f && !f.closed && f.o ? { callsign: f.callsign, reg: f.reg, std: f.std, sta: f.sta, from: f.o.from.icao, to: f.o.to.icao, fn: f.o.from.name, tn: f.o.to.name } : null;
 }
+// SimBrief always gives the latest plan, also after the booking is cancelled. A plan that the pilot has removed in vGIA is no next flight (user, 2026-12-27)
+const dropped = o => { const s = read(AIRLINES.GIA.store); return !!o.key && !!s?.seen?.includes(o.key) && !Object.values(s.flights || {}).some(f => f.o?.rid + '/' + f.o?.gen === o.key); };
+// Next flight of the roster that is not booked yet, for the widget
+function rostered() { const now = Date.now(), R = rGet(); return R.plan.length ? rModel({ ...R, book: [] }, now).items.flatMap(i => i.duties.flatMap(d => d.legs || [])).filter(l => l.st === 'plan' && !l.dh && l.std > now).sort((a, b) => a.std - b.std)[0] || null : null; }
 function flight() {
   const o = H.ofp, join = v => { const m = sameFlight(v, o) ? o : [flown()].find(x => sameFlight(v, x)); return { ...m, ...Object.fromEntries(Object.entries(v).filter(x => x[1])) }; };
   if (useVa()) return !H.va ? null : H.va.next ? { ...join(H.va.next), st: 'Next flight', booked: true } : H.va.last ? { ...join(H.va.last), st: 'Completed' } : null;
   if (H.src === 'pdf' && loaded()) return { ...loaded(), st: 'Next flight' };
-  if (o) return { ...o, st: Date.now() < o.sta + 36e5 ? 'Next flight' : 'Completed' };
+  if (o && !dropped(o)) return { ...o, st: Date.now() < o.sta + 36e5 ? 'Next flight' : 'Completed' };
+  if (H.va?.next && VA.linked()) return { ...join(H.va.next), st: 'Next flight', booked: true }; // SimBrief has nothing to fly, vAMSYS has (loadOfp)
   const l = flown(); return l && { ...l, st: 'Completed' };
 }
 // Airline menu: the booked flight, or the SimBrief plan as long as vAMSYS is not linked
@@ -35,7 +40,7 @@ const booked = () => { if (H.src === 'pdf') return AIRLINES.GIA; const f = useVa
 
 const packOfp = j => { // the few values of a SimBrief plan that the home page needs
   const s = x => typeof x === 'string' || typeof x === 'number' ? String(x) : '', t = j.times, n = x => (+s(x) || 0) * 1000, z = x => s(x) === '' || isNaN(+s(x)) ? null : +s(x) * 60;
-  return { callsign: (s(j.atc?.callsign) || s(j.general?.icao_airline) + s(j.general?.flight_number)).toUpperCase(), reg: s(j.aircraft?.reg).replace(/^(PK)(?=\w)/, 'PK-'), std: n(t.sched_out) || n(t.est_out), sta: n(t.sched_in) || n(t.est_in), from: s(j.origin.icao_code), to: s(j.destination.icao_code), fn: s(j.origin.name), tn: s(j.destination.name), fz: z(t.orig_timezone), tz: z(t.dest_timezone) };
+  return { key: s(j.params?.request_id) + '/' + n(j.params?.time_generated), callsign: (s(j.atc?.callsign) || s(j.general?.icao_airline) + s(j.general?.flight_number)).toUpperCase(), reg: s(j.aircraft?.reg).replace(/^(PK)(?=\w)/, 'PK-'), std: n(t.sched_out) || n(t.est_out), sta: n(t.sched_in) || n(t.est_in), from: s(j.origin.icao_code), to: s(j.destination.icao_code), fn: s(j.origin.name), tn: s(j.destination.name), fz: z(t.orig_timezone), tz: z(t.dest_timezone) };
 };
 async function loadOfp(quiet) {
   const u = H.sb; if (H.src === 'va' || H.src === 'pdf') return; if (!u) { H.ofp = null; save(); draw(); return; }
@@ -46,6 +51,7 @@ async function loadOfp(quiet) {
     if (!j?.origin || !j.destination || !j.times) { const no = /unknown user/i.test(String(j?.fetch?.status || '')); if (no) H.ofp = null; throw new Error(no ? NOUSER : 'No flight plan found'); }
     H.ofp = packOfp(j); note.sb = `${H.ofp.callsign} ${H.ofp.from}–${H.ofp.to}`;
   } catch (e) { if (u !== H.sb) return; note.sb = e instanceof TypeError ? 'No connection to SimBrief' : e.message; if (!quiet) toast(note.sb); }
+  if (H.how === 'va' && !(H.ofp?.sta + 36e5 > Date.now() && !dropped(H.ofp))) { const v = await VA.load().catch(() => null); if (H.src !== 'sb') return; H.va = v; } // no plan to fly: is there a booking?
   save(); draw(); noBook();
 }
 const NOUSER = 'SimBrief does not know this user';
@@ -56,7 +62,7 @@ async function checkId() { // the vAMSYS account decides who the pilot is, whate
 // No booking (user, 2026-12-27): a pop-up once per visit, not over another page. The mark is shared with vGIA in the same tab
 async function noBook() {
   if (H.how !== 'va' || !signedIn(H) || !['va', 'sb'].includes(H.src) || sessionStorage.getItem('ijv-nobook') || document.hidden) return;
-  if (H.src === 'sb') { if (H.ofp?.sta > Date.now()) return; try { if ((await VA.load()).next) return; } catch (e) { return; } } else if (note.va !== 'Signed in' || H.va?.next) return;
+  if (H.src === 'sb') { if (!H.va || flight()?.st === 'Next flight') return; } else if (note.va !== 'Signed in' || H.va?.next) return;
   if ($('#home').inert || $('#nobook')) return; sessionStorage.setItem('ijv-nobook', '1');
   const d = document.createElement('dialog'); d.id = 'nobook'; d.setAttribute('aria-labelledby', 'nbt');
   d.innerHTML = '<h2 id="nbt">No flight booked</h2><p>Please book your flight in vAMSYS, or open Crew Roster to see your schedule. After you dispatch the flight in vAMSYS, it loads here by itself.</p><a class="p" href="https://vamsys.io/" target="_blank" rel="noopener">Book in vAMSYS</a><button type="button" data-k="r">Open Crew Roster</button><button type="button">Close</button>';
@@ -99,10 +105,17 @@ function tick() {
   const ck = [['UTC', 0], ['Jakarta', 420], [f?.from ? CITIES[f.from] || f.fn || f.from : 'Departure', zone(f?.from, f?.fz)], [f?.to ? CITIES[f.to] || f.tn || f.to : 'Destination', zone(f?.to, f?.tz)]]; // UTC and Jakarta always, each city once (user, 2026-12-27)
   $('#clocks').innerHTML = ck.filter((c, i) => ck.findIndex(x => x[0] === c[0]) === i).map(([n, m]) => clock(n, m, now, here)).join('');
 }
+const JETSVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12c0-1-1-1.700-2.200-1.700H15L10 3H8l2.300 7.300H5.500L3.800 8H2.300l1 4-1 4h1.500l1.700-2.300h4.800L8 21h2l5-7.300h4.800C21 13.700 22 13 22 12z"/></svg>';
+function empty() { // nothing to fly: signed in, and neither a booking nor a plan; a completed flight stays for 12 hours (user, 2026-12-27)
+  const f = flight(); return H.src !== 'pdf' && (!f || f.st === 'Completed' && f.sta < Date.now() - 432e5) && (useVa() ? note.va === 'Signed in' : !!H.sb && !!H.ofp);
+}
 function widget() {
-  const f = flight(), b = $('#flt'); if (!f) { b.innerHTML = `<div class="r"><span>Next flight</span><span>${esc(H.code)}</span></div><div class="e"><b>No flight loaded</b><span>${useVa() ? note.va === 'Signed in' ? 'No booking in vAMSYS' : esc(note.va || 'Tap to load your booking') : H.src === 'pdf' ? 'Tap to load your OFP PDF in vGIA' : H.sb ? esc(note.sb || 'Tap to load your SimBrief plan') : 'Tap to enter your SimBrief username'}</span></div>`; return; }
+  const f = flight(), b = $('#flt'); if (empty()) {
+    const l = rostered(), a = x => rAp(x).c || x; b.innerHTML = `<div class="r"><span>${l ? 'Next on your roster' : 'Next flight'}</span><span>${H.va ? 'Not booked' : ''}</span></div>` + (l ? `<div class="rt"><b>${esc(a(l.from))}</b>${JETSVG}<b>${esc(a(l.to))}</b></div><div class="r nm" style="text-transform:none"><span>Please book this flight in vAMSYS</span></div><div class="r tm"><div><span>Departure · ${day(l.std)}</span><b>${zt(l.std)}</b></div><div><span>Flight</span><b>GA${esc(l.no)}</b></div><div><span>Arrival</span><b>${zt(l.sta)}</b></div></div>` : '<div class="e"><b>No flight booked</b><span>Please book a flight in vAMSYS, or tap to see your Crew Roster</span></div>'); return;
+  }
+  if (!f) { b.innerHTML = `<div class="r"><span>Next flight</span><span>${esc(H.code)}</span></div><div class="e"><b>No flight loaded</b><span>${useVa() ? note.va === 'Signed in' ? 'No booking in vAMSYS' : esc(note.va || 'Tap to load your booking') : H.src === 'pdf' ? 'Tap to load your OFP PDF in vGIA' : H.sb ? esc(note.sb || 'Tap to load your SimBrief plan') : 'Tap to enter your SimBrief username'}</span></div>`; return; }
   const sec = f.block || (f.std && f.sta > f.std ? (f.sta - f.std) / 1000 : 0), m = Math.round(sec / 60);
-  b.innerHTML = `<div class="r"><span>${esc(f.callsign)}${f.reg ? ' · ' + esc(f.reg) : ''}</span><span>${f.st}</span></div>` + (f.from && f.to ? `<div class="rt"><b>${esc(f.from)}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12c0-1-1-1.700-2.200-1.700H15L10 3H8l2.300 7.300H5.500L3.800 8H2.300l1 4-1 4h1.500l1.700-2.300h4.800L8 21h2l5-7.300h4.800C21 13.700 22 13 22 12z"/></svg><b>${esc(f.to)}</b></div><div class="r nm"><span>${esc(f.fn)}</span><span>${esc(f.tn)}</span></div>` : '<div class="e"><b>Booked</b><span>Dispatch the flight in vAMSYS to see the route</span></div>') + `<div class="r tm"><div><span>Departure${f.std ? ' · ' + day(f.std) : ''}</span><b>${zt(f.std)}</b></div><div><span>Block time</span><b>${m ? Math.floor(m / 60) + 'h ' + p2(m % 60) + 'm' : '–'}</b></div><div><span>Arrival</span><b>${zt(f.sta)}</b></div></div>`;
+  b.innerHTML = `<div class="r"><span>${esc(f.callsign)}${f.reg ? ' · ' + esc(f.reg) : ''}</span><span>${f.st}</span></div>` + (f.from && f.to ? `<div class="rt"><b>${esc(f.from)}</b>${JETSVG}<b>${esc(f.to)}</b></div><div class="r nm"><span>${esc(f.fn)}</span><span>${esc(f.tn)}</span></div>` : '<div class="e"><b>Booked</b><span>Dispatch the flight in vAMSYS to see the route</span></div>') + `<div class="r tm"><div><span>Departure${f.std ? ' · ' + day(f.std) : ''}</span><b>${zt(f.std)}</b></div><div><span>Block time</span><b>${m ? Math.floor(m / 60) + 'h ' + p2(m % 60) + 'm' : '–'}</b></div><div><span>Arrival</span><b>${zt(f.sta)}</b></div></div>`;
 }
 const G = { // icon drawings, 100 x 100
   roster: '<g transform="translate(-1 22.800) scale(.107)"><path fill="none" stroke="#2666f5" stroke-width="59" d="M328 185A117.500 117.500 0 1 0 328 333"/><path fill="#2666f5" d="M463 117h62l109 286h-61zM421 232l119 103H440l-25 68h-63zM662 117h196v56H721v59h120v53H721v59h137v59H662z"/></g>',
@@ -194,7 +207,7 @@ act.theme = e => {
   if (save()) saved(); theme(); state(); };
 act.ofp = () => { flush(); if (useVa()) return loadVa(); if (H.src === 'pdf') return toast('The dispatch source is OFP PDF'); if (!H.sb) return toast('Enter your SimBrief username first'); loadOfp(); };
 act.soon = e => toast(e.dataset.n + ' is not available yet');
-act.flight = () => { const a = booked(), f = flight(); if (!useVa() && !H.sb && H.src !== 'pdf') return act.settings(); if (f && a) return a.ready ? location.assign(a.path) : toast(a.name + ' is not available yet'); useVa() ? loadVa() : loadOfp(); };
+act.flight = () => { if (empty()) return act.roster(); const a = booked(), f = flight(); if (!useVa() && !H.sb && H.src !== 'pdf') return act.settings(); if (f && a) return a.ready ? location.assign(a.path) : toast(a.name + ' is not available yet'); useVa() ? loadVa() : loadOfp(); };
 // Every change is saved at once; the plan is loaded when typing has stopped
 let wait = 0; function flush() { if (wait) { clearTimeout(wait); wait = 0; loadOfp(); } }
 function saved() { const e = $('#sv'); if (!e) return; e.textContent = 'Saved'; clearTimeout(saved.t); saved.t = setTimeout(() => { e.textContent = ''; }, 1800); }
