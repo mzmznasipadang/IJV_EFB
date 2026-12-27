@@ -24,7 +24,7 @@ const CDB_ROWS = {
 };
 const CDB_NOTE = {
   '': 'Without SID and STAR, because they follow the runway in use. Not sent to vAMSYS or SimBrief.', altn: 'Approved = in the ROM, chapters 2.2.2 and 2.2.3 (2018), which the OM-C refers to. OFP only = used by the airline in an OFP, but not in that edition. Other type = in the list, but not for this aircraft type.',
-  enroute: 'As printed in the OFPs. A code in a frame is not in the ROM (chapter 2.2.4 or a destination there).', taxi: 'Taxi fuel printed in the OFPs, all years. Time = fuel divided by 12 kg/min for the 737, 25 for the A330, 33 for the 777.', missing: 'Network = timetable of the Crew Roster, winter 2026/27. Old OFP = the last one is from before 2025.'
+  enroute: 'As printed in the OFPs. A code in a frame is not in the ROM (chapter 2.2.4 or a destination there).', taxi: 'Taxi fuel printed in the OFPs of 2026. Time = fuel divided by 12 kg/min for the 737, 25 for the A330, 33 for the 777.', missing: 'Network = timetable of the Crew Roster, winter 2026/27. Old OFP = the last one is from before 2025.'
 };
 const cdbPage = () => `<nav class="txn" aria-label="Company Routes">${CDB_TAB.map(([k, t]) => `<button class="${k === CDB.tab ? 'on' : ''}" data-a="stGo" data-k="occ/routes${k && '/' + k}"${k === CDB.tab ? ' aria-current="page"' : ''}>${t}</button>`).join('')}</nav><div class="find"><input id="cdq" type="search" value="${esc(CDB.q)}" placeholder="Airport, type, track or waypoint" aria-label="Search company routes"></div><div id="cdl" role="status"></div>`;
 function cdbShow() {

@@ -40,12 +40,12 @@ function etopsOf(f) { // ETOPS data for all pages, or null
   if (etpOnly(f)) return x.etp.length ? { ...x, rule: '', alts: [], entry: null, exit: null, pts: [] } : null;
   return !etopsOn(f) ? null : { ...x, ...(ETWIDE.test(f.type) && !x.given ? { rule: '180' } : {}), alts: etopsWindows(f, x) };
 }
-// Sets of the route from OCC, asked once for each plan. A signed OFP is not changed any more. CAN has no company OFP yet: the sets of HKG are used
+// Sets of the route from OCC, asked once for each plan. A signed OFP is not changed any more.
 async function enrLoad(f) {
   const o = f.o; if (o.enr || f.sign || f.closed || f.t.out || !HOME || !etopsWant(f) || typeof VA === 'undefined' || !VA.linked() || enrLoad.busy === o) return; enrLoad.busy = o;
   try {
-    const x = i => i === 'ZGGG' ? 'VHHH' : i, r = await fetch(`${HOME}api/enroute?from=${x(o.from.icao)}&to=${x(o.to.icao)}`, { cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key() } }); if (!r.ok) return;
-    const l = (await r.json()).sets.filter(s => etpOnly({ type: s.type }) === etpOnly(f)).map(s => ({ ...s, altn: s.altn.map(i => i === 'VHHH' && [o.from.icao, o.to.icao].includes('ZGGG') ? 'ZGGG' : i) })), had = JSON.stringify(o.pk?.era || []); o.enr = l; if (f.sign) { delete o.enr; return; }
+    const r = await fetch(`${HOME}api/enroute?from=${o.from.icao}&to=${o.to.icao}`, { cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key() } }); if (!r.ok) return;
+    const l = (await r.json()).sets.filter(s => etpOnly({ type: s.type }) === etpOnly(f)), had = JSON.stringify(o.pk?.era || []); o.enr = l; if (f.sign) { delete o.enr; return; }
     if (o.pk && l.length && !etpOnly(f) && Math.abs(f.std - Date.now()) < 1296e5) await Promise.all((etopsOf(f)?.alts || []).filter(a => ![o.from, o.to, ...o.altns, ...o.pk.era].some(p => p.icao === a.icao && p.taf)).map(async a => { // reports for alternates that SimBrief did not have
       const q = await wqMetar(a.icao).catch(() => null), [, iata = '', name = ''] = (RWYDB.match(new RegExp('^' + a.icao + '\\|.*', 'm'))?.[0] || '').split('|'); if (q && !o.pk.era.some(p => p.icao === a.icao)) o.pk.era.push({ icao: a.icao, iata, name, metar: (q.metar || '').replace(/^METAR /, ''), taf: q.taf || '', notams: null, live: q.src });
     }));
