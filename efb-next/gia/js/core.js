@@ -135,12 +135,13 @@ function header() {
     const n = nav(f), late = Math.round((n.eta - n.pta) / 6e4), t = f.o;
     mid = `<div class="apt"><b>${esc(t.from.icao)}</b><span>${f.t.out ? 'ATD ' + hm(f.t.out) : 'ETD ' + hm(f.std)}Z</span></div><button class="ib" data-a="go" data-p="map" data-t="route" aria-label="Route map">${ic('route')}</button><div class="apt"><b>${esc(t.to.icao)}</b><span>${f.t.in ? 'ATA ' + hm(f.t.in) : (n.started ? 'RETA ' : 'ETA ') + hm(n.eta)}Z</span></div>${n.started && !f.t.in && late ? `<span class="pill ${late > 0 ? 'warn' : 'ok'}">${late > 0 ? '+' : ''}${late} min</span>` : ''}`;
   }
-  const un = unread().length, av = alerts().length;
+  const un = unread().length + cnOpen(NT.d).length, av = alerts().length;
   $('#header').innerHTML = (HOME ? `<a class="ib" href="${HOME}" aria-label="IJV home">${ic('home')}</a>` : '') + `<button class="ib" data-a="panel" aria-label="Open functions">${ic('menu')}</button><button class="brand" data-a="go" data-p="flights" aria-label="Flight Manager">${LOGO()}</button>${mid}<div class="sp"></div><button class="ib" data-a="search" aria-label="Search">${ic('search')}</button><button class="ib" data-a="alerts" aria-label="Notifications">${ic('bell')}${av ? `<span class="bdg a">${av}</span>` : ''}</button><button class="ib" data-a="go" data-p="library" aria-label="Library">${ic('book')}${un ? `<span class="bdg">${un}</span>` : ''}</button><button class="ib" data-a="go" data-p="map" aria-label="Map">${ic('map')}</button>${f ? `<button class="ib" data-a="flMenu" data-id="${f.id}" aria-label="Flight actions">${ic('dots')}</button>` : ''}`;
 }
 function alerts() {
   const a = [], f = F(), un = unread().filter(d => d.crit);
   if (un.length) a.push(['library', 'Unread', `${un.length} operationally critical document${un.length > 1 ? 's' : ''} not read`]);
+  const nt = cnOpen(NT.d).length; if (nt) a.push(['library', 'NOTAM', `${nt} company NOTAM${nt > 1 ? 's' : ''} to acknowledge`]);
   if (f && !f.closed) {
     const st = acStatus(f.reg); if (st.k !== 'ok') a.push(['techlog', 'overview', `${f.reg}: ${st.t}`]); if (!f.t.out && hilCheck(f).some(x => x.k === 'bad')) a.push(['techlog', 'overview', 'The OFP does not keep the limits of the hold items']);
     const n = nav(f); if (n.state !== 'ok') a.push(['briefing', 'nav:log', n.state === 'bad' ? 'Expected landing fuel is below final reserve' : 'Expected landing fuel does not cover alternate plus final reserve']);
@@ -154,7 +155,7 @@ act.panel = () => {
   $('#panel').classList.add('on'); $('#panel .bk').focus();
 };
 act.closepanel = () => $('#panel').classList.remove('on');
-act.go = e => { if (e.dataset.close) closeDialog(); if (e.dataset.p === 'library' && e.dataset.t) { U.lib = e.dataset.t; U.libTab = null; go('library'); } else go(e.dataset.p, e.dataset.t); };
+act.go = e => { if (e.dataset.close) closeDialog(); if (e.dataset.p === 'library' && e.dataset.t) { U.lib = e.dataset.t; U.libTab = null; U.nt = 0; U.libQ = ''; go('library'); } else go(e.dataset.p, e.dataset.t); };
 act.tab = e => { go(page, e.dataset.t); };
 act.dlg = e => {
   const b = dlg && dlg[+e.dataset.i]; if (!b) return; const v = {};
@@ -200,5 +201,5 @@ function boot() {
   window.addEventListener('popstate', fromHash); window.addEventListener('online', status); window.addEventListener('offline', status);
   // closed flights stay 10 days, their AML pages and the flight history remain
   for (const [k, f] of Object.entries(S.flights)) if (f.closed && Date.now() - f.closed > 864e6) { delete S.flights[k]; if (S.view === k) S.view = null; }
-  setInterval(status, 15000); Object.values(S.flights).forEach(lsActual); fromHash(); autoStart(); docIndex();
+  setInterval(status, 15000); Object.values(S.flights).forEach(lsActual); fromHash(); autoStart(); docIndex(); ntLoad(); setInterval(() => { if (!document.hidden) ntLoad(); }, 6e5);
 }

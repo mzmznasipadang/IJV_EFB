@@ -84,13 +84,19 @@ const NOTAMS = {
   get: async () => JSON.parse(await readFile(noFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })),
   put: async d => { await writeFile(noFile() + '.tmp', JSON.stringify(d), { mode: 0o600 }); await rename(noFile() + '.tmp', noFile()); }
 };
+// which pilot has confirmed which company NOTAM, and when
+const ackFile = () => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'notam-acks.json');
+const ACKS = {
+  get: async () => JSON.parse(await readFile(ackFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })),
+  put: async d => { await writeFile(ackFile() + '.tmp', JSON.stringify(d), { mode: 0o600 }); await rename(ackFile() + '.tmp', ackFile()); }
+};
 // runway ends of OurAirports, renewed by rwyTick
 const rwFile = () => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'runways.json'); let rwys;
 const RUNWAYS = {
   get: async () => rwys ??= JSON.parse(await readFile(rwFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })),
   put: async d => { await writeFile(rwFile() + '.tmp', JSON.stringify(d)); await rename(rwFile() + '.tmp', rwFile()); rwys = d; }
 };
-const env = { ...process.env, ...(process.env.SIMBRIEF_API_KEY ? { SIMBRIEF_SIGN: t => createHash('md5').update(process.env.SIMBRIEF_API_KEY + t).digest('hex') } : {}), ROUTES, NOTAMS, RUNWAYS, SAFETY, LOGBOOK, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
+const env = { ...process.env, ...(process.env.SIMBRIEF_API_KEY ? { SIMBRIEF_SIGN: t => createHash('md5').update(process.env.SIMBRIEF_API_KEY + t).digest('hex') } : {}), ROUTES, NOTAMS, ACKS, RUNWAYS, SAFETY, LOGBOOK, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
 
 const wx = new Map(); // Node ignores the Cloudflare cache options of worker.mjs, so the weather answers are kept here
 async function weather(req) {

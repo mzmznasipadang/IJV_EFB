@@ -506,3 +506,18 @@ test('lets staff decide about a 737 that was stable at 500 ft only', async t => 
   assert.deepEqual((await ask('?id=1&mine=1', null, 'IJV0008'))[1].w, { gate: { at: Date.UTC(2026, 11, 28), ok: 1 } }); // the pilot sees neither the note nor the name
   await ask('', { id: 7, k: 'gate', note: 'Curved visual' }); assert.deepEqual([await row(7), (await ask('?gate=n'))[1].n], [['vmc', ['gate'], ['gate'], undefined], 0]); await ask('', { id: 7, k: 'gate' }); assert.equal((await ask('?gate=n'))[1].n, 1);
 });
+
+test('records when a pilot has acknowledged a company NOTAM', async t => {
+  const { default: w } = await import('./worker.mjs?acks'), t0 = Date.UTC(2026, 11, 28, 7, 15); t.mock.timers.enable({ apis: ['Date'], now: t0 }); let text = '<p>One</p>', file = null, acks = null;
+  t.mock.method(globalThis, 'fetch', async (u, o = {}) => String(u).endsWith('/pilot/notams') ? Response.json({ data: [{ id: 1, title: 'A', content: text, must_read: true }, { id: 2, title: 'B', content: 'b' }] }) : o.headers.Authorization.endsWith('-') ? new Response('', { status: 401 }) : Response.json({ data: { username: o.headers.Authorization.split('-')[1] } }));
+  const rec = (id, by, ty, reg, day) => [id, { id, by, ty, reg, in: t0 - day * 864e5 }], env = { NOTAMS: { get: async () => file && JSON.parse(file), put: async d => { file = JSON.stringify(d); } }, ACKS: { get: async () => { const a = acks && JSON.parse(acks); await new Promise(f => setImmediate(f)); return a; }, put: async d => { await new Promise(f => setImmediate(f)); acks = JSON.stringify(d); } }, SAFETY: { get: async () => ({ r: Object.fromEntries([rec(1, 'IJV0300', 'B738', 'PK-GNG', 2), rec(2, 'IJV0301', 'B77W', 'PK-GIK', 40), rec(3, 'IJV0302', 'A320', 'PK-PWA', 1)]), w: {} }), put: async () => { } }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } };
+  const ask = async (id, body, q = '') => { const r = await w.fetch(new Request('http://efb/api/notams' + q, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ackkey-' + id }, body: body && JSON.stringify(body) }), env); return [r.status, await r.json()]; };
+  let [, d] = await ask('IJV0300'); const [a, b] = d.l; assert.ok(a.v && a.v !== b.v); assert.deepEqual(d.me, {});
+  assert.deepEqual([(await ask('', { ack: 1, v: a.v }))[0], (await ask('IJV0300', { ack: 9, v: a.v }))[0], (await ask('IJV0300', { ack: 1, v: 'old' }))[0]], [403, 404, 409]);
+  assert.deepEqual(await ask('IJV0300', { ack: 1, v: a.v, at: 5, id: 'IJV0001' }), [200, { at: t0, v: a.v }]); t.mock.timers.setTime(t0 + 6e4); assert.equal((await ask('IJV0300', { ack: 1, v: a.v }))[1].at, t0); // the time of the server, the first one stays
+  await Promise.all(['IJV0301', 'IJV0302', 'IJV0303'].map(i => ask(i, { ack: 1, v: a.v }))); assert.equal(Object.keys(JSON.parse(acks)[1]).length, 4); // several pilots at the same moment
+  assert.deepEqual([(await ask('IJV0300'))[1].me, (await ask('IJV0304'))[1].me], [{ 1: [a.v, t0] }, {}]);
+  text = '<div>One </div>'; t.mock.timers.setTime(t0 + 7e5); d = (await ask('IJV0300'))[1]; assert.equal(d.l[0].v === d.me[1][0], true); // other marks, same words
+  text = '<p>Two</p>'; t.mock.timers.setTime(t0 + 14e5); d = (await ask('IJV0300'))[1]; assert.notEqual(d.l[0].v, d.me[1][0]); await ask('IJV0300', { ack: 1, v: d.l[0].v }); assert.deepEqual(JSON.parse(acks)[1].IJV0300.map(x => x[1]), [t0, t0 + 14e5]);
+  assert.equal((await ask('IJV0300', null, '?acks=1'))[0], 403); const s = (await ask('IJV0001', null, '?acks=1'))[1]; assert.deepEqual([s.fl, Object.keys(s.a[1]).length], [{ IJV0300: ['B738'] }, 4]);
+});

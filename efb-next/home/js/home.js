@@ -130,7 +130,7 @@ function apps() { // key, name, colours, drawing or logo, link or action
   const a = booked();
   return [
     { t: 'Crew Roster', c: ['#ffffff', '#ffffff'], g: G.roster, a: 'roster' },
-    ...(a ? [{ t: a.name, c: a.c, w: a.name, logo: a.logo, ...(a.ready ? { href: a.path } : { soon: a.name }) }] : []),
+    ...(a ? [{ t: a.name, c: a.c, w: a.name, logo: a.logo, bd: a.name === 'vGIA' && cnOpen(NT.d).length, ...(a.ready ? { href: a.path } : { soon: a.name }) }] : []),
     { t: 'My FOQA', n: 'Your own landings and grade', c: ['#ffffff', '#ffffff'], g: G.safety, a: 'myfoqa' },
     { t: 'Charts', c: ['#6db4ff', '#0c62dd'], g: G.charts, href: CHARTS, out: 1 }, { t: 'Settings', c: ['#66718c', '#20283f'], g: G.gear, a: 'settings' }];
 }
@@ -199,7 +199,7 @@ function show(p) {
   if (!occLeave(p)) return; if (['occ', 'mcc', 'safety'].includes(p.split('/')[0]) && !isStaff()) { p = ''; history.replaceState(null, '', location.pathname); }
   const path = p; p = p.split('/')[0]; if (p === 'myfoqa') p = 'safety'; // occ has pages below it; My FOQA stands in the frame of FOQA
   stTheme(); for (const k in SHEETS) { const e = $('#' + k), on = k === p; if (on && (e.hidden || k === 'occ' || k === 'mcc' || k === 'safety')) { SHEETS[k](path); e.hidden = false; e.querySelector('.back')?.focus(); } else e.hidden = !on; }
-  $('#home').inert = p in SHEETS; if (!(p in SHEETS)) draw(); txSeen(); txListen(); fwListen(); sfListen(); if ($('#fwb')) fwAlarm();
+  $('#home').inert = p in SHEETS; if (!(p in SHEETS)) draw(); txSeen(); txListen(); fwListen(); sfListen(); cnListen(); if ($('#fwb')) fwAlarm();
 }
 act.roster = () => { location.hash = 'roster'; };
 for (const k of ['occ', 'mcc', 'safety', 'myfoqa']) act[k] = () => { location.hash = k; };
