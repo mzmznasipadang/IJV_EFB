@@ -111,7 +111,7 @@ function occ(p) {
   if (mod === 'telex') { ED.id = ''; OM.telex = true; OM.tab = id === 'loadsheet' ? '/loadsheet' : ''; if (OM.tab && txOn()) { clearTimeout(OM.poll); OM.poll = setTimeout(omPoll, 300); } e.innerHTML = `${occTop('telex' + OM.tab, '', OM.tab ? '' : '<button class="btn p s" data-a="txNew">New telex</button>')}<div class="stm">${txPage()}</div>`; txThread(); return; } // occmap.js
   if (mod === 'otp' || mod === 'fuel') { ED.id = ''; reports(mod); return; } // reports.js
   if (mod === 'stands') { ED.id = ''; e.innerHTML = `${occTop('stands')}<div class="stm">${psPage()}</div>`; psLoad(); return; }
-  if (mod === 'routes') { ED.id = ''; CDB.tab = CDB_COL[id || ''] ? id || '' : ''; e.innerHTML = `${occTop('routes', '', '<button class="btn s" data-a="cdbPick">Import</button><input type="file" id="cdf" accept=".json,application/json" hidden>')}<div class="stm">${cdbPage()}</div>`; CDB.d ? cdbShow() : cdbLoad(); return; } // companyroutes.js
+  if (mod === 'routes') { ED.id = ''; CDB.tab = CDB_TAB.some(t => t[0] === id) ? id : ''; e.innerHTML = `${occTop('routes', '', '<button class="btn s" data-a="cdbPick">Import</button><input type="file" id="cdf" accept=".json,application/json" hidden>')}<div class="stm">${cdbPage()}</div>`; CDB.d ? cdbShow() : cdbLoad(); return; } // companyroutes.js
   if (mod === 'notams') { ED.id = ''; cnPage(id || ''); return; } // notams.js
   if (mod === 'ci') { ED.id = ''; e.innerHTML = `${occTop('ci')}<div class="stm">${ciPage()}</div>`; ciShow(); txLoad(); return; } // costindex.js
   if (mod !== 'aircraft') { ED.id = ''; e.innerHTML = `${occTop('')}<div class="stm">${omPage()}${fwPage()}</div>`; omMount(); omPanel(); acSync(); return; } // map and flights: occmap.js, warnings below them: watch.js

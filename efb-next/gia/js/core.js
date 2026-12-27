@@ -151,7 +151,7 @@ function alerts() {
 }
 act.alerts = () => { const a = alerts(); dialog('Notifications', a.length ? a.map(x => `<button class="doc" style="margin-bottom:7px" data-a="go" data-p="${x[0]}" data-t="${x[1]}" data-close="1">${esc(x[2])}</button>`).join('') : '<p class="mu">Nothing needs your attention.</p>', [['Close', '', () => { }]]); };
 act.panel = () => {
-  $('#panel').innerHTML = `<nav class="pn" aria-label="Functions"><button class="bk" data-a="closepanel">← Back to ${esc(TITLE[page])}</button>${NAV.map(([g, it]) => `<h3>${g}</h3>${it.map(([p, t, i]) => `<button class="it${p === page ? ' on' : ''}" data-a="go" data-p="${p}">${ic(i)}<span>${t}</span></button>`).join('')}`).join('')}<div style="height:16px"></div><button class="fm" data-a="go" data-p="flights">FLIGHT MANAGER</button></nav>`;
+  $('#panel').innerHTML = `<nav class="pn" aria-label="Functions"><button class="bk" data-a="closepanel">← Back to ${esc(TITLE[page])}</button>${NAV.map(([g, it]) => `<h3>${g}</h3>${it.map(([p, t, i]) => `<button class="it${p === page ? ' on' : ''}" data-a="go" data-p="${p}">${ic(i)}<span>${t}</span>${p === 'library' && unread().length + cnOpen(NT.d).length ? `<span class="bdg">${unread().length + cnOpen(NT.d).length}</span>` : ''}</button>`).join('')}`).join('')}<div style="height:16px"></div><button class="fm" data-a="go" data-p="flights">FLIGHT MANAGER</button></nav>`;
   $('#panel').classList.add('on'); $('#panel .bk').focus();
 };
 act.closepanel = () => $('#panel').classList.remove('on');

@@ -1,7 +1,7 @@
 // Company Routes (OCC, staff; user, 2026-12-27): routes, alternates, enroute / ETOPS alternates and taxi fuel read from the company OFPs, and the routes of the airline that have no OFP yet.
 // The data stands on the server only (/api/routes): database/mkroutes.py makes ijv-routes.json, Import brings it in. Loaded after occ.js; roster.js gives the airports (R_AP, R_IC) and rosterdata.js the network.
 'use strict';
-const CDB = { d: null, err: '', busy: false, tab: '', q: '', so: {} }, CDB_TAB = [['', 'Routes'], ['altn', 'Alternates'], ['enroute', 'Enroute / ETOPS'], ['taxi', 'Taxi Fuel'], ['missing', 'Routes without OFP']];
+const CDB = { d: null, err: '', busy: false, tab: '', q: '', so: {} }, CDB_TAB = [['', 'Routes'], ['altn', 'Alternates'], ['enroute', 'Enroute / ETOPS'], ['taxi', 'Taxi Fuel'], ['missing', 'Routes without OFP'], ['vamsys', 'Send to vAMSYS']];
 const cdbAp = c => { const i = R_IC[c]?.i; return `<b>${esc(c)}</b>${i ? ` <small>${esc(i)}</small>` : ''}`; }, cdbNm = n => n ? n.toLocaleString('en-US') + ' NM' : '–', cdbDay = d => d ? d.split('-').reverse().join('-') : '–', cdbSpan = (a, b) => a == null ? '–' : a === b ? String(a) : `${a} – ${b}`;
 const cdbFam = t => /^(B77|77)/.test(t) ? '777' : /^(A33|33)/.test(t) ? 'A330' : '737', CDB_FLOW = { 777: 33, A330: 25, 737: 12 }; // taxi fuel flow in kg/min, as on the tab Cost Index & Taxi
 const cdbTypes = l => [...new Set(l.map(cdbFam))].sort().join(', ');
@@ -23,11 +23,12 @@ const CDB_ROWS = {
   altn: d => { const m = new Map(d.rom.map(r => [r.to + r.altn, { ...r, ok: cdbTypes(r.types), used: '', st: 'Approved' }])); for (const a of d.alternates) { const r = m.get(a.to + a.altn); m.set(a.to + a.altn, { ...r, ...a, nm: a.nm || r?.nm, ok: r?.ok || '', used: cdbTypes(Object.keys(a.types)), st: a.rom ? 'Approved' : r ? 'Other type' : 'OFP only' }); } return [...m.values()].sort((a, b) => a.to < b.to ? -1 : a.to > b.to ? 1 : (a.nm || 0) - (b.nm || 0)); }
 };
 const CDB_NOTE = {
-  '': 'Without SID and STAR, because they follow the runway in use. Not sent to vAMSYS or SimBrief.', altn: 'Approved = in the ROM, chapters 2.2.2 and 2.2.3 (2018), which the OM-C refers to. OFP only = used by the airline in an OFP, but not in that edition. Other type = in the list, but not for this aircraft type.',
+  '': 'Without SID and STAR, because they follow the runway in use. Bookings made in the EFB use the newest one; the tab Send to vAMSYS puts it into the routes there.', altn: 'Approved = in the ROM, chapters 2.2.2 and 2.2.3 (2018), which the OM-C refers to. OFP only = used by the airline in an OFP, but not in that edition. Other type = in the list, but not for this aircraft type.',
   enroute: 'As printed in the OFPs. A code in a frame is not in the ROM (chapter 2.2.4 or a destination there).', taxi: 'Taxi fuel printed in the OFPs of 2026. Time = fuel divided by 12 kg/min for the 737, 25 for the A330, 33 for the 777.', missing: 'Network = timetable of the Crew Roster, winter 2026/27. Old OFP = the last one is from before 2025.'
 };
 const cdbPage = () => `<nav class="txn" aria-label="Company Routes">${CDB_TAB.map(([k, t]) => `<button class="${k === CDB.tab ? 'on' : ''}" data-a="stGo" data-k="occ/routes${k && '/' + k}"${k === CDB.tab ? ' aria-current="page"' : ''}>${t}</button>`).join('')}</nav><div class="find"><input id="cdq" type="search" value="${esc(CDB.q)}" placeholder="Airport, type, track or waypoint" aria-label="Search company routes"></div><div id="cdl" role="status"></div>`;
 function cdbShow() {
+  if (CDB.tab === 'vamsys') return rvShow();
   const e = $('#cdl'), d = CDB.d; if (!e) return; const none = (a, b = '') => { e.innerHTML = `<div class="card none"><b>${esc(a)}</b>${esc(b)}</div>`; };
   if (!d?.routes) return CDB.err ? none(CDB.err) : CDB.busy ? none('Loading…') : none('No company routes yet', 'Press Import and choose ijv-routes.json from the project folder database.');
   const C = CDB_COL[CDB.tab], w = CDB.q.trim().toUpperCase().split(/\s+/).filter(Boolean), iata = c => R_IC[c]?.i || '', all = CDB_ROWS[CDB.tab](d), [k, dir] = CDB.so[CDB.tab] || [-1, 1];
@@ -45,6 +46,37 @@ async function cdbImport(f) {
   if (!confirm(`Import ${j.routes.length} routes from ${j.ofps} OFPs, file of ${cdbDay(j.made)}?${CDB.d?.routes ? ` They replace the ${CDB.d.routes.length} routes of ${cdbDay(CDB.d.made)}.` : ''}`)) return;
   try { CDB.d = await cdbAsk(JSON.stringify(j)); CDB.err = ''; toast('Company routes imported'); } catch (e) { alert('Not imported. ' + e.message); } cdbShow();
 }
+// Send to vAMSYS (user, 2026-12-28): company route and cost index for pilots who book in vAMSYS itself. Same choice as for a booking in the EFB: the newest OFP of the city pair, the own type first; the 737 decides when a flight is open for both.
+// One route in vAMSYS serves all types on it, so a cost index is sent only when every type has the same one; otherwise the value of the aircraft counts
+const RVS = { d: null, err: '', busy: false, run: false, off: new Set(), on: new Set(), res: new Map(), all: false }, rvWide = t => /^(A33|B77)/.test(t);
+function rvNext(r) {
+  const T = r.t.filter(t => CI_TYPE.some(c => c[0] === t)); if (!T.length || T.includes('A345')) return null; const nar = T.some(t => !rvWide(t)), l = CDB.d.routes.filter(x => x.from === r.from && x.to === r.to && rvWide(x.type) !== nar).sort((a, b) => T.includes(b.type) - T.includes(a.type) || (a.last < b.last ? 1 : -1))[0]; if (!l) return null;
+  const cis = [...new Set(r.t.map(t => { const c = CI_TYPE.find(x => x[0] === t); return !c || c[1] !== 'CI' ? '' : String(CI_ROUTE.find(x => x[0] === t && x[1] === r.from && x[2] === r.to)?.[5] || c[4]); }))], ci = cis.length === 1 ? cis[0] : '', n = {}; if (l.route.toUpperCase() !== r.route.toUpperCase().replace(/\s+/g, ' ')) n.route = l.route; if (ci && ci !== r.ci) n.ci = ci;
+  return { n, l, ci, same: !Object.keys(n).length, over: !!(n.route && r.route || n.ci && r.ci) };
+}
+const rvList = () => RVS.d.r.map(r => ({ r, x: rvNext(r) })).filter(y => y.x), rvPick = y => !RVS.off.has(y.r.id) && (!y.x.over || RVS.on.has(y.r.id));
+function rvShow() {
+  const e = $('#cdl'); if (!e) return; const none = (a, b = '') => { e.innerHTML = `<div class="card none"><b>${esc(a)}</b>${esc(b)}</div>`; }; if (RVS.err) return none(RVS.err); if (!CDB.d?.routes) return none(CDB.busy ? 'Loading…' : CDB.err || 'No company routes yet'); if (!RVS.d) { none('Reading the routes of vAMSYS…', ' This can take a minute.'); return rvLoad(); }
+  const all = rvList(), w = CDB.q.trim().toUpperCase().split(/\s+/).filter(Boolean), l = all.filter(y => (!y.x.same || RVS.res.has(y.r.id)) && w.every(k => [y.r.cs, y.r.from, y.r.to, R_IC[y.r.from]?.i, R_IC[y.r.to]?.i, ...y.r.t].join(' ').includes(k))), todo = all.filter(y => !y.x.same), n = todo.filter(rvPick).length, over = todo.filter(y => y.x.over), top = e.querySelector('.tw')?.scrollLeft || 0, was = (o, v) => o ? `<small class="rvo">${esc(o)}</small>` : '<small class="rvo">Empty</small>';
+  e.innerHTML = `<div class="card tw srt"><p style="white-space:normal">${RVS.d.r.length} current Garuda flights in vAMSYS, ${all.length} with a company route, ${all.length - todo.length} already the same. ${over.length} hold another route or cost index: these are only sent when you tick them.</p><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">${RVS.run ? '<button class="btn" data-a="rvStop">Stop</button>' : RVS.d.write ? `<button class="btn p" data-a="rvSend"${n ? '' : ' disabled'}>Send ${n} to vAMSYS</button>${over.length ? `<button class="btn" data-a="rvOver">${over.every(rvPick) ? 'Leave out' : 'Tick'} the ${over.length} with other values</button>` : ''}` : '<b>Changes are switched off on the server.</b>'}<span id="rvs" role="status"></span></div>
+<table><thead><tr><th aria-label="Send"></th><th>Flight</th><th>From</th><th>To</th><th>Types</th><th>Route</th><th>Cost index</th><th>Status</th></tr></thead><tbody>${l.map(y => { const { r, x } = y, s = RVS.res.get(r.id); return `<tr><td>${x.same ? '' : `<input type="checkbox" data-rv="${r.id}" aria-label="Send ${esc(r.cs)}"${rvPick(y) ? ' checked' : ''}${RVS.run ? ' disabled' : ''}>`}</td><td><b>${esc(r.cs)}</b></td><td>${cdbAp(r.from)}</td><td>${cdbAp(r.to)}</td><td>${esc(r.t.join(', '))}</td><td><span class="rtx">${x.n.route ? `${esc(x.n.route)}${was(r.route)}` : 'No change'}</span></td><td>${x.n.ci ? `<b>${x.n.ci}</b>${was(r.ci)}` : r.ci || '–'}</td><td style="white-space:normal">${s ? `<span class="pill ${s === 'Sent' ? 'ok' : 'bad'}">${esc(s)}</span>` : x.over ? 'Replaces' : 'New'}</td></tr>`; }).join('')}</tbody></table>${l.length ? '' : '<p>Nothing to send.</p>'}</div>`; e.querySelector('.tw').scrollLeft = top;
+}
+async function rvAsk(body) {
+  const r = await fetch('api/route-values', { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key(), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }), j = await r.json().catch(() => null);
+  if (!r.ok || !j) throw Object.assign(new Error({ changed: 'Changed in vAMSYS in the meantime', 'read only': 'Changes are switched off', 'staff only': 'The server did not accept your staff sign-in' }[j?.error] || 'No answer from vAMSYS'), { busy: j?.error === 'loading' }); return j;
+}
+const rvWait = ms => new Promise(f => setTimeout(f, ms)), rvTry = async f => { for (let i = 0; ; i++) try { return await f(); } catch (e) { if (!e.busy || i > 3) throw e; await rvWait(20000); } };
+async function rvLoad() { if (RVS.busy) return; if (H.how !== 'va') { RVS.err = 'This works in the online EFB only.'; return rvShow(); } RVS.busy = true; try { RVS.d = await rvTry(() => rvAsk()); } catch (e) { RVS.err = e.message; } RVS.busy = false; if (CDB.tab === 'vamsys') rvShow(); }
+async function rvSend() {
+  const l = rvList().filter(y => !y.x.same && rvPick(y)), k = l.filter(y => y.x.over).length; if (RVS.run || !l.length || !confirm(`Send the company route and cost index of ${l.length} flights to vAMSYS?${k ? ` ${k} of them replace other values.` : ''}\n\nThey apply to every pilot who books these flights. Keep this page open until it is finished.`)) return;
+  let ok = 0, i = 0; RVS.run = true; RVS.res.clear(); rvShow(); const say = t => { const e = $('#rvs'); if (e) e.textContent = t; };
+  for (const { r, x } of l) {
+    if (!RVS.run) break; say(`${++i} of ${l.length}: ${r.cs}`); try { const j = await rvTry(() => rvAsk({ id: r.id, now: { route: r.route, ci: r.ci }, next: x.n })); Object.assign(r, j.now); const left = j.why || (rvNext(r).same ? '' : 'Not taken over'); RVS.res.set(r.id, left ? 'Refused: ' + left : 'Sent'); if (!left) ok++; } catch (e) { RVS.res.set(r.id, 'Not sent: ' + e.message); }
+    if (CDB.tab === 'vamsys' && i % 10 === 0) { rvShow(); say(`${i} of ${l.length}`); } await rvWait(1000);
+  }
+  RVS.run = false; rvShow(); say(`${ok} of ${l.length} flights sent.${ok < i ? ' Look at the lines in red.' : ''}`);
+}
+document.addEventListener('change', ev => { const id = +ev.target.dataset?.rv; if (!id) return; if (ev.target.checked) { RVS.off.delete(id); RVS.on.add(id); } else { RVS.on.delete(id); RVS.off.add(id); } rvShow(); $(`[data-rv="${id}"]`)?.focus({ preventScroll: true }); });
 document.addEventListener('input', ev => { if (ev.target.id === 'cdq') { CDB.q = ev.target.value; cdbShow(); } });
 document.addEventListener('change', ev => { const t = ev.target; if (t.id === 'cdf' && t.files[0]) { const f = t.files[0]; t.value = ''; cdbImport(f); } });
-const CDB_ACT = { cdbSort: b => { const i = +b.dataset.k, o = CDB.so[CDB.tab]; CDB.so[CDB.tab] = [i, o?.[0] === i ? -o[1] : 1]; cdbShow(); $(`#cdl th button[data-k="${i}"]`)?.focus({ preventScroll: true }); }, cdbPick: () => $('#cdf').click() };
+const CDB_ACT = { rvSend, rvStop: () => { RVS.run = false; }, rvOver: () => { const l = rvList().filter(y => y.x.over && !y.x.same), all = l.every(rvPick); for (const { r } of l) { if (all) { RVS.on.delete(r.id); } else { RVS.on.add(r.id); RVS.off.delete(r.id); } } rvShow(); }, cdbSort: b => { const i = +b.dataset.k, o = CDB.so[CDB.tab]; CDB.so[CDB.tab] = [i, o?.[0] === i ? -o[1] : 1]; cdbShow(); $(`#cdl th button[data-k="${i}"]`)?.focus({ preventScroll: true }); }, cdbPick: () => $('#cdf').click() };

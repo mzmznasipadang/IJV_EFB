@@ -236,6 +236,15 @@ async function enroute(req, env, url) {
 // Every pilot confirms each NOTAM (user, 2026-12-28): env.ACKS holds { NOTAM: { IJV ID: [[version, time of the server], ...] } }. The version goes over the words only, so a changed text must be confirmed again, a new picture not; the first time of a version stays
 const noVer = n => { let h = 5381; for (const c of `${n.title} ${n.content} ${n.url}`.replace(/<[^>]*>|&nbsp;/g, ' ').replace(/\s+/g, ' ')) h = (h * 33 ^ c.codePointAt(0)) >>> 0; return h.toString(36); };
 let ackJob = Promise.resolve();
+// Mark as read in vAMSYS counts here too (user, 2026-12-28), for each pilot with the own key, asked at most every 2 min. vAMSYS gives no time, so the entry [version, time, 'va'] holds when the EFB has seen it. Only when the pilot has no entry for the NOTAM yet: after a changed text vAMSYS still says read. Taken back in vAMSYS = taken back here
+const noSeen = new Map(), noRead = async (env, d, who, l) => {
+  noSeen.set(who.id, Date.now()); if (!env.ACKS) return; const on = new Map(l.map(n => [+n.id, n.is_read === true]));
+  await (ackJob = ackJob.catch(() => { }).then(async () => {
+    const a = await env.ACKS.get() || {}; let ch = false;
+    for (const n of d.l) { if (!on.has(n.id)) continue; const x = a[n.id]?.[who.id]; if (on.get(n.id)) { if (!x?.length) { (a[n.id] ??= {})[who.id] = [[noVer(n), Date.now(), 'va']]; ch = true; } } else if (x?.some(y => y[2])) { a[n.id][who.id] = x.filter(y => !y[2]); if (!a[n.id][who.id].length) delete a[n.id][who.id]; ch = true; } }
+    if (ch) await env.ACKS.put(a);
+  }));
+};
 const noSend = async (env, d, who) => { const a = await env.ACKS?.get() || {}, me = {}; for (const n of d.l) { const x = a[n.id]?.[who.id]?.at(-1); if (x) me[n.id] = x; } return json(JSON.stringify({ ...d, l: d.l.map(n => ({ ...n, v: noVer(n) })), me }), 200, 'no-store'); };
 async function noAcks(env) { // for staff: who has confirmed what, and which pilots have flown our types in the last 30 days
   const fl = {}, day = Date.now() - 2592e6; if (env.VAMSYS_OPS_ID && !names.size) try { await usersNeed(env, [0]); } catch { }
@@ -250,15 +259,18 @@ async function coNotams(req, env, url) {
       const b = await req.json().catch(() => null);
       if (b?.ack) {
         if (!env.ACKS) return stop(503, 'not set up'); const n = d.l.find(x => x.id === b.ack), v = n && noVer(n); if (!n) return stop(404, 'unknown'); if (b.v !== v) return stop(409, 'changed'); let at = 0;
-        await (ackJob = ackJob.catch(() => { }).then(async () => { const a = await env.ACKS.get() || {}, l = (a[n.id] ??= {})[who.id] ??= [], o = l.find(x => x[0] === v); if (o) { at = o[1]; return; } at = Date.now(); l.push([v, at]); if (l.length > 20) l.shift(); await env.ACKS.put(a); })); return json(JSON.stringify({ at, v }), 200, 'no-store');
+        await (ackJob = ackJob.catch(() => { }).then(async () => { const a = await env.ACKS.get() || {}, l = (a[n.id] ??= {})[who.id] ??= [], o = l.find(x => x[0] === v && !x[2]); if (o) { at = o[1]; return; } at = Date.now(); l.push([v, at]); if (l.length > 20) l.shift(); await env.ACKS.put(a); })); return json(JSON.stringify({ at, v }), 200, 'no-store');
       }
       if (!who.ok) return stop(403, 'staff only'); const s = b?.set, ok = (l, re, n) => Array.isArray(l) && l.length <= n && l.every(x => re.test(x)); if (!d.l.some(n => n.id === b?.id) || s && !(ok(s.types, /^[A-Z0-9]{4}$/, 12) && ok(s.ap, /^[A-Z]{4}$/, 24) && ok(s.flt, /^[A-Z]{3}\d{1,4}[A-Z]?$/, 24))) return stop(400, 'bad request');
       if (s) d.set[b.id] = { show: !!s.show, types: s.types, ap: s.ap, flt: s.flt, by: who.id }; else delete d.set[b.id]; await env.NOTAMS.put(d); return noSend(env, d, who);
     }
-    if (Date.now() - d.at > 6e5) try {
+    if (Date.now() - d.at > 6e5 || Date.now() - (noSeen.get(who.id) || 0) > 12e4) try {
       const r = await fetch(VAMSYS + '/api/v3/pilot/notams', { headers: { Authorization: req.headers.get('Authorization'), Accept: 'application/json' } }), l = r.ok ? (await r.json()).data : null; if (!Array.isArray(l) || !l.length) throw new Error('status ' + r.status);
+      if (Date.now() - d.at > 6e5) {
       const now = l.map(n => ({ id: +n.id, title: String(n.title || ''), content: String(n.content || '').slice(0, 20000), url: /^https:\/\//.test(n.url) ? n.url : '', tag: n.tag || '', priority: n.priority || '', must_read: !!n.must_read, start_showing: n.start_showing, stop_showing: n.stop_showing, created_at: n.created_at }));
       d = await env.NOTAMS.get() || d; d.l = [...now, ...d.l.filter(o => !now.some(n => n.id === o.id)).map(o => ({ ...o, gone: o.gone || Date.now() }))]; d.at = Date.now(); await env.NOTAMS.put(d);
+      }
+      await noRead(env, d, who, l);
     } catch (e) { console.log('company notams', e.message); if (!d.at) return stop(502, 'no data'); }
     return noSend(env, d, who);
   } catch (e) { return stop(500, 'no data'); }
@@ -272,6 +284,24 @@ async function companyRoutes(req, env) {
     if (!b || !/^\d{4}-\d\d-\d\d$/.test(b.made) || L.some(k => !Array.isArray(b[k])) || !b.routes.length || b.routes.some(r => !ap(r?.from) || !ap(r.to) || typeof r.route !== 'string') || !Array.isArray(b.romEnroute)) return stop(400, 'bad request');
     const d = { made: b.made, ofps: +b.ofps || 0, by: who.id, at: Date.now(), romEnroute: b.romEnroute.filter(ap), ...Object.fromEntries(L.map(k => [k, b[k]])), load: Array.isArray(b.load) ? b.load : [] }; await env.ROUTES.put(d); console.log('company routes', who.id, d.routes.length); return json(JSON.stringify(d), 200, 'no-store');
   } catch (e) { return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
+// Company route and cost index in the routes of vAMSYS (user, 2026-12-28), staff only. GET: the current Garuda routes with what vAMSYS holds. POST { id, now, next }: one route, only these two fields, only when vAMSYS still holds what the staff member has seen
+const rvOf = x => ({ route: String(x.route || '').trim(), ci: x.cost_index == null ? '' : String(x.cost_index) });
+async function routeVals(req, env) {
+  if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up'); let why = '';
+  try {
+    const who = await pilot(req, env); if (!who.ok) return stop(403, 'staff only'); const write = env.VAMSYS_WRITE === 'on';
+    if (req.method === 'POST') {
+      if (!write) return stop(503, 'read only'); const b = await req.json().catch(() => null), n = b?.next, put = {}, id = +b?.id;
+      if (!Number.isInteger(id) || id < 1 || !b.now || !n || n.route !== undefined && !/^[A-Z0-9 \/+]{2,1500}$/.test(n.route) || n.ci !== undefined && !/^\d{1,3}$/.test(n.ci)) return stop(400, 'bad request'); if (n.route !== undefined) put.route = n.route; if (n.ci !== undefined) put.cost_index = n.ci; if (!Object.keys(put).length) return stop(400, 'bad request');
+      const one = async () => { const j = await opsGet(env, '/routes/' + id); return j.data || j; }, x = await one(), v = rvOf(x); if (!/^GIA/i.test(x.callsign || '')) return stop(400, 'bad request'); if (v.route !== b.now.route || v.ci !== b.now.ci) return stop(409, 'changed');
+      try { await opsGet(env, '/routes/' + id, put); } catch (e) { if (/^status (429|5\d\d)$/.test(e.message) && !/^500/.test(e.why || '')) throw e; why = e.why || e.message; }
+      console.log('route', x.callsign, who.id, why); const now = why ? v : rvOf(await one()); if (SCH.v?.has(id)) SCH.v.set(id, now); return json(JSON.stringify({ now, why }), 200, 'no-store');
+    }
+    if (!SCH.v || Date.now() - SCH.at > 6e5) await (SCH.run ||= schRead(env).finally(() => { SCH.run = null; })); await fleetLoad(env);
+    const ty = {}; for (const [i, a] of P.ac) if (!a.fh) (ty[P.fleet.get(i)] ??= new Set()).add(a.type);
+    return json(JSON.stringify({ write, at: SCH.at, r: SCH.r.filter(x => !/H$/.test(x.cs)).map(x => ({ id: x.id, cs: x.cs, from: x.from, to: x.to, t: [...new Set(x.f.flatMap(f => [...(ty[f] || [])]))].sort(), ...SCH.v.get(x.id) })) }), 200, 'no-store');
+  } catch (e) { console.error('route values', e.message); return /^status (429|5\d\d)$/.test(e.message) ? stop(503, 'loading') : stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
 }
 async function taxiTimes(req, env) {
   if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
@@ -759,12 +789,12 @@ async function amlShared(req, env) {
 const SCH = { at: 0, bad: 0, r: null, run: null, ap: new Map() }, DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 async function schRead(env) {
   const all = async (path, f) => { for (let c = '', i = 0; i < 60; i++) { const j = await opsGet(env, path + 'page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : '')); (j.data || []).forEach(f); c = j.meta?.next_cursor; if (!c) return; } throw new Error('too many'); };
-  const ap = new Map(), r = [], t = x => String(x || '').match(/(\d\d:\d\d)(:\d\d)?/)?.[1] || '', mins = x => { const m = /^(\d+):(\d\d)/.exec(x || ''); return m ? +m[1] * 60 + +m[2] : 0; }; /* most routes of vAMSYS have no arrival time */ await all('/airports?', a => ap.set(a.id, String(a.icao || '').toUpperCase()));
+  const ap = new Map(), v = new Map(), r = [], t = x => String(x || '').match(/(\d\d:\d\d)(:\d\d)?/)?.[1] || '', mins = x => { const m = /^(\d+):(\d\d)/.exec(x || ''); return m ? +m[1] * 60 + +m[2] : 0; }; /* most routes of vAMSYS have no arrival time */ await all('/airports?', a => ap.set(a.id, String(a.icao || '').toUpperCase()));
   await all('/routes?filter[hidden]=false&', x => {
-    const cs = String(x.callsign || '').toUpperCase(), fn = String(x.flight_number || '').toUpperCase(), from = ap.get(x.departure_id), to = ap.get(x.arrival_id); if (x.hidden || !from || !to || !/^GIA/.test(cs) && !/^GA ?\d/.test(fn)) return;
+    const cs = String(x.callsign || '').toUpperCase(), fn = String(x.flight_number || '').toUpperCase(), from = ap.get(x.departure_id), to = ap.get(x.arrival_id); if (x.hidden || !from || !to || !/^GIA/.test(cs) && !/^GA ?\d/.test(fn)) return; v.set(x.id, rvOf(x));
     r.push({ id: x.id, cs: cs || 'GIA' + fn.replace(/\D/g, ''), from, to, dep: t(x.departure_time), arr: t(x.arrival_time), days: (x.service_days || []).map(d => DAYS.indexOf(String(d).toLowerCase()) + 1).filter(Boolean).join(''), a: String(x.start_date || '').slice(0, 10), z: String(x.end_date || '').slice(0, 10), f: (x.fleet_ids || []).map(Number), fl: x.altitude || 0, len: mins(x.flight_length), nm: +x.flight_distance || 0 });
   });
-  const used = new Set(r.flatMap(x => [x.from, x.to])); Object.assign(SCH, { r, ap, ids: Object.fromEntries([...ap].filter(([, i]) => used.has(i)).map(([k, i]) => [i, k])), at: Date.now() });
+  const used = new Set(r.flatMap(x => [x.from, x.to])); Object.assign(SCH, { r, v, ap, ids: Object.fromEntries([...ap].filter(([, i]) => used.has(i)).map(([k, i]) => [i, k])), at: Date.now() });
 }
 const rawReg = r => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function schedule(req, env, now) { // now: the pilot misses a flight or an aircraft, so read again when the list is older than 10 min (staff may just have changed the route)
@@ -852,6 +882,7 @@ export default {
     if (url.pathname === '/api/logbook') return req.method === 'GET' ? logbook(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/safety') return req.method === 'GET' || req.method === 'POST' ? safety(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/routes') return req.method === 'GET' || req.method === 'POST' ? companyRoutes(req, env) : stop(405, 'bad request');
+    if (url.pathname === '/api/route-values') return req.method === 'GET' || req.method === 'POST' ? routeVals(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/notams') return req.method === 'GET' || req.method === 'POST' ? coNotams(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/enroute') return req.method === 'GET' ? enroute(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/runways') { const d = req.method === 'GET' && await env.RUNWAYS?.get(); return d ? json(JSON.stringify(d), 200, 'public, max-age=3600') : stop(404, 'no data'); }

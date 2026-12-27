@@ -14,7 +14,7 @@ const cnRule = (n, set) => set?.[n.id] || CN_SET[n.id] || cnAuto(n);
 const cnTime = s => s ? Date.parse(s) || 0 : 0, cnOver = (n, at = Date.now()) => !!n.gone || !!cnTime(n.stop_showing) && cnTime(n.stop_showing) < at;
 const cnFor = r => [r.types.map(t => CN_TYPES[t] || t).join(', '), r.ap.join(', '), r.flt.join(', ')].filter(Boolean).join(' · ') || 'All flights';
 // Confirmed by the pilot (user, 2026-12-28): every valid NOTAM that is not for another airline. The server keeps the time; d.me = { NOTAM: [version, time] } of the pilot who asks
-const cnMine = (n, set) => cnRule(n, set).show || !cnAuto(n).other, cnAck = (n, d) => { const x = d?.me?.[n.id]; return x && x[0] === n.v ? x[1] : 0; };
+const cnMine = (n, set) => cnRule(n, set).show || !cnAuto(n).other, cnAck = (n, d) => { const x = d?.me?.[n.id]; return x && x[0] === n.v ? x[1] : 0; }, cnVa = (n, d) => cnAck(n, d) && d.me[n.id][2] ? 1 : 0; // 1 = marked as read in vAMSYS, which gives no time
 const cnOpen = d => d ? d.l.filter(n => cnMine(n, d.set) && !cnOver(n) && !cnAck(n, d) && cnTime(n.start_showing) <= Date.now()) : [];
 const NT = { d: null, at: 0, err: '', job: null, path: typeof PAGES === 'undefined' ? 'api/notams' : '../api/notams' };
 function cnData(force) { // kept for 10 min
@@ -35,7 +35,7 @@ async function cnLoad(f) { // vGIA: bulletins of the flight, kept with it until 
   if (f.closed || f.t?.out || f.pirep || typeof VA === 'undefined' || !VA.linked() || cnLoad.busy || Date.now() - (cnLoad.at?.[f.id + f.o.gen] || 0) < 18e5) return; cnLoad.busy = true;
   try {
     const d = await cnData(), w = { type: f.type, cs: f.callsign, ap: [f.o.from.icao, f.o.to.icao, ...f.o.altns.map(a => a.icao)], std: f.std };
-    const l = d.l.filter(n => cnFits(n, d.set, w)).sort((a, b) => b.id - a.id).slice(0, 15).map(n => { const x = cnText(n.content); return { id: n.id, t: n.title, x: (x.text + (n.url ? '\n' + n.url : '')).slice(0, 5000), at: cnTime(n.start_showing) || cnTime(n.created_at), to: cnTime(n.stop_showing), who: cnFor(cnRule(n, d.set)), m: n.must_read ? 1 : 0, pic: x.pics.length, v: n.v, ok: cnAck(n, d) }; });
+    const l = d.l.filter(n => cnFits(n, d.set, w)).sort((a, b) => b.id - a.id).slice(0, 15).map(n => { const x = cnText(n.content); return { id: n.id, t: n.title, x: (x.text + (n.url ? '\n' + n.url : '')).slice(0, 5000), at: cnTime(n.start_showing) || cnTime(n.created_at), to: cnTime(n.stop_showing), who: cnFor(cnRule(n, d.set)), m: n.must_read ? 1 : 0, pic: x.pics.length, v: n.v, ok: cnAck(n, d), ...(cnVa(n, d) ? { va: 1 } : {}) }; });
     (cnLoad.at ??= {})[f.id + f.o.gen] = Date.now(); if (JSON.stringify(f.cb) !== JSON.stringify(l)) { f.cb = l; save(); render(); }
   } catch (e) { (cnLoad.at ??= {})[f.id + f.o.gen] = Date.now() - 15e5; /* again after 5 min */ } finally { cnLoad.busy = false; }
 }

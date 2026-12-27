@@ -254,7 +254,7 @@ function bpEnd(f) {
 // Company Bulletin: company NOTAMs of vAMSYS that fit this flight, last pages (user, 2026-12-28; conotam.js)
 function bpCo(f) {
   if (!f.cb?.length) return []; const d = ms => ms ? dmy(ms) : '';
-  return bpFlow('bpt bpw bco', 'COMPANY BULLETIN', f, [['<p class="c b">COMPANY BULLETIN<br>NOTAMS OF THE COMPANY FOR THIS FLIGHT</p>', 1], ...f.cb.flatMap(n => [[`<hr><b>${n.id} : ${esc(n.t.toUpperCase())}</b><p>${esc(n.who.toUpperCase())}${n.m ? ' - MUST READ' : ''}${n.ok ? ` - ACKNOWLEDGED ${d(n.ok)} ${hm(n.ok).replace(':', '')}Z` : n.v ? ' - NOT ACKNOWLEDGED' : ''} - FROM ${d(n.at)} ${n.to ? 'TO ' + d(n.to) : 'UNTIL FURTHER NOTICE'}</p><hr>`, 1], ...n.x.split('\n').map(l => `<pre>${esc(wrapT(l, 84, l.startsWith('- ') ? '  ' : '').join('\n'))}</pre>`), `<pre>${n.pic ? '(PICTURES OF THIS NOTAM: SEE vAMSYS)\n' : ''} </pre>`])]);
+  return bpFlow('bpt bpw bco', 'COMPANY BULLETIN', f, [['<p class="c b">COMPANY BULLETIN<br>NOTAMS OF THE COMPANY FOR THIS FLIGHT</p>', 1], ...f.cb.flatMap(n => [[`<hr><b>${n.id} : ${esc(n.t.toUpperCase())}</b><p>${esc(n.who.toUpperCase())}${n.m ? ' - MUST READ' : ''}${n.ok && n.va ? ' - READ IN VAMSYS' : n.ok ? ` - ACKNOWLEDGED ${d(n.ok)} ${hm(n.ok).replace(':', '')}Z` : n.v ? ' - NOT ACKNOWLEDGED' : ''} - FROM ${d(n.at)} ${n.to ? 'TO ' + d(n.to) : 'UNTIL FURTHER NOTICE'}</p><hr>`, 1], ...n.x.split('\n').map(l => `<pre>${esc(wrapT(l, 84, l.startsWith('- ') ? '  ' : '').join('\n'))}</pre>`), `<pre>${n.pic ? '(PICTURES OF THIS NOTAM: SEE vAMSYS)\n' : ''} </pre>`])]);
 }
 
 // ---- the package ----
