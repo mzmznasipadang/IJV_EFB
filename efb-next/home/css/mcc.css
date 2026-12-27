@@ -81,3 +81,5 @@
 .ssb{display:flex;gap:4px;overflow-x:auto;flex:none;padding:6px 12px;background:var(--card2);border-bottom:1px solid var(--line)}.staff .ssb button{padding:5px 12px;border-radius:3px;font-size:13px;font-weight:600;white-space:nowrap;color:var(--mu)}.staff .ssb .on{background:var(--card);color:var(--tx);box-shadow:inset 0 0 0 1px var(--line)}
 .rpm{display:inline-flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}.rpm i{width:110px;height:8px;border-radius:0 4px 4px 0;background:linear-gradient(90deg,var(--lk) var(--k),var(--line) var(--k))}
 .mch h1:has(+.stt)~.stt{margin-left:auto}
+/* messages of FOQA to the pilot */
+.fqs{border:1px solid var(--line);border-left-width:4px;border-radius:4px;padding:10px 14px;margin-top:10px}.fqs.new{border-left-color:var(--lk)}.fqs p{margin:0}.fqt{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;max-width:80ch;line-height:1.5}.fqw{display:grid;gap:10px;max-width:760px}.fqw label{display:grid;gap:4px;font-weight:600}.fqw select{justify-self:start}.fqw textarea{width:100%;box-sizing:border-box;font:inherit;font-weight:400;line-height:1.5;padding:8px 10px;resize:vertical}.fqw p{margin:0}

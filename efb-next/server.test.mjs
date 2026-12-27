@@ -507,6 +507,21 @@ test('lets staff decide about a 737 that was stable at 500 ft only', async t => 
   await ask('', { id: 7, k: 'gate', note: 'Curved visual' }); assert.deepEqual([await row(7), (await ask('?gate=n'))[1].n], [['vmc', ['gate'], ['gate'], undefined], 0]); await ask('', { id: 7, k: 'gate' }); assert.equal((await ask('?gate=n'))[1].n, 1);
 });
 
+test('sends messages of FOQA staff to the pilot of a PIREP', async t => {
+  const { default: w } = await import('./worker.mjs?foqamsg'); let now = Date.UTC(2026, 11, 28, 9); t.mock.timers.enable({ apis: ['Date'], now });
+  t.mock.method(globalThis, 'fetch', async (u, o = {}) => String(u).endsWith('/pilot/profile') ? Response.json({ data: { username: o.headers.Authorization.split('-')[1] } }) : String(u).endsWith('/oauth/token') ? Response.json({ access_token: 'k', expires_in: 86400 }) : Response.json({ data: [] }));
+  const rec = (id, by) => ({ id, by, cs: 'GIA' + id, in: now - id * 6e4, ty: 'B738', reg: 'PK-GNG', st: 'rejected', ap: { s: 'na', c: [] }, fi: [], ev: [] }), d = { r: { 1: rec(1, 'IJV0008'), 2: rec(2, 'IJV0009') }, w: {} }; let saved = 0;
+  const env = { VAMSYS_OPS_ID: '1', VAMSYS_OPS_SECRET: 's', SAFETY: { get: async () => d, put: async (x, s) => { saved += s; } }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } }, ask = async (id, q, body) => { const r = await w.fetch(new Request('http://efb/api/safety' + q, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer msgkey-' + id }, body: body && JSON.stringify(body) }), env); return [r.status, r.ok && await r.json()]; };
+  assert.deepEqual([(await ask('IJV0008', '', { id: 1, s: 'inf', text: 'hello' }))[0], (await ask('IJV0008', '?mine=1', { id: 1, s: 'inf', text: 'hello' }))[0], (await ask('IJV0001', '', { id: 1, s: 'x', text: 'hello' }))[0], (await ask('IJV0001', '', { id: 1, s: 'rej', text: ' ' }))[0], (await ask('IJV0001', '', { id: 5, s: 'rej', text: 'hello' }))[0], d.m, saved], [403, 404, 400, 400, 404, undefined, 0]);
+  const [, a] = await ask('IJV0001', '', { id: 1, s: 'rej', text: ' Wrong  aircraft.\n\n\n\nPlease fly it again. ' }); assert.deepEqual(a, { m: [{ at: now, s: 'rej', t: 'Wrong aircraft.\n\nPlease fly it again.', by: 'IJV0001' }] });
+  await ask('IJV0001', '', { id: 1, s: 'inf', text: 'x'.repeat(2000) }); assert.deepEqual([d.m[1][1].at, d.m[1][1].t.length], [now + 1, 1000]); // never the same time twice
+  const [, mine] = await ask('IJV0008', '?msg=1&mine=1'); assert.deepEqual([mine.rows.length, mine.rows[0].id, 'by' in mine.rows[0].m[0], (await ask('IJV0008', '?msg=n&mine=1'))[1], (await ask('IJV0009', '?msg=1&mine=1'))[1], (await ask('IJV0008', '?msg=1'))[0]], [1, 1, false, { n: 2 }, { rows: [] }, 403]); // no name of the staff member, nothing of other pilots
+  assert.deepEqual([(await ask('IJV0008', '?id=1&mine=1'))[1].m.map(m => m.by), (await ask('IJV0001', '?id=1'))[1].m.map(m => m.by)], [[undefined, undefined], ['IJV0001', 'IJV0001']]);
+  assert.equal((await ask('IJV0009', '?mine=1', { id: 1, read: now }))[0], 404); t.mock.timers.setTime(now += 6e4); assert.equal((await ask('IJV0008', '?mine=1', { id: 1, read: now - 6e4 }))[0], 200); assert.deepEqual([d.m[1][0].rd, (await ask('IJV0008', '?msg=n&mine=1'))[1]], [now, { n: 1 }]);
+  assert.equal((await ask('IJV0001', '', { id: 1, undo: now - 6e4 }))[0], 409); assert.equal((await ask('IJV0001', '', { id: 1, undo: now - 6e4 + 1 }))[0], 200); assert.deepEqual([d.m[1].length, (await ask('IJV0001', '?msg=1'))[1].rows[0].m.length], [1, 1]); // a message that was read cannot be withdrawn
+  assert.equal((await ask('IJV0001', '', { id: 2, undo: 5 }))[0], 409); assert.equal(d.m[2], undefined);
+});
+
 test('records when a pilot has acknowledged a company NOTAM', async t => {
   const { default: w } = await import('./worker.mjs?acks'), t0 = Date.UTC(2026, 11, 28, 7, 15); t.mock.timers.enable({ apis: ['Date'], now: t0 }); let text = '<p>One</p>', file = null, acks = null;
   t.mock.method(globalThis, 'fetch', async (u, o = {}) => String(u).endsWith('/pilot/notams') ? Response.json({ data: [{ id: 1, title: 'A', content: text, must_read: true }, { id: 2, title: 'B', content: 'b' }] }) : o.headers.Authorization.endsWith('-') ? new Response('', { status: 401 }) : Response.json({ data: { username: o.headers.Authorization.split('-')[1] } }));

@@ -131,7 +131,7 @@ function apps() { // key, name, colours, drawing or logo, link or action
   return [
     { t: 'Crew Roster', c: ['#ffffff', '#ffffff'], g: G.roster, a: 'roster' },
     ...(a ? [{ t: a.name, c: a.c, w: a.name, logo: a.logo, bd: a.name === 'vGIA' && cnOpen(NT.d).length, ...(a.ready ? { href: a.path } : { soon: a.name }) }] : []),
-    { t: 'My FOQA', n: 'Your own landings and grade', c: ['#ffffff', '#ffffff'], g: G.safety, a: 'myfoqa' },
+    { t: 'My FOQA', n: 'Your own landings and grade', c: ['#ffffff', '#ffffff'], g: G.safety, a: 'myfoqa', bd: SF.mn },
     { t: 'Charts', c: ['#6db4ff', '#0c62dd'], g: G.charts, href: CHARTS, out: 1 }, { t: 'Settings', c: ['#66718c', '#20283f'], g: G.gear, a: 'settings' }];
 }
 // Staff icons: only pilots on the staff list see them (occ.js)
