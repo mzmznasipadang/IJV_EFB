@@ -5,11 +5,12 @@ TABS.briefing = f => [['dash', 'Dashboard', 0, 'home'], ['prep', 'Flt Prep', che
 const GROUPS = [['all', 'All'], ['dep', 'Departure'], ['enr', 'Enroute & Alternate'], ['arr', 'Destination']];
 Object.assign(DOCS_OF, { prep: [['info', 'Flight Info'], ['load', 'Load & Fuel'], ['accept', 'Flight Acceptance'], ['fms', 'FMS Init'], ['crew', 'Crew List']], nav: [['log', 'Nav Log'], ['etops', 'ETOPS / ETP', f => !!(f && (etopsOn(f) || etopsOf(f)))], ['altn', 'Final Alternates']], notam: GROUPS, wx: GROUPS, ofp: [['ofp', 'OFP'], ['fpl', 'ATC FPL'], ['pkg', 'Briefing Package']] });
 const FOLDER = { dash, prep: { info: infoDoc, load: loadDoc, accept: acceptDoc, fms: fmsDoc, crew: crewDoc }, nav: { log: navPage, etops: etopsDoc, altn: altnPage }, notam, wx: (f, g) => wxPage(f, g), ofp: { ofp: ofpPage, fpl: f => fplPage(f), pkg: f => bpPage(f) } };
+const frzOf = (b, h = '') => { const n = b.indexOf(BARS); return `<div class="frz np">${h}${b.slice(0, n)}</div>${b.slice(n + BARS.length)}`; }; // also for the logbook
 const BARS = '<!--bar-->'; // what stands before it stays on the screen while the pages scroll (OFP tabs)
 PAGES.briefing = (f, tab) => {
   if (!f) return needFlight(); const p = FOLDER[tab], d = DOCS_OF[tab] && docsOf(tab), on = d && sub(tab);
   const b = (typeof p === 'function' ? p : p[on])(f, on), n = b.indexOf(BARS), h = (d ? `<div class="wrap docs np" role="tablist" aria-label="Documents">${d.map(([k, t]) => `<button class="btn s${k === on ? ' p' : ''}" role="tab" aria-selected="${k === on}" data-a="tab" data-t="${tab}:${k}">${esc(t)}</button>`).join('')}</div>` : '');
-  return n < 0 ? h + b : `<div class="frz np">${h}${b.slice(0, n)}</div>${b.slice(n + BARS.length)}`;
+  return n < 0 ? h + b : frzOf(b, h);
 };
 
 const phases = (f, g = 'all') => [['Departure', f.o.from, 'dep'], ['Destination', f.o.to, 'arr'], ...f.o.altns.map((a, i) => ['Alternate ' + (i + 1), a, 'enr'])].filter(x => g === 'all' || x[2] === g);
@@ -146,7 +147,7 @@ function notam(f, g) {
 act.seen = e => { const f = F(), s = f.seen ??= [], i = s.indexOf(e.dataset.id); i < 0 ? s.push(e.dataset.id) : s.splice(i, 1); save(); render(); };
 function ofpPage(f) {
   const gap = etopsOn(f) && !etopsOf(f) && !fplEtops(f.o.fpl) && f.o.etops === undefined, why = f.o.src === 'SimBrief' ? 'This plan was imported before the EFB read ETOPS data. Import it from SimBrief again to fill in the ETOPS lines.' : 'This is an estimated plan without ETOPS data. Import the SimBrief plan to fill in the ETOPS lines.';
-  return `${zmBar()}${pdfMine() ? '<div class="wrap np bpb"><div class="row"><button class="btn s p" data-a="ofpPrint" title="Print or save as PDF">PDF</button></div></div>' : ''}${BARS}${gap ? `<div class="note np">${why}</div>` : ''}${ofpHTML(f)}`; }
+  return `${zmBar()}${pdfBtn('ofpPrint')}${BARS}${gap ? `<div class="note np">${why}</div>` : ''}${ofpHTML(f)}`; }
 function altnPage(f) {
   const u = fuelOf(f), n = nav(f), T = typeOf(f);
   return `<div class="wrap"><div class="card"><h2>Planned alternates</h2>${f.o.altns.length ? `<div class="tw"><table><tr><th>Aerodrome</th><th>Category</th><th class="r">Distance</th><th class="r">Time</th><th class="r">Fuel</th><th class="r">Expected on landing</th></tr>${f.o.altns.map(a => { const x = n.dest - a.burn; return `<tr><td><b>${esc(a.icao)}</b> ${esc(a.name)}</td><td>${APCAT[a.icao] || '–'}</td><td class="r">${n0(a.dist)} NM</td><td class="r">${dur(a.time)}</td><td class="r">${n0(a.burn)}</td><td class="r ${x < u.res ? 'bad' : 'ok'}">${n0(x)}</td></tr>`; }).join('')}</table></div>` : '<p class="mu">No alternate in this plan.</p>'}<p class="mu sm">Expected on landing uses the present fuel state. Final reserve is ${n0(u.res)} kg.</p></div></div>`;

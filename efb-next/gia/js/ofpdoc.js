@@ -229,6 +229,7 @@ function ofpPages(f) {
 // Zoom of the A4 pages, the same for the OFP and the briefing package. 100 % = fitted to the screen; not stored, not used for printing.
 const ZMS = [.5, .67, .8, 1, 1.25, 1.5, 2, 2.5, 3];
 const zmNow = () => U.zoom || 1, zmFit = (w, min) => (Math.max(min, Math.min(1, ($('#main').clientWidth - 24) / w)) * zmNow()).toFixed(3), zmVars = () => `--zm:${zmFit(794, .6)};--zl:${zmFit(1123, .55)}`, zmCls = () => 'sheets' + (zmNow() > 1 ? ' zo' : '');
+const pdfBtn = a => pdfMine() ? `<button class="btn s p pdb" data-a="${a}" title="Print or save as PDF">PDF</button>` : ''; // right of the zoom, at the same place on every tab (user, 2026-12-27)
 const zmBar = () => `<div class="zmb np"><div role="group" aria-label="Zoom"><button class="btn s" data-a="zmGo" data-d="-1" aria-label="Zoom out" title="Zoom out"${zmNow() <= ZMS[0] ? ' disabled' : ''}>−</button><button class="btn s" data-a="zmGo" data-d="0" title="Fit to the screen">${Math.round(zmNow() * 100)}%</button><button class="btn s" data-a="zmGo" data-d="1" aria-label="Zoom in" title="Zoom in"${zmNow() >= ZMS[ZMS.length - 1] ? ' disabled' : ''}>+</button></div></div>`;
 function zmSet() { const e = $('#main .sheets'); if (!e) return; e.style.setProperty('--zm', zmFit(794, .6)); e.style.setProperty('--zl', zmFit(1123, .55)); e.className = zmCls(); }
 act.zmGo = b => { // the middle of the screen stays where it is
