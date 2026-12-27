@@ -58,7 +58,7 @@ function parseSimbrief(j) {
   const o = {
     src: 'SimBrief', gen: num(j.params?.time_generated) * 1000 || Date.now(), airac: txt(j.params?.airac), release: txt(g.release) || '1',
     from: apt(j.origin), to: apt(j.destination), altns: arr(j.alternate).filter(a => a.icao_code).map(a => ({ ...apt(a), burn: kg(a.burn), time: num(a.ete), dist: num(a.distance), ttk: a.track_true === undefined ? null : num(a.track_true), wc: a.avg_wind_comp === undefined ? null : num(a.avg_wind_comp), route: txt(a.route_ifps) || txt(a.route), fl: Math.round(num(a.cruise_altitude) / 100), wps: [] })),
-    route: rteFull(g), fl: Math.round(num(g.initial_altitude) / 100), steps: txt(g.stepclimb_string), ci: txt(g.costindex), mach: txt(g.cruise_mach), dist: num(g.route_distance), gc: num(g.gc_distance), wc: num(g.avg_wind_comp), tas: num(g.cruise_tas),
+    sid: txt(g.sid_ident), star: txt(g.star_ident), route: rteFull(g), fl: Math.round(num(g.initial_altitude) / 100), steps: txt(g.stepclimb_string), ci: txt(g.costindex), mach: txt(g.cruise_mach), dist: num(g.route_distance), gc: num(g.gc_distance), wc: num(g.avg_wind_comp), tas: num(g.cruise_tas),
     std: num(t.sched_out || t.est_out) * 1000, sta: num(t.sched_in || t.est_in) * 1000, ete: num(t.est_time_enroute), taxi: num(t.taxi_out),
     pax: num(w.pax_count_actual || w.pax_count), bags: num(w.bag_count), cargo: kg(w.cargo), payload: kg(w.payload), pw: kg(w.pax_weight), bw: kg(w.bag_weight),
     f, ft: { cont: num(t.contfuel_time), res: num(t.reserve_time), add: num(t.etopsfuel_time), hold: num(t.extrafuel_time), end: num(t.endurance) },

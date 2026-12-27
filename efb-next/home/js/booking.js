@@ -6,7 +6,16 @@ const BKEY = 'ijv-book-1', B_WHY = {
   callsign_change_not_allowed: 'The call sign of this flight cannot be changed.', invalid_callsign: 'vAMSYS does not accept this call sign.', invalid_flight_number: 'vAMSYS does not accept this flight number.', passengers_change_not_allowed: 'The passengers of this flight cannot be changed. Leave the field empty.', cargo_change_not_allowed: 'The cargo of this flight cannot be changed. Leave the field empty.', cargo_weight_exceeded: 'Too much cargo for this aircraft.', cargo_volume_exceeded: 'Too much cargo for this aircraft.', duplicate_booking: 'You have already booked this flight.', booking_in_flight: 'This flight is being tracked. Stop ACARS, wait 5 minutes and try again.',
   navigraph_not_linked: 'Link your Navigraph account in vAMSYS first (your profile there), then try again.', invalid_dispatch_id: 'SimBrief has no flight plan for this booking yet. Press Generate Flight in SimBrief first.', route_mismatch: 'The flight plan is for another route than the booking.', simbrief_unavailable: 'SimBrief does not answer. Try again in a few minutes.'
 };
+// Longitude of aerodromes that are not in airports.js: only to know whether a flight goes east or west
+const BLON = { WAHQ: 110.76, WAFF: 119.91, WAWW: 122.42, WAYY: 136.89, WICC: 107.58, WAEE: 127.38, WAGG: 113.94, WAKK: 140.42, WALS: 117.25, WAMG: 122.85, WASS: 131.29, WIJJ: 103.64, WIKK: 106.14, WILL: 105.18 };
 const BK = {
+  // Cruise level of domestic flights (user, 2026-12-27): the one the dispatchers of the company OFPs take, not the optimum, so that there is fuel for a lower level by ATC. At most FL350 to the east and FL360 to the west. 0 = SimBrief chooses
+  level(p, r) { // p: answer of dispatch, r: route
+    if (![r.from, r.to].every(i => /^W[AIR]/.test(i))) return 0; const lon = i => AIRPORTS.find(a => a.icao === i)?.lon ?? BLON[i], nm = p.route?.nm || r.nm || Math.max(0, BK.block(r) / 6e4 - 35) / 60 * 440, a = lon(r.from), b = lon(r.to);
+    const l = (p.fl || []).filter(x => nm < 400 || x >= 300).sort((x, y) => x - y); if (l.length) return l[(l.length - 1) >> 1]; if (a == null || b == null || nm < 200) return 0;
+    return nm < 300 ? b > a ? 250 : 260 : nm < 400 ? b > a ? 270 : 260 : b > a ? 330 : 340;
+  },
+  async disp(r, a) { const p = await BK.api('dispatch?' + new URLSearchParams({ from: r.from, to: r.to, type: a.type, reg: a.reg })), l = BK.level(p, r); if (l && p.sb) Object.assign(p.sb, { fl: l * 100, stepclimbs: 0 }); return p; },
   d: null, at: 0, met: {},
   base: () => /\/gia\//.test(location.pathname) ? '../' : '',
   why: e => e instanceof TypeError ? 'No connection.' : B_WHY[e.why] || (e.status === 403 ? 'vAMSYS does not allow this EFB to book for you. Please contact staff.' : e.say || e.message),
@@ -97,7 +106,7 @@ function bPlan() { // company route, SimBrief data and alternates of the chosen 
   const b = RV.book, a = b?.acs?.find(x => x.id === b.ai), std = b && bStd(b); if (!a || !std || b.done) return b?.run; const key = [a.id, std].join(); if (b.key === key) return b.run; b.key = key; b.wx = null; b.d = null; b.a = b.b = ''; return b.run = bRead(b, a, std, key);
 }
 async function bRead(b, a, std, key) {
-  try { const d = await BK.api('dispatch?' + new URLSearchParams({ from: b.r.from, to: b.r.to, type: a.type, reg: a.reg })); if (b.key !== key) return; b.d = d; const x = await BK.altn(d, b.r.to, a.type, std + b.sta0); if (b.key !== key) return; b.wx = x; b.a = x.a; b.b = x.b; } catch (e) { if (b.key === key) b.key = ''; } /* read again at the booking; without them SimBrief chooses the alternates */
+  try { const d = await BK.disp(b.r, a); if (b.key !== key) return; b.d = d; const x = await BK.altn(d, b.r.to, a.type, std + b.sta0); if (b.key !== key) return; b.wx = x; b.a = x.a; b.b = x.b; } catch (e) { if (b.key === key) b.key = ''; } /* read again at the booking; without them SimBrief chooses the alternates */
   const e = $('#bw'); if (e && RV.book === b) e.hidden = b.wx?.dest.k !== 'low';
 }
 function bSeat() { // jumpseat: vAMSYS only changes the location of the pilot
@@ -129,7 +138,7 @@ async function bOwn(id) { // page of a booking; one made in vAMSYS or on another
     const x = await VA.get('/bookings/' + encodeURIComponent(id)), s = await BK.sched(), r = s.r.find(y => y.id === x.route_id), a = s.ac.find(y => y.id === x.aircraft_id), std = Date.parse(x.departure_time); if (!r || !a || !std) throw new Error('');
     const len = BK.block(r), b = { id: x.id, r, cs: x.callsign || r.cs, reg: a.reg, std, block: len || 72e5, len, route: '', kind: '', pax: x.passengers ?? null, cargo: x.cargo ?? null, a: '', b: '', sb: { type: a.type, orig: r.from, dest: r.to, units: 'KGS' } };
     b.ok = await VA.plan(id) ? 1 : 0; if (RV.book !== w) return; bShow(b); if (b.ok) return;
-    b.run = (async () => { try { const p = await BK.api('dispatch?' + new URLSearchParams({ from: r.from, to: r.to, type: a.type, reg: a.reg })); b.route = p.route?.r || ''; b.sb = p.sb || b.sb; const l = await BK.altn(p, r.to, a.type, std + b.block); b.a = l.a || ''; b.b = l.b || ''; } catch (e) { /* SimBrief chooses */ } BK.keep({ ...b, run: undefined }); if (RV.book?.done === b) bGo(); })(); // route and alternates follow
+    b.run = (async () => { try { const p = await BK.disp(r, a); b.route = p.route?.r || ''; b.sb = p.sb || b.sb; const l = await BK.altn(p, r.to, a.type, std + b.block); b.a = l.a || ''; b.b = l.b || ''; } catch (e) { /* SimBrief chooses */ } BK.keep({ ...b, run: undefined }); if (RV.book?.done === b) bGo(); })(); // route and alternates follow
   } catch (e) { if (RV.book === w) { RV.book = null; rGo({}); } toast('This booking cannot be opened here. Make its flight plan in vAMSYS.'); }
 }
 async function bGen() { // the plan in SimBrief, its link to the booking, then back to the roster (user, 2026-12-27)

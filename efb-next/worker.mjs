@@ -753,9 +753,10 @@ async function dispatch(req, env, url) {
   const q = k => url.searchParams.get(k) || '', from = q('from'), to = q('to'), type = q('type'), reg = rawReg(q('reg')); if (![from, to].every(x => /^[A-Z]{4}$/.test(x)) || !/^[A-Z0-9]{3,4}$/.test(type) || !/^[A-Z0-9]{4,7}$/.test(reg)) return stop(400, 'bad request');
   try {
     if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); const d = await env.ROUTES?.get() || {}, a = (await env.AIRCRAFT?.get() || []).find(x => rawReg(x.reg) === reg && x.type === type), has = x => { const l = Array.isArray(x.types) ? x.types : Object.keys(x.types || {}); return !l.length || l.includes(type); };
+    const lv = (d.routes || []).filter(x => x.from === from && x.to === to && sbWide(x.type) === sbWide(type)), own = lv.filter(x => x.type === type), fl = (own.length ? own : lv).flatMap(x => x.fl || []).map(x => /^F\d{3}$/.test(x) ? +x.slice(1) : 0).filter(Boolean); // planned levels of the company OFPs
     const r = (d.routes || []).filter(x => x.from === from && x.to === to && sbWide(x.type) === sbWide(type)).sort((x, y) => (y.type === type) - (x.type === type) || (x.last < y.last ? 1 : -1))[0], m = new Map();
     for (const x of (d.alternates || []).filter(x => x.to === to && has(x)).sort((x, y) => x.last < y.last ? 1 : -1)) if (!m.has(x.altn)) m.set(x.altn, { i: x.altn, nm: x.nm, ofp: x.last }); for (const x of (d.rom || []).filter(x => x.to === to && has(x))) if (!m.has(x.altn)) m.set(x.altn, { i: x.altn, nm: x.nm });
-    return json(JSON.stringify({ route: r ? { r: r.route, last: r.last, type: r.type, nm: r.nm } : null, altn: [...m.values()].filter(x => x.i !== from || x.nm).sort((x, y) => (x.nm || 9e3) - (y.nm || 9e3)), sb: sbLink(a, type, from, to), load: loadOf(d.load || [], a, type, from, to), occ: !!a }), 200, 'no-store');
+    return json(JSON.stringify({ route: r ? { r: r.route, last: r.last, type: r.type, nm: r.nm } : null, altn: [...m.values()].filter(x => x.i !== from || x.nm).sort((x, y) => (x.nm || 9e3) - (y.nm || 9e3)), sb: sbLink(a, type, from, to), fl, load: loadOf(d.load || [], a, type, from, to), occ: !!a }), 200, 'no-store');
   } catch (e) { return stop(502, 'no answer'); }
 }
 // Manuals of the library: only for members who are signed in with vAMSYS, never as a file with an own address (user, 2026-12-27)
