@@ -68,7 +68,7 @@ function bLoad() { // once per visit of the page
   if (BK.busy || BK.d && Date.now() - BK.at < 3e5 || !VA.linked()) return; BK.busy = true; BK.err = '';
   BK.sched().then(() => BK.place().then(() => { if (BK.loc && bF.at === 1) bF.from = BK.loc; }, () => { /* location not known */ })).catch(e => { BK.err = e.message; }).finally(() => { BK.busy = false; if ($('#roster').hidden) return; const b = RV.book; if (b && !b.acs && !b.seat) bStart(b); else if (b?.seat || RV.tab === 'fly' && !b) bGo(); });
 }
-const bAt = m => { const l = [...m.R.log, ...m.R.book].filter(x => x.to && x.std).sort((a, b) => b.std - a.std)[0]; return l ? rAp(l.to).c : ''; }; // where the pilot is
+const bAt = m => { const l = [...m.R.log, ...m.R.book, ...(m.R.seat || [])].filter(x => x.to && x.std).sort((a, b) => b.std - a.std)[0]; return l ? rAp(l.to).c : ''; }; // where the pilot is
 const bOne = () => bF.ac && bF.ac !== 'H', bNow = () => { const m = new Map(BK.d.ac.map(a => [a.f, a.type])); return new Set(BK.d.r.filter(r => !bOld(r)).flatMap(r => r.f.map(f => m.get(f)).filter(Boolean))); }; // one type chosen; types of the present network, all others fly heritage flights only
 function bRows() {
   if (!VA.linked()) return '<p class="rn">Not available in test mode. Sign in with vAMSYS to see the flights.</p>'; if (!BK.d) return `<p class="rn" role="status">${esc(BK.err || 'Reading the flights of vAMSYS…')}</p>`;
@@ -155,7 +155,7 @@ const BOOK_ACT = {
   bSeat: () => { RV.book = { seat: 1, to: '' }; rGo({}); },
   bRide: async () => {
     const b = RV.book; if (b.busy) return; if (!b.to) { b.err = 'Choose an airport.'; return bGo(); } b.busy = true; b.err = ''; bGo();
-    try { await VA.ask('/location', 'PATCH', { airport_id: BK.d.ap[b.to] }); BK.loc = bF.from = b.to; bF.to = ''; bF.at = 2; toast('You are now in ' + bName(b.to)); if (RV.book === b) { RV.book = null; rGo({ tab: 'fly', leg: null, open: false }); } } catch (e) { if (e.status === 403) localStorage.removeItem('ijv-seat'); b.err = e.status === 403 ? 'vAMSYS does not allow this EFB to change your location. Use the jumpseat in vAMSYS, or contact staff.' : 'Not changed: ' + BK.why(e); b.busy = false; bGo(); }
+    try { await VA.ask('/location', 'PATCH', { airport_id: BK.d.ap[b.to] }); BK.loc = bF.from = b.to; bF.to = ''; bF.at = 2; const R = rGet(); if (rSeat(R, b.to, Date.now(), true)) { rPut({ plan: R.plan, seat: R.seat }); rAuto(); } toast('You are now in ' + bName(b.to)); if (RV.book === b) { RV.book = null; rGo({ tab: 'fly', leg: null, open: false }); } } catch (e) { if (e.status === 403) localStorage.removeItem('ijv-seat'); b.err = e.status === 403 ? 'vAMSYS does not allow this EFB to change your location. Use the jumpseat in vAMSYS, or contact staff.' : 'Not changed: ' + BK.why(e); b.busy = false; bGo(); }
   },
   bAllow: () => { const { r, cs, day, etd, ai, net, kind, std, sta, seat, to } = RV.book; sessionStorage.setItem('ijv-book', JSON.stringify({ r, cs, day, etd, ai, net, kind, std, sta, seat, to })); VA.login(seat ? 'seat' : 'write').catch(() => { RV.book.err = 'The page of vAMSYS could not be opened.'; bGo(); }); },
   bSend: async () => {

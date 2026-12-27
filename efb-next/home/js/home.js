@@ -85,7 +85,8 @@ function clock(name, min, now, here) { // min: minutes ahead of UTC, null = not 
   return `<div class="ck${dark ? ' dk' : ''}${ok ? '' : ' no'}"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="49"/>${Array.from({ length: 12 }, (_, i) => { const [x, y] = pt(i * 30 + 30, 39); return `<text x="${x}" y="${+y + 4}">${i + 1}</text>`; }).join('')}${ok ? hand(h % 12 * 30 + m / 2, 23, 5) + hand(m * 6, 37, 4) + '<circle class="hb" cx="50" cy="50" r="2.500"/>' : ''}</svg><b>${esc(name)}</b><span>${ok ? hm(now, min) + off : '–'}</span></div>`;
 }
 // Where the pilot is: at the departure aerodrome of the next flight, or where the last flight ended
-function place(f) { const c = f && (f.st === 'Completed' ? [f.to, f.tn, f.tz] : [f.from, f.fn, f.fz]); $('#loc').hidden = !c?.[0]; if (c?.[0]) $('#loc em').textContent = (CITIES[c[0]] || c[1] || '') + ' · ' + c[0]; return c || []; }
+// or where a jumpseat has brought the pilot since then (rSeat in roster.js)
+function place(f) { const s = f?.st !== 'Next flight' && (rGet().seat || []).at(-1), c = s && !(f?.std > s.std) ? [rAp(s.to).c, rAp(s.to).n] : f && (f.st === 'Completed' ? [f.to, f.tn, f.tz] : [f.from, f.fn, f.fz]); $('#loc').hidden = !c?.[0]; if (c?.[0]) $('#loc em').textContent = (CITIES[c[0]] || c[1] || '') + ' · ' + c[0]; return c || []; }
 // Icons at the top right: signal (quality of the connection), Wi-Fi and battery of the device. A browser that does not tell the battery (Safari, Firefox) shows none.
 let batt = null;
 function device() {

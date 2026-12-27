@@ -94,12 +94,14 @@ const VA = {
     return out;
   },
   // PIREPs since a moment and the open bookings, for the Crew Roster. vAMSYS gives aerodromes as numbers: ap keeps the ICAO codes learned from the SimBrief plans of the flights
-  async history(ap, since) {
+  async history(ap, since, max = 8) { // max: flight plans read for unknown aerodromes
     const time = x => Date.parse(x || '') || 0, log = [], known = { ...VAMSYS_AIRPORTS, ...ap }; let c = '';
     for (let i = 0; i < 10; i++) { const j = await VA.get('/pireps?sort=-id&page[size]=100' + (c ? '&page[cursor]=' + encodeURIComponent(c) : ''), true); log.push(...(j.data || [])); c = j.meta?.next_cursor; if (!c || time(log.at(-1)?.departure_time) < since) break; }
     const book = (await VA.get('/bookings?filter[status]=current&sort=departure_time&page[size]=50')).filter(x => !x.deleted_at && !x.pirep_id), good = log.filter(x => !x.deleted_at && !/reject|invalid/i.test(x.status || '') && time(x.departure_time) >= since); let n = 0;
-    for (const x of [...book, ...good]) { const id = x.booking_id || (book.includes(x) ? x.id : 0); if (!id || known[x.departure_id] && known[x.arrival_id]) continue; if (n++ >= 8) break; const o = await VA.plan(id).catch(() => null); if (o?.origin?.icao_code && o.destination?.icao_code) { known[x.departure_id] = o.origin.icao_code; known[x.arrival_id] = o.destination.icao_code; } }
+    for (const x of [...book, ...good]) { const id = x.booking_id || (book.includes(x) ? x.id : 0); if (!id || known[x.departure_id] && known[x.arrival_id]) continue; if (n++ >= max) break; const o = await VA.plan(id).catch(() => null); if (o?.origin?.icao_code && o.destination?.icao_code) { known[x.departure_id] = o.origin.icao_code; known[x.arrival_id] = o.destination.icao_code; } }
     const pack = x => { const std = time(x.departure_time), m = x.block_time > 1440 ? x.block_time / 60 : x.block_time || 0; return { id: x.id, callsign: String(x.callsign || x.flight_number || '').toUpperCase(), std, sta: m ? std + m * 6e4 : time(x.arrival_time), from: known[x.departure_id] || '', to: known[x.arrival_id] || '' }; };
-    return { log: good.map(pack), book: book.map(pack), ap: known };
+    // Where vAMSYS has the pilot now. Only told when the newest PIREP counts already: until then the location may still be the old one, or the one of a rejected flight
+    const at = (await VA.get('/profile').catch(() => null))?.location_id, top = log.filter(x => !x.deleted_at)[0];
+    return { log: good.map(pack), book: book.map(pack), ap: known, loc: at && top && good.includes(top) && !/pend|await|review|hold|process/i.test(top.status || '') ? at : 0 };
   }
 };

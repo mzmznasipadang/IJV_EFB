@@ -175,15 +175,28 @@ function rCanx(R, out, now = Date.now()) {
   const l = [...free].filter(d => d > today && !stb.has(d) && rCovered(R, d)).sort((a, b) => a - b); for (let a = 0, z; a < l.length; a = z + 1) { z = a; while (l[z + 1] === l[z] + 1) z++; R.plan = [...R.plan, ...rMake(l[a], l[z], R.fleet, `${ijvId()}-c${l[a]}${now.toString(36)}`, rModel(R, now).acc)]; }
   return { plan: R.plan, book: R.book };
 }
+// Jumpseat (user, 2026-12-27): vAMSYS keeps no list of jumpseats, it only changes the location of the pilot. A location other than the end of the last flight is a jumpseat; its times are an estimate: an hour after
+// that flight, or now when the flight was long ago. It is an own passenger sector in the roster. The rest of a pattern that does not begin at the new place gets new duties
+function rSeat(R, to, now = Date.now(), hand = false) { // to: aerodrome where the pilot is; hand: taken in the EFB. R changes; true when something is new
+  const n0 = R.seat?.length || 0, at = to && rAp(to).i; R.seat = (R.seat || []).filter(s => s.std > now - 366 * R_D && !R.log.some(x => x.std >= s.t0 && x.std < s.sta)); // a PIREP filed later for the same way counts instead
+  const last = [...R.log.filter(x => x.to && x.std < now).map(x => ({ id: x.id, to: rAp(x.to).i, sta: x.sta })), ...R.seat].sort((a, b) => b.sta - a.sta)[0];
+  if (!last || !at || at === last.to || !hand && (now < last.sta + 10 * R_M || now > last.sta + R_AWAY)) return R.seat.length !== n0;
+  const way = R_LEGS.find(l => l.f === last.to && l.t === at) || R_LEGS.find(l => l.f === at && l.t === last.to), b = (way?.b || 120) * R_M, old = now - last.sta > (hand ? 12 : 24) * R_H + b, std = old ? now - b : Math.max(last.sta, Math.min(last.sta + 60 * R_M, now - b));
+  const today = rDay(now), i = rModel(R, now).items.find(x => !x.own && x.duties.some(d => d.legs?.some(l => l.act && l.act.id === last.id))), legs = i?.duties.flatMap(d => d.legs) || [], rest = legs.slice(legs.findIndex(l => l.act?.id === last.id) + 1);
+  R.seat.push({ id: 'j' + Math.round(std / R_M), from: last.to, to: at, std, sta: std + b, t0: last.sta });
+  if (rest.length && rest[0].from !== at && !rest.some(l => l.act || l.bk)) { R.plan = R.plan.filter(p => p.id !== i.id); const a = Math.max(today + 1, rDay(i.s)); let z = rDay(i.e - 1); while (z >= a && !rCovered(R, z)) z--; if (a <= z) R.plan = [...R.plan, ...rMake(a, z, R.fleet, `${ijvId()}-j${now.toString(36)}`, rModel(R, now).acc)]; }
+  return true;
+}
 const rNo = cs => +(String(cs || '').match(/\d+/)?.[0] || 0);
 let rBusy = false, rErr = '';
 async function rSync() { // PIREPs and bookings from vAMSYS; in test mode the closed flights and the SimBrief plan of this browser
   if (rBusy || !signedIn(H)) return; rBusy = true; rErr = ''; const id = ijvId(); for (let i = 0; i < 40 && note.sb === 'Loading…'; i++) await new Promise(f => setTimeout(f, 200));
   try {
-    if (VA.linked()) { const x = await VA.history(rGet().ap, Date.now() - 366 * R_D); if (id === ijvId()) { const R = rGet(), gone = R.book.filter(b => b.std > Date.now() - 2 * R_H && !x.book.some(y => y.id === b.id) && !x.log.some(y => y.callsign === b.callsign && Math.abs(y.std - b.std) < R_D)); /* cancelled here or in vAMSYS */ if (gone.length) rPut(rCanx(R, gone)); rPut({ ...x, at: Date.now() }); } }
+    if (VA.linked()) { const { loc, ...x } = await VA.history(rGet().ap, Date.now() - 366 * R_D, $('#roster').hidden ? 2 : 8); if (id === ijvId()) { const R = rGet(), gone = R.book.filter(b => b.std > Date.now() - 2 * R_H && !x.book.some(y => y.id === b.id) && !x.log.some(y => y.callsign === b.callsign && Math.abs(y.std - b.std) < R_D)); /* cancelled here or in vAMSYS */ if (gone.length) rPut(rCanx(R, gone)); if (loc && !x.ap[loc]) await BK.sched().then(() => { const c = Object.keys(BK.d?.ap || {}).find(i => BK.d.ap[i] === loc); if (c) x.ap[loc] = c; }, () => { /* asked again the next time */ }); if (id !== ijvId()) return void (rBusy = false);
+      const N = { ...rGet(), ...x }; if (rSeat(N, x.ap[loc])) x.plan = N.plan, x.seat = N.seat; rPut({ ...x, at: Date.now() }); } }
     else { const o = H.ofp; rPut({ log: flownAll().map(f => ({ ...f, id: f.callsign + f.std, reg: f.reg })), book: o && o.sta > Date.now() - 12 * R_H ? [{ ...o, id: 'sb' }] : [], at: Date.now() }); }
   } catch (e) { rErr = e instanceof TypeError ? 'No connection to vAMSYS' : 'vAMSYS: ' + e.message; }
-  rBusy = false; if (id !== ijvId()) return; rAuto(); if (!$('#roster').hidden && !RV.book && RV.tab !== 'fly') rDraw();
+  rBusy = false; if (id !== ijvId()) return; rAuto(); if (!$('#roster').hidden && !RV.book && RV.tab !== 'fly') rDraw(); tick();
 }
 
 // ---- what the pilot sees: plan, PIREPs and bookings together ----
@@ -200,9 +213,9 @@ function rModel(R = rGet(), now = Date.now(), alone = new Set()) { // alone: pla
     items.push({ ...p, duties: stay, s: stay[0].rep, e: stay.at(-1).legs.at(-1).sta + 30 * R_M, cut: !!off.length });
   }
   // flights of the pilot that are not in the plan: legs with less than 9 h between them are one duty
-  const own = [...log.filter(x => !used.has('L' + x.id)).map(x => ({ x, act: x })), ...book.filter(x => !used.has('B' + x.id)).map(x => ({ x, bk: x }))].map(({ x, act, bk }) => { const n = rNo(x.callsign), k = /^GIA/.test(x.callsign || '') && R_LEGS.find(l => l.no === n && (!x.from || rAp(x.from).i === l.f)); return { no: n, cs: x.callsign, from: x.from ? rAp(x.from).i : k?.f || '', to: x.to ? rAp(x.to).i : k?.t || '', std: x.std, sta: x.sta, ac: k?.ac || '', reg: x.reg || '', act, bk, own: true, st: act ? 'flown' : 'booked' }; }).sort((a, b) => a.std - b.std);
+  const own = [...log.filter(x => !used.has('L' + x.id)).map(x => ({ x, act: x })), ...book.filter(x => !used.has('B' + x.id)).map(x => ({ x, bk: x }))].map(({ x, act, bk }) => { const n = rNo(x.callsign), k = /^GIA/.test(x.callsign || '') && R_LEGS.find(l => l.no === n && (!x.from || rAp(x.from).i === l.f)); return { no: n, cs: x.callsign, from: x.from ? rAp(x.from).i : k?.f || '', to: x.to ? rAp(x.to).i : k?.t || '', std: x.std, sta: x.sta, ac: k?.ac || '', reg: x.reg || '', act, bk, own: true, st: act ? 'flown' : 'booked' }; }).concat((R.seat || []).map(s => ({ no: 0, cs: 'Jumpseat', from: s.from, to: s.to, std: s.std, sta: s.sta, ac: '', reg: '', own: true, dh: 1, st: 'seat' }))).sort((a, b) => a.std - b.std);
   const groups = []; for (const l of own) { const g = groups.at(-1); if (g && l.std - g.at(-1).sta < 9 * R_H && !g.at(-1).bk === !l.bk) g.push(l); else groups.push([l]); }
-  const mine = groups.map(legs => { const ft = rBlk(legs), rep = legs[0].std - 90 * R_M, d = { rep, end: legs.at(-1).sta + 30 * R_M, crew: ft <= 9 * R_H ? legs.some(l => /^O[^AP]/.test(rAp(l.from).c + ' ') || /^O[^AP]/.test(rAp(l.to).c + ' ')) ? 3 : 2 : ft <= 12 * R_H ? 3 : 4, legs }; d.rest = rRest(d, legs.at(-1).to === 'CGK', ft); return { id: 'o' + legs[0].std, k: 'fly', own: true, s: rep, e: d.end, duties: [d] }; });
+  const mine = groups.map(legs => { const ft = rBlk(legs), rep = legs[0].std - (legs[0].dh ? 30 : 90) * R_M, d = { rep, end: legs.at(-1).sta + 30 * R_M, crew: ft <= 9 * R_H ? legs.some(l => /^O[^AP]/.test(rAp(l.from).c + ' ') || /^O[^AP]/.test(rAp(l.to).c + ' ')) ? 3 : 2 : ft <= 12 * R_H ? 3 : 4, legs }; d.rest = rRest(d, legs.at(-1).to === 'CGK', ft); return { id: 'o' + legs[0].std, k: 'fly', own: true, s: rep, e: d.end, duties: [d] }; });
   // A booking fits only one flight of a pattern, and another flight of the pilot stands in the way of the rest: the pattern has to go
   const clash = items.filter(i => i.k === 'fly' && i.duties.some(d => d.legs.some(l => l.bk)) && !i.duties.some(d => d.legs.some(l => l.act)) && mine.some(o => o.s < i.e && o.e + o.duties[0].rest > i.s)); if (clash.length) return rModel(R, now, new Set([...alone, ...clash.map(i => i.id)]));
   const real = i => i.duties.map(d => ({ ...d, legs: (d.legs || []).filter(l => l.st !== 'missed' && l.st !== 'wait').map(l => l.act ? { ...l, std: l.act.std, sta: l.act.sta } : l) })).filter(d => d.legs.length || i.k !== 'fly'), acc = mine.flatMap(real), keep = [];
@@ -238,7 +251,7 @@ const R_IC2 = {
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', cal: '<rect x="3.500" y="5" width="17" height="15.500" rx="2"/><path d="M3.500 10h17M8 2.500V7M16 2.500V7"/>', stat: '<path d="M3 20.500h18M5 20v-4h3v4M10.500 20V11h3v9M16 20V5h3v15"/>', req: '<path d="M14 20.500H5v-17h9l4 4V11M8 9h6M8 13h5M20.500 13.500l-6 6-2.500.5.500-2.500 6-6z"/>', rows: '<path d="M8 6h13M8 12h13M8 18h13M3.500 6h.5M3.500 12h.5M3.500 18h.5"/>', back: '<path d="M15 4l-8 8 8 8"/>', down: '<path d="M6 9l6 6 6-6"/>', in: '<path d="M10 4h9v16h-9M3 12h11M10.500 8l4 4-4 4"/>', arr: '<path d="M4 12h15M13 6l6 6-6 6"/>', info: '<circle cx="12" cy="12" r="8.500"/><path d="M12 11v5M12 7.500v.5"/>', pin: '<path d="M12 21c4-5 6-8 6-11a6 6 0 10-12 0c0 3 2 6 6 11z"/><circle cx="12" cy="10" r="2"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>'
 };
 const rI = (k, c = '') => `<svg class="ri ${c}" viewBox="0 0 24 24" aria-hidden="true">${R_IC2[k]}</svg>`, rFl = l => l.own ? l.cs : 'GA' + l.no;
-const R_ST = { flown: 'Flown', late: 'Delayed Flight', missed: 'Not flown · 0:00', wait: 'Waiting for PIREP', booked: 'Booked', plan: '', dh: 'Deadhead' };
+const R_ST = { flown: 'Flown', late: 'Delayed Flight', missed: 'Not flown · 0:00', wait: 'Waiting for PIREP', booked: 'Booked', plan: '', dh: 'Deadhead', seat: 'As passenger' };
 const rSym = k => k === 'rsv' ? 'sby' : k; // symbols of the user: aircraft = flight, star = day off (DO), clock = standby (STB), flag = ground activity; reserve at the airport is a kind of standby
 function rCells(m) { // what each day of the calendar shows
   const C = new Map(), set = (d, v) => { const o = C.get(d); if (!o || v.w > o.w) C.set(d, v); };
@@ -276,7 +289,7 @@ function rCal(m) {
   }
   return h;
 }
-const rKey = `<div class="rk">${[['fly', 'Flight schedule'], ['fly c-late', 'Delayed'], ['fly c-mine', 'Your booking or own flight'], ['fly c-miss', 'Not flown, 0 hours'], ['dh', 'Deadhead, as passenger'], ['bed', 'RON (layover)'], ['off', 'Day off (DO)'], ['sby', 'Standby (STB)'], ['gnd', 'Ground activity'], ['free', 'Cancelled or replaced']].map(([k, t]) => `<span>${rI(k.split(' ')[0], 'k-' + k)}${t}</span>`).join('')}</div>`;
+const rKey = `<div class="rk">${[['fly', 'Flight schedule'], ['fly c-late', 'Delayed'], ['fly c-mine', 'Your booking or own flight'], ['fly c-miss', 'Not flown, 0 hours'], ['dh', 'Deadhead or jumpseat, as passenger'], ['bed', 'RON (layover)'], ['off', 'Day off (DO)'], ['sby', 'Standby (STB)'], ['gnd', 'Ground activity'], ['free', 'Cancelled or replaced']].map(([k, t]) => `<span>${rI(k.split(' ')[0], 'k-' + k)}${t}</span>`).join('')}</div>`;
 function rLegRow(l, i) {
   const a = l.act, late = l.st === 'late', t = (x, ap, y) => `<b>${esc(ap || '?')} ${rLt(ap, x)}</b>${late ? `<em>${rLt(ap, y)}</em>` : ''}`;
   return `<button class="rl s-${l.st}" data-a="rLeg" data-k="${esc(i.id)}|${l.std}"><span class="ic">${rI(l.dh ? 'dh' : 'fly')}</span><span class="n"><small>${esc(rFl(l))}</small><small class="st">${l.own && a ? 'Own flight' : R_ST[l.st]}</small></span><span class="t"><small>Departs</small>${t(l.std, l.from, a?.std)}</span>${rI('arr')}<span class="t e"><small>Arrives</small>${t(l.sta, l.to, a?.sta)}</span></button>`;
@@ -372,3 +385,6 @@ const ROSTER_ACT = {
 Object.assign(ROSTER_ACT, BOOK_ACT);
 const rDrop = (R, ym, now) => R.plan.filter(p => p.s <= now || rDay(p.s) <= rDay(now) || rYm(p.s) !== ym); // what stays when a month is made again
 setInterval(() => { if (!document.hidden && !$('#roster').hidden) rSync(); }, 3e5);
+// The home screen shows where the pilot is: asked at the start and when the page is used again, every 10 minutes at most; 2 minutes after coming back to it
+const rHome = min => { if (!document.hidden && $('#login').hidden && VA.linked() && signedIn(H) && Date.now() - (rGet().at || 0) > min * R_M) rSync(); };
+setTimeout(rHome, 4000, 2); setInterval(rHome, 6e4, 10); document.addEventListener('visibilitychange', () => rHome(2));
