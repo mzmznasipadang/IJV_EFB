@@ -72,7 +72,7 @@ async function loadVa() {
   if (!useVa()) return; note.va = 'Loading…';
   try {
     H.va = await VA.load(); note.va = 'Signed in';
-    const j = H.va.next ? await VA.plan(H.va.next.id) || await VA.near(H.va.next) : null; H.ofp = j?.origin && j.destination && j.times ? packOfp(j) : null;
+    let j = H.va.next ? await VA.plan(H.va.next.id) : null; if (H.va.next && !(j?.origin && j.destination && j.times)) j = await VA.near(H.va.next, j?.params?.user_id); H.ofp = j?.origin && j.destination && j.times ? packOfp(j) : null;
   } catch (e) { note.va = 'vAMSYS: ' + (e instanceof TypeError ? 'no connection' : e.message); if (!VA.linked()) return signOut(ENDED); }
   save(); draw(); noBook();
 }
