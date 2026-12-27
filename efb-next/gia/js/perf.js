@@ -2,10 +2,9 @@
 'use strict';
 function load(f) { // standard weights of OM Part A 9.9.2 when the plan has none
   const T = typeOf(f), l = f.ls, dom = /^W[AIR]/.test(f.o.from.icao) && /^W[AIR]/.test(f.o.to.icao), pw = f.o.pw || (dom ? 71 : 80), u = fuelOf(f), dow = num(l.dow) || T.acDow || f.o.wt.dow || T.dow; // typed in, OCC database, OFP, type
-  const pax = num(l.adl) + num(l.chd) + num(l.inf), pld = num(l.adl) * pw + num(l.chd) * 35 + num(l.inf) * 10 + num(l.bag) + num(l.cargo), zfw = dow + pld;
-  // 84 and 100 kg hold 13 and 20 kg of checked baggage: on the load sheet it stands in the compartments (IATA load sheet); the total stays the same
-  const inc = num(l.bag) || num(f.o.bw) ? 0 : pw === 84 ? 13 : pw >= 99 ? 20 : 0;
-  return { T, dow, pw, inc, bag: num(l.bag) + num(l.adl) * inc, pax, pld, zfw, tow: zfw + u.tkof, law: zfw + u.land, u };
+  const pax = num(l.adl) + num(l.chd) + num(l.inf), inc = num(f.o.bw) || !f.o.pw ? 0 : Math.max(0, Math.round(pw) - (dom ? 71 : 80)), bag = num(l.bag) || num(l.adl) * inc, pld = num(l.adl) * (pw - inc) + num(l.chd) * 35 + num(l.inf) * 10 + bag + num(l.cargo), zfw = dow + pld;
+  // inc: the passenger weight of the plan (84 and 100 kg) holds 13 and 20 kg of checked baggage. As on the paper load sheet it stands in the compartments, passengers count 71 or 80 kg. A typed baggage weight takes its place
+  return { T, dow, pw, inc, bag, pax, pld, zfw, tow: zfw + u.tkof, law: zfw + u.land, u };
 }
 const COND = ['Dry', 'Wet', 'Medium', 'Medium/Poor', 'Poor'];
 function runways(icao) { return (AP[icao]?.runways || []).flatMap(r => [[r.le, r.hdg, r.len, r.wid], [r.he, (r.hdg + 180) % 360, r.len, r.wid]]); }

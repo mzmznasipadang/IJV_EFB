@@ -44,15 +44,14 @@ function lsCalc(f) {
 }
 const cgOf = f => lsCalc(f).cg, trimOf = f => lsCalc(f).trim;
 
-const lsTz = (f, ms) => { const q = typeof zoneOf === 'function' && zoneOf(f.o.from.icao); return q ? zoneMin(q, ms) : 0; }; // date and time of issue are local, as on the real ones
 function lsText(f, R) {
   const { l } = R, s = f.ls, T = l.T, o = f.o, u = l.u, b7 = isB738(f), out = [], sg = s.sign, up = v => String(v || '').toUpperCase(), i0 = v => String(Math.round(v)), d1 = v => v.toFixed(1), neg = v => Math.abs(v).toFixed(1).replace(/\.0$/, '') + (v < 0 ? ' -' : '');
   // [column, text] writes from the column, [text, column] ends before it
   const P = (...c) => { let r = ''; for (const [a, b] of c) { const t = String(typeof a === 'number' ? b : a), at = typeof a === 'number' ? a : b - t.length; r = r.padEnd(at).slice(0, Math.max(at, r.length)) + (r.length > at ? ' ' : '') + t; } out.push(r.trimEnd()); };
-  const des = o.to.iata || o.to.icao, at = sg ? sg.at : Date.now(), chk = up(s.chk || crewOf(f).dx.name).slice(0, 34), loc = at + lsTz(f, at) * 6e4, tm = hm(loc).replace(':', ''), day = dmy(f.std), h = R.hold, wt = (n, act, v, max, i) => P([0, n], ...(act ? [[17, 'ACTUAL']] : []), [i0(v), 30], ...(max ? [[31, 'MAX'], [i0(max), 41], ...(R.lim === i ? [[43, 'L']] : []), [47, 'ADJ']] : []));
+  const des = o.to.iata || o.to.icao, at = sg ? sg.at : Date.now(), chk = up(s.chk || crewOf(f).dx.name).slice(0, 34), tm = hm(at).replace(':', ''), day = dmy(f.std), h = R.hold, wt = (n, act, v, max, i) => P([0, n], ...(act ? [[17, 'ACTUAL']] : []), [i0(v), 30], ...(max ? [[31, 'MAX'], [i0(max), 41], ...(R.lim === i ? [[43, 'L']] : []), [47, 'ADJ']] : []));
   P([0, 'L O A D S H E E T'], [27, 'CHECKED'], [43, 'APPROVED'], [58, 'EDNO']); P([0, 'ALL WEIGHTS IN KILOGRAMS'], [27, chk.slice(0, 15)], [43, sg ? up(sg.name).slice(0, 14) : ''], [60, z(s.ed || 1, 2)]); P();
   P([11, 'CAPTAINS NAME'], [27, up(cptOf(f)).slice(0, 34)]); P([0, 'FROM/TO FLIGHT'], [20, 'A/C REG'], [29, 'VERSION'], [42, 'CREW'], [51, 'DATE'], [58, 'TIME']);
-  P([0, `${o.from.iata || o.from.icao} ${des} ${up(f.callsign || f.no).replace(/^GIA/, 'GA')}/${dmy(f.std + lsTz(f, f.std) * 6e4).slice(0, 2)}`], [20, f.reg], [29, up(s.ver || T.ver || LSCFG[f.type]?.v || (T.seats ? T.seats + 'Y' : '')).slice(0, 12)], [42, `${R.crew[0]}/${R.crew[1]}/0`], [50, dmy(loc)], [58, tm]); P();
+  P([0, `${o.from.iata || o.from.icao} ${des} ${up(f.callsign || f.no).replace(/^GIA/, 'GA')}/${day.slice(0, 2)}`], [20, f.reg], [29, up(s.ver || T.ver || LSCFG[f.type]?.v || (T.seats ? T.seats + 'Y' : '')).slice(0, 12)], [42, `${R.crew[0]}/${R.crew[1]}/0`], [50, day], [58, tm]); P();
   P([24, 'WEIGHT'], [41, 'DISTRIBUTION']); P([0, 'LOAD IN COMPARTMENTS'], [i0(R.wl), 30], [35, '1/'], [i0(h[0]), 43], [44, '2/'], [i0(h[1]), 52], [53, '3/'], [i0(h[2]), 61]); P([35, '4/'], [i0(h[3]), 43], [44, h.length > 4 ? '5/' : '0/'], [i0(h[4] || 0), 52]); P();
   P([0, 'PASSENGER/CABIN BAG'], [i0(R.pw), 30], [31, `${R.adl}/`], [`${R.chd}/`, 39], [i0(R.inf), 42], [47, `TTL ${l.pax} CAB 0`]); P([31, `TOB ${l.pax + R.crew[0] + R.crew[1]}`]); P([31, 'PAX'], [`${R.zone[0]}/${R.seated - R.zone[0]}`, 42], [47, 'SOC   0/  0']); P([31, 'BLKD 0']);
   wt('TOTAL TRAFFIC LOAD', 0, l.pld); wt('DRY OPERATING WEIGHT', 0, l.dow); wt('ZERO FUEL WEIGHT', 1, l.zfw, T.mzfw, 0); wt('TAKE OFF FUEL', 0, u.tkof); wt('TAKE OFF WEIGHT', 1, l.tow, T.mtow, 1); wt('TRIP FUEL', 0, u.trip); wt('LANDING WEIGHT', 1, l.law, T.mlw, 2); P();
@@ -68,7 +67,7 @@ function lsText(f, R) {
     for (const [n, w, x] of LSB.add) P([0, `${des} ${n}`], [String(w), 48], [Math.abs(x).toFixed(1) + (x < 0 ? '-' : ' '), 57]); P([0, 'DEDUCTIONS']); P([0, 'NIL']);
   }
   const pc = Math.round(num(filled(s.pcs) ? s.pcs : o.bags || (l.inc ? R.adl : 0))), pcC = R.seated ? Math.round(pc * R.zone[0] / R.seated) : 0;
-  P([0, `DOW ${i0(l.dow)}`]); if (b7) P([0, 'PANTRY CODE  D']); P([0, `PAX WEIGHTS USED A${i0(l.pw - l.inc)} C35 I10${l.inc ? ` BAG ${l.inc}` : ''}`]); P([0, `CHECKED BAGGAGE PIECES ${des} 1/C/${pcC} 2/Y/${pc - pcC}`]); P([0, `NOTOC: ${s.notoc === 'YES' ? 'YES' : 'NO'}`]); P([0, `FUEL IN TANKS ${i0(u.block)}`]); P([0, `CHECKED BY ${chk}`]);
+  P([0, `DOW ${i0(l.dow)}`]); if (b7) P([0, 'PANTRY CODE  D']); P([0, `PAX WEIGHTS USED A${i0(l.pw - l.inc)} C35 I10`]); P([0, `CHECKED BAGGAGE PIECES ${des} 1/C/${pcC} 2/Y/${pc - pcC}`]); P([0, `NOTOC: ${s.notoc === 'YES' ? 'YES' : 'NO'}`]); P([0, `FUEL IN TANKS ${i0(u.block)}`]); P([0, `CHECKED BY ${chk}`]);
   P([0, 'DRY OPERATING WEIGHT IS LOADING AND WEIGHT INDEX DOW ADJUSTED']); P([0, 'WITH CREW COMPOSITION, CREW CHECKED BAGGAGE (REFER TO OM-A) AND']); P([0, 'SERVICE WEIGHT ADJUSTMENT']); P();
   if (b7) { P([0, 'FUEL DENSITY  0.79 KG/L']); P([0, 'CENTRE'], [i0(Math.max(0, u.block - LSB.wing)), 13]); P([0, 'WINGS'], [i0(Math.min(u.block, LSB.wing)), 13]); }
   P([0, 'AUTHORISED WEIGHTS USED FOR PASSENGERS CREW AND BAGGAGE']); P(); P([0, des], [7, 'FRE'], [i0(num(s.cargo)), 18], [22, 'POS'], ['0', 34], [38, 'BAG'], [i0(l.bag), 49], [53, 'TRA'], ['0', 62]);
@@ -115,7 +114,7 @@ act.lsOpen = () => { const f = F(); f.ls.sign = null; f.sign = null; f.ls.ed = (
 const lsSig = f => f.ls.sign ? `${f.ls.sign.at} ${f.callsign}` : '';
 function lsMsg(f) {
   const R = lsCalc(f), { l } = R, o = f.o, b7 = isB738(f), des = p => String(p.iata || p.icao || '').toUpperCase(), mt = b7 ? R.mtow : R.cg;
-  return { id: f.id, cs: f.callsign.toUpperCase().replace(/\s/g, ''), dep: o.from.icao, flt: `${f.callsign.toUpperCase().replace(/\s/g, '').replace(/^GIA/, 'GA')}/${dmy(f.std + lsTz(f, f.std) * 6e4).slice(0, 2)}`, fr: des(o.from), to: des(o.to), ed: f.ls.ed || 1, sig: f.ls.sign.at, tz: lsTz(f, f.ls.sign.at), tob: l.pax + R.crew[0] + R.crew[1], zfw: Math.round(l.zfw), mz: b7 ? R.mzfw : null, mt, stab: R.trim ? `STAB:${b7 ? `${P38(f).rating(f.reg)} FLAP ${R.flap}` : 'ALL'} ${R.trim} UP` : '' };
+  return { id: f.id, cs: f.callsign.toUpperCase().replace(/\s/g, ''), dep: o.from.icao, flt: `${f.callsign.toUpperCase().replace(/\s/g, '').replace(/^GIA/, 'GA')}/${dmy(f.std).slice(0, 2)}`, fr: des(o.from), to: des(o.to), ed: f.ls.ed || 1, sig: f.ls.sign.at, tob: l.pax + R.crew[0] + R.crew[1], zfw: Math.round(l.zfw), mz: b7 ? R.mzfw : null, mt, stab: R.trim ? `STAB:${b7 ? `${P38(f).rating(f.reg)} FLAP ${R.flap}` : 'ALL'} ${R.trim} UP` : '' };
 }
 async function lsAsk(q, body) { // the state of the message, or null = ask again later
   try {

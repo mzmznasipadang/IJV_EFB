@@ -27,10 +27,10 @@ function rtowNew(x) {
   }
   return out.find(r => r.rwy === x.rwy) || out.sort((a, b) => b.w - a.w || b.hw - a.hw)[0] || null;
 }
-// Load of a booking that keeps the aircraft below the RTOW: cargo stays behind first, then passengers. Take-off fuel = trip plus two holding hours (wide-body), as in the company OFPs. kg = weight of a passenger with baggage
+// Load of a booking that keeps the aircraft below the RTOW: cargo stays behind first, then up to half of the baggage, and only then passengers (user, 2026-12-27; half by Claude). Take-off fuel = trip plus two holding hours (wide-body), as in the company OFPs. kg = weight of a passenger with baggage, 84 kg domestic or 100 kg; the answer has the new one
 function rtowFit(x) { // x: type, w (RTOW), dow, ms (block time), pax, cargo, kg
   const T = FLEET[x.type]; if (!T || !x.w || !x.dow || !x.ms || x.pax == null) return { pax: x.pax, cargo: x.cargo };
-  const h = Math.max(.5, x.ms / 36e5 - .4), fuel = T.ff * h + T.hold * (T.ff > 3000 ? 2 : 1.6), room = Math.max(0, x.w - x.dow - fuel), pax = Math.min(x.pax, Math.floor(room / x.kg)); return { pax, cargo: Math.floor(Math.min(x.cargo || 0, room - pax * x.kg) / 10) * 10 };
+  const h = Math.max(.5, x.ms / 36e5 - .4), fuel = T.ff * h + T.hold * (T.ff > 3000 ? 2 : 1.6), room = Math.max(0, x.w - x.dow - fuel), low = x.kg - (x.kg < 90 ? 6 : 10), kg = x.pax ? Math.max(low, Math.min(x.kg, Math.floor(room / x.pax))) : x.kg, pax = Math.min(x.pax, Math.floor(room / kg)); return { pax, kg, cargo: Math.floor(Math.min(x.cargo || 0, room - pax * kg) / 10) * 10 };
 }
 // The flight in vGIA: METAR of the departure aerodrome, read again when older than 15 min while the aircraft is at the gate
 const RTM = {};

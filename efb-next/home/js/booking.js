@@ -42,7 +42,7 @@ const BK = {
   // Load and take-off weight inside the RTOW for the latest METAR (rtow.js); SimBrief gets the RTOW as the highest take-off weight, as the company OFPs have it
   async rtow(b, a, w) {
     const l = b.d?.load; if (!l?.mtow || !l.dow) return w; await BK.taf(b.r.from); let q = null; try { q = rtowOf({ type: a.type, icao: b.r.from, metar: BK.met[b.r.from]?.metar, reg: a.reg, mtow: l.mtow }); } catch (e) { /* without RTOW the structural limit counts */ }
-    if (!q || q.w >= l.mtow) return w; const ac = JSON.parse(b.d.sb.acdata || '{}'); return { ...w, ...(w.pax ? rtowFit({ type: a.type, w: q.w, dow: l.dow, ms: b.len, pax: w.pax, cargo: w.cargo, kg: l.kg }) : {}), rt: q.w, sb: { ...b.d.sb, acdata: JSON.stringify({ ...ac, mtow: +(q.w * 2.2046226 / 1000).toFixed(3) }) } };
+    if (!q || q.w >= l.mtow) return w; const ac = JSON.parse(b.d.sb.acdata || '{}'); const x = w.pax ? rtowFit({ type: a.type, w: q.w, dow: l.dow, ms: b.len, pax: w.pax, cargo: w.cargo, kg: l.kg }) : w; return { ...w, ...x, rt: q.w, sb: { ...b.d.sb, acdata: JSON.stringify({ ...ac, mtow: +(q.w * 2.2046226 / 1000).toFixed(3), ...(x.kg < l.kg ? { paxwgt: Math.round(x.kg * 2.2046226) } : {}) }) } };
   },
   async place() { const id = (await VA.get('/profile'))?.location_id; BK.loc = Object.keys(BK.d?.ap || {}).find(i => BK.d.ap[i] === id) || ''; }, // where vAMSYS has the pilot
   async book(x) { // x: route, aircraft, time, call sign, pax, cargo, network, plan route, level
