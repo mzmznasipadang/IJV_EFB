@@ -11,9 +11,9 @@ const BK = {
   base: () => /\/gia\//.test(location.pathname) ? '../' : '',
   why: e => e instanceof TypeError ? 'No connection.' : B_WHY[e.why] || (e.status === 403 ? 'vAMSYS does not allow this EFB to book for you. Please contact staff.' : e.say || e.message),
   async api(p) { const r = await fetch(BK.base() + 'api/' + p, { cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key() } }), j = await r.json().catch(() => null); if (!r.ok || !j) throw new Error(j?.error || 'no answer'); return j; },
-  async sched() { // open flights and aircraft, at most 5 min old. The first pilot after a restart of the server waits
-    if (BK.d && Date.now() - BK.at < 3e5) return BK.d;
-    for (let i = 0; ; i++) try { BK.d = await BK.api('schedule'); BK.at = Date.now(); return BK.d; } catch (e) { if (e.message !== 'loading' || i > 20) throw new Error(e instanceof TypeError ? 'No connection.' : 'The flights of vAMSYS cannot be read now. Try again later.'); await new Promise(f => setTimeout(f, 3000)); }
+  async sched(now) { // open flights and aircraft, at most 5 min old. The first pilot after a restart of the server waits
+    if (!now && BK.d && Date.now() - BK.at < 3e5) return BK.d;
+    for (let i = 0; ; i++) try { BK.d = await BK.api('schedule' + (now ? '?new' : '')); BK.at = Date.now(); return BK.d; } catch (e) { if (e.message !== 'loading' || i > 20) throw new Error(e instanceof TypeError ? 'No connection.' : 'The flights of vAMSYS cannot be read now. Try again later.'); await new Promise(f => setTimeout(f, 3000)); }
   },
   day(r, t) { const d = new Date(t), s = d.toISOString().slice(0, 10); return (!r.days || r.days.includes(d.getUTCDay() || 7)) && (!r.a || r.a <= s) && (!r.z || r.z >= s); }, // does it fly on this day (UTC)?
   time: x => { const m = /^(\d{1,2}):?(\d{2})$/.exec(String(x || '').trim()); return m && +m[1] < 24 && +m[2] < 60 ? (+m[1] * 60 + +m[2]) * 6e4 : null; },
@@ -78,7 +78,7 @@ function bTab(m) { // all flights that can be booked, also without a roster
 }
 const bPick = (b, l) => { const here = l.filter(a => a.at === b.r.from), o = here.length ? here : l; return (l.find(a => a.reg === b.reg) || o[Math.floor(Math.random() * o.length)])?.id || 0; }; // any aircraft, first of all one that stands there
 function bStart(b) { // b: { cs, from, to, std, reg, ac } of a roster flight, or r (flight of vAMSYS) and std
-  b.r ||= BK.find(b.cs, b.from, b.to, b.std); if (!b.r) { if (BK.d) bMissing(b); return bGo(); }
+  b.r ||= BK.find(b.cs, b.from, b.to, b.std); if (!b.r) { if (BK.d && !b.look) { b.look = 1; BK.sched(true).catch(() => {}).then(() => { if (RV.book === b) bStart(b); }); } else if (BK.d) bMissing(b); return bGo(); } /* not there: vAMSYS is read again once */
   const r = b.r, l = BK.craft(r, r.from), cls = b.cl && l.filter(a => a.type.startsWith(b.cl)); b.len = BK.block(r) || b.sta - b.std || 0; b.sta0 = b.len || 72e5; b.day ||= bIso(b.std); b.etd ??= hm(b.std).replace(':', ''); b.acs = l; if (!b.ai) b.ai = bPick(b, cls?.length ? cls : l); bGo(); bPlan();
 }
 function bMissing(b) {

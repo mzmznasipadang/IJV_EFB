@@ -686,11 +686,11 @@ async function schRead(env) {
   const used = new Set(r.flatMap(x => [x.from, x.to])); Object.assign(SCH, { r, ap, ids: Object.fromEntries([...ap].filter(([, i]) => used.has(i)).map(([k, i]) => [i, k])), at: Date.now() });
 }
 const rawReg = r => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-async function schedule(req, env) {
+async function schedule(req, env, now) { // now: the pilot misses a flight or an aircraft, so read again when the list is older than 10 min (staff may just have changed the route)
   if (!env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up');
   try {
-    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); if (!SCH.run && Date.now() - SCH.at > 216e5 && Date.now() - SCH.bad > 2e4) SCH.run = schRead(env).catch(e => { SCH.bad = Date.now(); throw e; }).finally(() => { SCH.run = null; });
-    if (!SCH.r) { if (!SCH.run) return stop(503, 'loading'); const ok = await Promise.race([SCH.run, new Promise(f => setTimeout(f, 2e4, 'wait'))]); if (ok === 'wait') return stop(503, 'loading'); } else SCH.run?.catch(e => console.error('schedule', e.message));
+    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); if (!SCH.run && Date.now() - SCH.at > (now ? 6e5 : 216e5) && Date.now() - SCH.bad > 2e4) SCH.run = schRead(env).catch(e => { SCH.bad = Date.now(); throw e; }).finally(() => { SCH.run = null; });
+    if (!SCH.r || now && SCH.run) { if (!SCH.run) return stop(503, 'loading'); const ok = await Promise.race([SCH.run, new Promise(f => setTimeout(f, 2e4, 'wait'))]); if (ok === 'wait') return stop(503, 'loading'); } else SCH.run?.catch(e => console.error('schedule', e.message));
     await fleetLoad(env); const down = new Set(Object.values((await env.AML?.get())?.p || {}).filter(([, p]) => ['shop', 'review'].includes(p.st)).map(([, p]) => rawReg(p.reg))), use = new Set(SCH.r.flatMap(x => x.f)), seen = new Set(), ac = [];
     for (const [i, a] of [...P.ac].sort(([x], [y]) => (vaIds(P.regs.get(y))[0] === y) - (vaIds(P.regs.get(x))[0] === x))) { // the aircraft of today before an old one with the same registration
       const g = P.regs.get(i), o = P.occ?.get(g), k = g + a.type; if (!use.has(+P.fleet.get(i)) || a.hide || a.fh || down.has(g) || o && o.type === a.type && o.status && o.status !== 'Active' || seen.has(k)) continue;
@@ -741,7 +741,7 @@ export default {
     if (url.pathname === '/api/safety') return req.method === 'GET' || req.method === 'POST' ? safety(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/routes') return req.method === 'GET' || req.method === 'POST' ? companyRoutes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/enroute') return req.method === 'GET' ? enroute(req, env, url) : stop(405, 'bad request');
-    if (url.pathname === '/api/schedule') return req.method === 'GET' ? schedule(req, env) : stop(405, 'bad request');
+    if (url.pathname === '/api/schedule') return req.method === 'GET' ? schedule(req, env, url.searchParams.has('new')) : stop(405, 'bad request');
     if (url.pathname === '/api/dispatch') return req.method === 'GET' ? dispatch(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/taxi') return req.method === 'GET' || req.method === 'POST' ? taxiTimes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/stands') return req.method === 'GET' ? standTable(req, env, url) : stop(405, 'bad request');
