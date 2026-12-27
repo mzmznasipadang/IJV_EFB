@@ -27,8 +27,9 @@ button,input{font:inherit;color:inherit}button{background:none;border:0;padding:
 #apps:has(+#staff:not([hidden])){margin-bottom:30px}#staff{margin-top:0}
 #toast{position:fixed;z-index:9;left:50%;bottom:36px;transform:translateX(-50%);background:#eef2f6;color:#10161d;border-radius:12px;padding:11px 18px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}#toast.on{opacity:1}
 
-#settings,#roster,.page{--bg:#000;--card:#1c1c1e;--seg:#2c2c2e;--on:#48484c;--tx:#fff;--mu:#a0a0a8;--ln:#38383c;--lk:#5aa8ff;position:fixed;inset:0;z-index:3;overflow:auto;background:var(--bg);color:var(--tx)}
-[data-theme=light] :is(#settings,#roster){--bg:#f2f2f7;--card:#fff;--seg:#e6e6eb;--on:#fff;--tx:#111;--mu:#5f5f68;--ln:#dcdce1;--lk:#0a5fd0}
+#settings,#roster,#manual,.page{--bg:#000;--card:#1c1c1e;--seg:#2c2c2e;--on:#48484c;--tx:#fff;--mu:#a0a0a8;--ln:#38383c;--lk:#5aa8ff;position:fixed;inset:0;z-index:3;overflow:auto;background:var(--bg);color:var(--tx)}
+[data-theme=light] :is(#settings,#roster,#manual){--bg:#f2f2f7;--card:#fff;--seg:#e6e6eb;--on:#fff;--tx:#111;--mu:#5f5f68;--ln:#dcdce1;--lk:#0a5fd0}
+#manual:not([hidden]){display:flex;flex-direction:column;overflow:hidden}.mnh{display:flex;align-items:center;gap:12px;padding:6px 14px;border-bottom:1px solid var(--ln)}.mnh b{flex:1;font-size:18px}.mnh select{max-width:55%;min-height:44px;padding:0 10px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);font:inherit;font-size:16px}#mnp{margin:20px;color:var(--mu)}#mnf{flex:1;width:100%;min-height:0;border:0;background:#5c6670}#mnf[hidden]{display:none}
 .sw{max-width:720px;margin:0 auto;padding:0 20px 50px}.sw header{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;padding:14px 0 10px;background:var(--bg)}
 .back{display:inline-flex;align-items:center;gap:4px;color:var(--lk);font-size:18px;min-height:44px;padding-right:12px}.back svg{width:24px;fill:none;stroke:currentColor;stroke-width:2.500;stroke-linecap:round;stroke-linejoin:round}#sv{color:#30b158;font-weight:600}
 .sw h1{font-size:36px;margin:0 0 16px}.sw h2{font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:var(--mu);margin:28px 16px 8px}.sw p{font-size:14px;line-height:1.45;color:var(--mu);margin:8px 16px 0}

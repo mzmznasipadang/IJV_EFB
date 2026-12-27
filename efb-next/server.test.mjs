@@ -41,6 +41,13 @@ test('gives the manuals to signed-in members only and never as a file', async t 
   const r = await get('OM-A', 'member-key-1'), x = await r.text(); assert.equal(r.status, 200); assert.ok(x.includes('Operations Manual Part A')); assert.match(r.headers.get('cache-control'), /private/); assert.match(r.headers.get('content-type'), /text\/plain/);
   assert.match(await (await get('index', 'member-key-1')).text(), /DOC_INDEX/); assert.deepEqual([(await get('OM-Z', 'member-key-1')).status, (await get('../js/data', 'member-key-1')).status], [404, 400]);
 });
+test('gives staff their own edition of the EFB manual', async t => {
+  const real = globalThis.fetch, id = { 'member-key-2': 'IJV0100', 'staff-key-2': 'IJV0008' }; t.mock.method(globalThis, 'fetch', (u, o) => { if (String(u).startsWith(at)) return real(u, o); const k = o.headers.Authorization.slice(7); return Promise.resolve(id[k] ? Response.json({ data: { username: id[k] } }) : new Response('', { status: 401 })); });
+  const get = (x, key) => fetch(at + '/api/doc?id=' + x, { headers: key ? { Authorization: 'Bearer ' + key } : {} });
+  assert.equal((await get('EFB')).status, 403); assert.equal((await get('EFB', 'stranger-key')).status, 403); assert.equal((await get('EFB-STAFF', 'member-key-2')).status, 400);
+  const m = await (await get('EFB', 'member-key-2')).text(), s = await (await get('EFB', 'staff-key-2')).text(); assert.ok(m.includes('My FOQA') && !m.includes('Staff Edition') && !m.includes('Staff Functions')); assert.ok(s.includes('Staff Edition') && s.includes('Staff Functions') && s.includes('My FOQA'));
+  assert.ok(!(await (await get('index', 'member-key-2')).text()).includes('Staff Edition')); assert.equal((await fetch(at + '/gia/docs/EFB-STAFF.html')).status, 404);
+});
 test('asks for the same weather once', async t => {
   const real = globalThis.fetch; let n = 0;
   t.mock.method(globalThis, 'fetch', (u, o) => String(u).startsWith(at) ? real(u, o) : (n++, Promise.resolve(Response.json([{ rawOb: 'METAR EHAM', rawTaf: 'TAF EHAM' }]))));
