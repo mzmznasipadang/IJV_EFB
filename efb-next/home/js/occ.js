@@ -73,7 +73,7 @@ const stHead = (t, up = '', right = '', area = 'Operational Control Center') => 
 const stDeny = t => `${stHead(t, '', '', t)}<div class="stm"><div class="card none"><b>Staff only</b><span>${STAFF.length || LOCALHOST ? 'The IJV ID ' + esc(ijvId() || '(none)') + ' is not on the staff list.' : 'No staff list has been set up yet.'}</span></div></div>`;
 const stEmpty = (id, t, s) => { $('#' + id).innerHTML = isStaff() ? `${stHead(t, '', '', t)}<div class="stm"><div class="card none"><b>Nothing here yet</b><span>${s}</span></div></div>` : stDeny(t); };
 // Four tabs (user, 2026-12-27); a tab with several pages has a second row. The addresses of the pages stay the same
-const OCC_TABS = [['Flight Watch', [['']]], ['ACARS', [['telex', 'Telex'], ['telex/loadsheet', 'Loadsheet']]], ['Airline Data', [['aircraft', 'Aircraft'], ['routes', 'Routes'], ['ci', 'Cost Index & Taxi'], ['stands', 'Parking Stands']]], ['Reports', [['otp', 'On-Time Performance'], ['fuel', 'Fuel']]]];
+const OCC_TABS = [['Flight Watch', [['']]], ['ACARS', [['telex', 'Telex'], ['telex/loadsheet', 'Loadsheet']]], ['Airline Data', [['aircraft', 'Aircraft'], ['routes', 'Routes'], ['ci', 'Cost Index & Taxi'], ['stands', 'Parking Stands'], ['notams', 'Company NOTAM']]], ['Reports', [['otp', 'On-Time Performance'], ['fuel', 'Fuel']]]];
 const occTabs = (on, right = '') => { const tab = OCC_TABS.find(([, l]) => l.some(x => x[0] === on)), b = (k, t, y, m = '') => `<button class="${y ? 'on' : ''}" data-a="stGo" data-k="occ${k && '/' + k}"${y ? ' aria-current="page"' : ''}>${t}${m}</button>`;
   return `<nav class="stb" aria-label="OCC">${OCC_TABS.map(x => b(x[1][0][0], x[0], x === tab, x[0] === 'ACARS' ? txMark(txUn()) : x[0] === 'Flight Watch' ? txMark(fwUrg().length, 'Urgent flights') : '')).join('')}${right ? `<span class="sr">${right}</span>` : ''}</nav>${tab[1].length > 1 ? `<nav class="ssb" aria-label="${tab[0]}">${tab[1].map(([k, t]) => b(k, t, k === on)).join('')}</nav>` : ''}`; };
 // Wall of the control center: name in metal letters and five digital clocks (user, 2026-12-26, after a photo of a real control center); the clocks follow summer time
@@ -112,6 +112,7 @@ function occ(p) {
   if (mod === 'otp' || mod === 'fuel') { ED.id = ''; reports(mod); return; } // reports.js
   if (mod === 'stands') { ED.id = ''; e.innerHTML = `${occTop('stands')}<div class="stm">${psPage()}</div>`; psLoad(); return; }
   if (mod === 'routes') { ED.id = ''; CDB.tab = CDB_COL[id || ''] ? id || '' : ''; e.innerHTML = `${occTop('routes', '', '<button class="btn s" data-a="cdbPick">Import</button><input type="file" id="cdf" accept=".json,application/json" hidden>')}<div class="stm">${cdbPage()}</div>`; CDB.d ? cdbShow() : cdbLoad(); return; } // companyroutes.js
+  if (mod === 'notams') { ED.id = ''; cnPage(id || ''); return; } // notams.js
   if (mod === 'ci') { ED.id = ''; e.innerHTML = `${occTop('ci')}<div class="stm">${ciPage()}</div>`; ciShow(); txLoad(); return; } // costindex.js
   if (mod !== 'aircraft') { ED.id = ''; e.innerHTML = `${occTop('')}<div class="stm">${omPage()}${fwPage()}</div>`; omMount(); omPanel(); acSync(); return; } // map and flights: occmap.js, warnings below them: watch.js
   if (id && !AC_TABS.some(t => t[0] === id)) return acEdit(id);

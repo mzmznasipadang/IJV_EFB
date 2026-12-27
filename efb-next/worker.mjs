@@ -232,6 +232,23 @@ async function enroute(req, env, url) {
     const sets = go.length ? go : of(b, a).map(e => ({ ...e, altn: [...e.altn].reverse() })); return json(JSON.stringify({ sets: sets.map(({ type, altn, last, notRom }) => ({ type, altn, last, notRom })).sort((x, y) => x.last < y.last ? 1 : -1), tracks }), 200, 'no-store');
   } catch (e) { return stop(502, 'no answer'); }
 }
+// Company NOTAMs of staff in vAMSYS (user, 2026-12-28), read with the key of the pilot who asks, at most every 10 min. One that is deleted there stays here, marked gone. set = for which flights staff want it in the Briefing Package
+async function coNotams(req, env) {
+  if (!env.NOTAMS) return stop(503, 'not set up');
+  try {
+    const who = await pilot(req, env); if (!who.id) return stop(403, 'pilots only'); let d = await env.NOTAMS.get() || { at: 0, l: [], set: {} };
+    if (req.method === 'POST') {
+      if (!who.ok) return stop(403, 'staff only'); const b = await req.json().catch(() => null), s = b?.set, ok = (l, re, n) => Array.isArray(l) && l.length <= n && l.every(x => re.test(x)); if (!d.l.some(n => n.id === b?.id) || s && !(ok(s.types, /^[A-Z0-9]{4}$/, 12) && ok(s.ap, /^[A-Z]{4}$/, 24) && ok(s.flt, /^[A-Z]{3}\d{1,4}[A-Z]?$/, 24))) return stop(400, 'bad request');
+      if (s) d.set[b.id] = { show: !!s.show, types: s.types, ap: s.ap, flt: s.flt, by: who.id }; else delete d.set[b.id]; await env.NOTAMS.put(d); return json(JSON.stringify(d), 200, 'no-store');
+    }
+    if (Date.now() - d.at > 6e5) try {
+      const r = await fetch(VAMSYS + '/api/v3/pilot/notams', { headers: { Authorization: req.headers.get('Authorization'), Accept: 'application/json' } }), l = r.ok ? (await r.json()).data : null; if (!Array.isArray(l) || !l.length) throw new Error('status ' + r.status);
+      const now = l.map(n => ({ id: +n.id, title: String(n.title || ''), content: String(n.content || '').slice(0, 20000), url: /^https:\/\//.test(n.url) ? n.url : '', tag: n.tag || '', priority: n.priority || '', must_read: !!n.must_read, start_showing: n.start_showing, stop_showing: n.stop_showing, created_at: n.created_at }));
+      d = await env.NOTAMS.get() || d; d.l = [...now, ...d.l.filter(o => !now.some(n => n.id === o.id)).map(o => ({ ...o, gone: o.gone || Date.now() }))]; d.at = Date.now(); await env.NOTAMS.put(d);
+    } catch (e) { console.log('company notams', e.message); if (!d.at) return stop(502, 'no data'); }
+    return json(JSON.stringify(d), 200, 'no-store');
+  } catch (e) { return stop(500, 'no data'); }
+}
 // Company routes of OCC (user, 2026-12-27): routes, alternates, enroute alternates and taxi fuel from the company OFPs, made by database/mkroutes.py. Staff bring the file in; it replaces the one before
 async function companyRoutes(req, env) {
   if (!env.ROUTES) return stop(503, 'not set up');
@@ -817,6 +834,7 @@ export default {
     if (url.pathname === '/api/logbook') return req.method === 'GET' ? logbook(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/safety') return req.method === 'GET' || req.method === 'POST' ? safety(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/routes') return req.method === 'GET' || req.method === 'POST' ? companyRoutes(req, env) : stop(405, 'bad request');
+    if (url.pathname === '/api/notams') return req.method === 'GET' || req.method === 'POST' ? coNotams(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/enroute') return req.method === 'GET' ? enroute(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/runways') { const d = req.method === 'GET' && await env.RUNWAYS?.get(); return d ? json(JSON.stringify(d), 200, 'public, max-age=3600') : stop(404, 'no data'); }
     if (url.pathname === '/api/simbrief') return req.method === 'POST' ? sbSign(req, env) : stop(405, 'bad request');

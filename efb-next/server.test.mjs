@@ -479,3 +479,14 @@ test('plans PK-GRD as GIA1 and GIA3791 by their own rules', async t => {
   const c = await ask('from=WIHH&to=WIII&cs=GIA3791'); assert.deepEqual([c.gov.fl, c.gov.altn, c.route.r], [60, 'WIHH', 'DCT DKI W26 BUNIK BUNIK2M']);
   assert.deepEqual([(await ask('from=WIII&to=WADD&cs=GIA3791')).gov, (await ask('from=WIII&to=WADD&cs=GIA402')).gov], [undefined, undefined]);
 });
+
+test('keeps the company NOTAMs and the settings of staff', async t => {
+  const { default: w } = await import('./worker.mjs?notams'); let l = [{ id: 1, title: 'A', content: '<p>x</p>', priority: 'high', must_read: true, start_showing: null, stop_showing: null, created_at: '2026-01-01' }, { id: 2, title: 'B', url: 'javascript:x' }], reads = 0, file = null;
+  t.mock.method(globalThis, 'fetch', async (u, o = {}) => String(u).endsWith('/pilot/notams') ? (reads++, l ? Response.json({ data: l }) : new Response('', { status: 500 })) : o.headers.Authorization.endsWith('-') ? new Response('', { status: 401 }) : Response.json({ data: { username: o.headers.Authorization.split('-')[1] } }));
+  const env = { NOTAMS: { get: async () => file && JSON.parse(file), put: async d => { file = JSON.stringify(d); } }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } }, ask = async (id, body) => { const r = await w.fetch(new Request('http://efb/api/notams', { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer notamkey-' + id }, body: body && JSON.stringify(body) }), env); return [r.status, await r.json()]; };
+  assert.equal((await ask(''))[0], 403); let [st, d] = await ask('IJV0300'); assert.deepEqual([st, d.l.length, d.l[1].url, reads], [200, 2, '', 1]); await ask('IJV0300'); assert.equal(reads, 1);
+  const set = { show: true, types: ['B738'], ap: ['WIII'], flt: ['GIA88'] }; assert.deepEqual([(await ask('IJV0300', { id: 1, set }))[0], (await ask('IJV0001', { id: 9, set }))[0], (await ask('IJV0001', { id: 1, set: { ...set, ap: ['<b>'] } }))[0]], [403, 400, 400]);
+  [st, d] = await ask('IJV0001', { id: 1, set }); assert.deepEqual([st, d.set[1]], [200, { ...set, by: 'IJV0001' }]);
+  file = JSON.stringify({ ...d, at: 1 }); l = [l[0]]; [, d] = await ask('IJV0300'); assert.deepEqual([d.l.length, !!d.l[1].gone, !!d.set[1]], [2, true, true]);
+  file = JSON.stringify({ ...d, at: 1 }); l = null; assert.equal((await ask('IJV0300'))[1].l.length, 2); await ask('IJV0001', { id: 1, set: null }); assert.deepEqual(JSON.parse(file).set, {});
+});

@@ -43,7 +43,7 @@ async function standLoad(f, again) { // again = the pilot has imported the same 
 }
 const standLine = (f, k) => STANDS.includes((k === 'dep' ? f.o.from : f.o.to).iata) ? `<span class="pkst" title="Parking stand"><b>${esc(stOf(f, k)?.s || '–')}</b></span>` : ''; // number only, no word and no date (user)
 function dash(f) {
-  queueMicrotask(() => { standLoad(f); enrLoad(f); });
+  queueMicrotask(() => { standLoad(f); enrLoad(f); cnLoad(f); });
   const o = f.o, u = fuelOf(f), l = load(f), st = acStatus(f.reg), n = nav(f), T = l.T, c = crewOf(f), stat = flightStat(f), toc = o.wps.find(w => /^\*?TOC\*?$/.test(w.id)), late = Math.round((n.eta + (f.sta - n.pta) - f.sta) / 6e4), hil = amlPages(f.reg, 'hil').length, open = amlPages(f.reg, 'review', 'shop').length;
   const no = f.callsign.replace(/^GIA(?=\d)/, 'GA'), kg = (k, v, s = '') => `<div><span>${k}</span><b class="${s}">${v == null ? '–' : n0(v) + ' kg'}</b></div>`, end = (p, t, ms, cl, x = '', s = '') => `<div class="${cl}"><b>${esc(p.icao)}${p.iata ? '/' + esc(p.iata) : ''}</b><span>${esc(p.name)}</span>${s || gap}<i></i><span>${t}</span><b class="num">${hm(ms)}Z</b>${x}</div>`;
   const sd = standLine(f, 'dep'), sa = standLine(f, 'arr'), gap = sd || sa ? '<span class="pkst"><b>&nbsp;</b></span>' : ''; // keeps the route line straight

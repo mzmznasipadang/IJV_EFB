@@ -1,0 +1,34 @@
+// Company NOTAM (OCC, staff; user, 2026-12-28): all NOTAMs that staff have written in vAMSYS, and for which flights they stand in the Briefing Package as Company Bulletin. They are written and changed in vAMSYS (Orwell), not here.
+// Rules and text: gia/js/conotam.js. Data: /api/notams, which also keeps the ones deleted in vAMSYS.
+'use strict';
+const CN = { d: null, err: '', busy: false, q: '', all: false }, cnDay = s => cnTime(s) ? new Date(cnTime(s)).toISOString().slice(0, 10).split('-').reverse().join('-') : '–';
+const cnState = n => { const r = cnRule(n, CN.d.set); return cnOver(n) ? [n.gone ? 'Deleted' : 'Expired', ''] : r.show ? ['In package', 'ok'] : ['OCC only', 'warn']; };
+async function cnAsk(body) {
+  const r = await fetch('api/notams', { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key(), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }), j = await r.json().catch(() => null);
+  if (!r.ok || !j?.l) throw new Error({ 'staff only': 'The server did not accept your staff sign-in.', 'not set up': 'The server has no store for the NOTAMs yet.', 'bad request': 'The server did not accept these values.' }[j?.error] || 'No answer from the server.'); return j;
+}
+function cnPage(id) {
+  const e = $('#occ'), n = CN.d?.l.find(x => x.id === +id), top = (r, t) => occTop('notams', id ? 'occ/notams' : '', r, t);
+  if (!id) { e.innerHTML = `${top('')}<div class="stm"><div class="find"><input id="cnq" type="search" value="${esc(CN.q)}" placeholder="Title, text, type or airport" aria-label="Search company NOTAMs"><select id="cna" aria-label="Which NOTAMs"><option value="">Valid now</option><option value="1"${CN.all ? ' selected' : ''}>All, also expired</option></select></div><div id="cnl" role="status"></div></div>`; cnShow(); }
+  else if (!n) e.innerHTML = `${top('', 'Company NOTAM')}<div class="stm"><div class="card none"><b>${CN.busy || !CN.d && !CN.err ? 'Loading…' : esc(CN.err || 'NOTAM not found')}</b></div></div>`;
+  else {
+    const x = cnText(n.content), r = cnRule(n, CN.d.set), own = CN.d.set[n.id], [st, c] = cnState(n);
+    e.innerHTML = `${top(own ? '<button class="btn" data-a="cnReset">Back to automatic</button><button class="btn p" data-a="cnSave">Save</button>' : '<button class="btn p" data-a="cnSave">Save</button>', 'NOTAM ' + n.id)}<div class="stm" id="cne" data-id="${n.id}"><section class="card"><h2>${esc(n.title)}</h2><p><span class="pill ${c}">${st}</span> ${n.must_read ? 'Must read · ' : ''}Priority ${esc(n.priority)} · From ${cnDay(n.start_showing || n.created_at)} · Until ${n.stop_showing ? cnDay(n.stop_showing) : 'further notice'}${n.tag ? ' · ' + esc(n.tag) : ''}</p><div class="cntx">${esc(x.text)}</div>${x.pics.map(u => `<img class="cnpic" src="${esc(u)}" alt="Picture of this NOTAM" loading="lazy" referrerpolicy="no-referrer">`).join('')}</section>
+<section class="card"><h2>Company Bulletin in the Briefing Package</h2><p>${own ? `Set by ${esc(own.by)}.` : 'Set automatically from the title and the tag.'} Empty fields mean: no limit. A flight must fit every field that is filled in.</p><div class="form"><label class="fd"><span>In the package</span><select id="cn-show"><option value="1"${r.show ? ' selected' : ''}>Yes</option><option value=""${r.show ? '' : ' selected'}>No, OCC only</option></select></label><label class="fd"><span>Airports (ICAO)</span><input id="cn-ap" value="${esc(r.ap.join(' '))}" maxlength="120" autocomplete="off" spellcheck="false"></label><label class="fd"><span>Call signs</span><input id="cn-flt" value="${esc(r.flt.join(' '))}" maxlength="160" autocomplete="off" spellcheck="false"></label></div><fieldset class="cnt"><legend>Aircraft types</legend>${Object.entries(CN_TYPES).map(([k, t]) => `<label><input type="checkbox" value="${k}"${r.types.includes(k) ? ' checked' : ''}> ${t}</label>`).join('')}</fieldset></section></div>`;
+  }
+  if (!CN.d && !CN.busy && !CN.err || !id && CN.d && Date.now() - CN.at > 6e5) cnGet();
+}
+function cnShow() {
+  const e = $('#cnl'); if (!e) return; const none = t => { e.innerHTML = `<div class="card none"><b>${esc(t)}</b></div>`; }; if (!CN.d) return none(CN.err || 'Loading…');
+  const w = CN.q.trim().toUpperCase().split(/\s+/).filter(Boolean), l = CN.d.l.filter(n => (CN.all || !cnOver(n)) && w.every(x => `${n.title} ${n.tag || ''} ${n.id} ${cnFor(cnRule(n, CN.d.set))} ${cnText(n.content).text}`.toUpperCase().includes(x))).sort((a, b) => b.id - a.id); if (!l.length) return none(CN.d.l.length ? 'Nothing fits this search' : 'No company NOTAMs in vAMSYS');
+  e.innerHTML = `<div class="card tw"><p>${l.length} of ${CN.d.l.length} NOTAMs, read from vAMSYS. Write or change them there; the list follows within 10 minutes.</p><table><thead><tr><th>No.</th><th>Title</th><th>Bulletin for</th><th>Status</th><th>From</th><th>Until</th></tr></thead><tbody>${l.map(n => { const r = cnRule(n, CN.d.set), [t, c] = cnState(n); return `<tr data-a="stGo" data-k="occ/notams/${n.id}"><td>${n.id}</td><td class="cnti"><button class="lnk" data-a="stGo" data-k="occ/notams/${n.id}">${esc(n.title)}</button></td><td>${r.show ? esc(cnFor(r)) : '–'}</td><td><span class="pill ${c}">${t}</span></td><td>${cnDay(n.start_showing || n.created_at)}</td><td>${n.stop_showing ? cnDay(n.stop_showing) : 'Further notice'}</td></tr>`; }).join('')}</tbody></table></div>`;
+}
+const cnDraw = () => { const p = location.hash.slice(1).split('/'); if (p[0] === 'occ' && p[1] === 'notams') p[2] ? cnPage(p[2]) : cnShow(); };
+async function cnGet() { if (H.how !== 'va') { CN.err = 'The company NOTAMs are shown in the online EFB only.'; return cnDraw(); } CN.busy = true; try { CN.d = await cnAsk(); CN.err = ''; CN.at = Date.now(); } catch (e) { CN.err = CN.d ? '' : e.message; CN.at = Date.now() - 54e4; } CN.busy = false; cnDraw(); }
+async function cnPut(set) { const id = +$('#cne').dataset.id; try { CN.d = await cnAsk({ id, set }); CN.at = Date.now(); toast(set ? 'Saved' : 'Set automatically again'); cnDraw(); } catch (e) { alert('Not saved. ' + e.message); } }
+document.addEventListener('input', ev => { if (ev.target.id === 'cnq') { CN.q = ev.target.value; cnShow(); } });
+document.addEventListener('change', ev => { if (ev.target.id === 'cna') { CN.all = !!ev.target.value; cnShow(); } });
+const CN_ACT = {
+  cnSave: () => { const w = i => $(i).value.toUpperCase().split(/[\s,;]+/).filter(Boolean), ap = w('#cn-ap'), flt = w('#cn-flt'), bad = [...ap.filter(x => !/^[A-Z]{4}$/.test(x)), ...flt.filter(x => !/^[A-Z]{3}\d{1,4}[A-Z]?$/.test(x))]; if (bad.length) return alert(`Check: ${bad.join(', ')}. Airports have 4 letters (WIII), call signs look like GIA88.`); cnPut({ show: !!$('#cn-show').value, types: [...document.querySelectorAll('.cnt input:checked')].map(x => x.value), ap, flt }); },
+  cnReset: () => cnPut(null)
+};
