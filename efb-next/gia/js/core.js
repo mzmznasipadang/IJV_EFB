@@ -161,7 +161,6 @@ act.dlg = e => {
   document.querySelectorAll('#modal [name]').forEach(x => v[x.name] = x.type === 'checkbox' ? x.checked : x.value.trim());
   if (b[2] && b[2](v) === false) return; if (dlg === b.owner || dlg) closeDialog(); save(); render();
 };
-act.print = () => window.print();
 
 function needFlight() { return `<div class="wrap"><div class="card empty"><h2>No current flight set</h2><p>Import your flight plan in the Flight Manager.</p><button class="btn p" data-a="go" data-p="flights">Open Flight Manager</button></div></div>`; }
 function render() {
@@ -201,5 +200,5 @@ function boot() {
   window.addEventListener('popstate', fromHash); window.addEventListener('online', status); window.addEventListener('offline', status);
   // closed flights stay 10 days, their AML pages and the flight history remain
   for (const [k, f] of Object.entries(S.flights)) if (f.closed && Date.now() - f.closed > 864e6) { delete S.flights[k]; if (S.view === k) S.view = null; }
-  setInterval(status, 15000); Object.values(S.flights).forEach(lsActual); fromHash(); autoStart();
+  setInterval(status, 15000); Object.values(S.flights).forEach(lsActual); fromHash(); autoStart(); docIndex();
 }

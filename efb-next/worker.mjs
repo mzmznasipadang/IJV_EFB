@@ -738,9 +738,22 @@ async function dispatch(req, env, url) {
     return json(JSON.stringify({ route: r ? { r: r.route, last: r.last, type: r.type, nm: r.nm } : null, altn: [...m.values()].filter(x => x.i !== from || x.nm).sort((x, y) => (x.nm || 9e3) - (y.nm || 9e3)), sb: sbLink(a, type, from, to), load: loadOf(d.load || [], a, type, from, to), occ: !!a }), 200, 'no-store');
   } catch (e) { return stop(502, 'no answer'); }
 }
+// Manuals of the library: only for members who are signed in with vAMSYS, never as a file with an own address (user, 2026-12-27)
+async function manual(req, env, url) {
+  const id = url.searchParams.get('id') || ''; if (!/^(index|OM-[A-Z])$/.test(id)) return stop(400, 'bad request');
+  try {
+    if (!(await pilot(req, env)).id) return stop(403, 'sign in');
+    const h = {}; for (const k of ['Accept-Encoding', 'If-None-Match']) if (req.headers.get(k)) h[k] = req.headers.get(k);
+    const r = await env.ASSETS.fetch(new Request(new URL(id === 'index' ? '/gia/docs/index.js' : `/gia/docs/${id}.html`, req.url), { headers: h })); if (r.status === 404) return stop(404, 'unknown');
+    const x = new Headers(r.headers); x.set('Content-Type', 'text/plain; charset=utf-8'); x.set('Cache-Control', 'private, no-cache'); x.set('Vary', 'Authorization, Accept-Encoding'); return new Response(r.body, { status: r.status, headers: x });
+  } catch (e) { return stop(502, 'no answer'); }
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === '/api/doc') return req.method === 'GET' ? manual(req, env, url) : stop(405, 'bad request');
+    if (/^\/gia\/docs(\/|$)|\.pdf$/i.test(url.pathname)) return stop(404, 'not found');
     if (url.pathname === '/gia/wx.php') return req.method === 'GET' ? sigwx(url) : stop(405, 'bad request');
     if (url.pathname === '/gia/wxdata') return req.method === 'GET' ? wxData(url) : stop(405, 'bad request');
     if (url.pathname === '/api/live') return req.method === 'GET' ? liveFlights(req, env) : stop(405, 'bad request');

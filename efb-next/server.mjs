@@ -9,12 +9,12 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { runInNewContext } from 'node:vm';
 import worker, { amlTick } from './worker.mjs';
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.pdf': 'application/pdf' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
 const files = new Map(); // only what is in this map can be served, so a path can never leave the two folders
 for (const [dir, base] of [['home', '/'], ['gia', '/gia/']]) {
   const root = join(import.meta.dirname, dir);
   for (const e of readdirSync(root, { recursive: true, withFileTypes: true })) {
-    if (!e.isFile()) continue;
+    if (!e.isFile() || /\.pdf$/i.test(e.name)) continue; // no PDF is ever given out
     const file = join(e.parentPath, e.name), body = readFileSync(file), type = TYPES[extname(file)] || 'application/octet-stream';
     files.set(base + file.slice(root.length + 1).replaceAll('\\', '/'), { body, zip: /text|svg/.test(type) ? gzipSync(body) : null, type, etag: `W/"${createHash('sha256').update(body).digest('hex').slice(0, 20)}"` });
   }

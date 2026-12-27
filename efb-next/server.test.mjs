@@ -32,8 +32,13 @@ test('gives the API to the worker and limits input', async () => {
   assert.equal((await fetch(at + '/api/aircraft-state', { method: 'POST', body: 'x'.repeat(70000) })).status, 413);
   assert.equal((await fetch(at + '/', { method: 'DELETE' })).status, 405);
 });
-test('lets its own pages show the manuals in a frame', async () => {
-  assert.equal((await fetch(at + '/gia/docs/OM-A.pdf')).headers.get('x-frame-options'), 'SAMEORIGIN');
+test('gives the manuals to signed-in members only and never as a file', async t => {
+  for (const p of ['/gia/docs/OM-A.pdf', '/gia/docs/OM-A.html', '/gia/docs/OM-A', '/gia/docs/index.js', '/gia/docs/', '/GIA/docs/OM-A.html', '/gia//docs/OM-A.html', '/gia/docs%2FOM-A.html', '/gia/js/../docs/OM-A.html', '/x.pdf']) { const r = await fetch(at + p); assert.equal(r.status, 404, p); assert.ok(!(await r.text()).includes('Operations Manual'), p); }
+  const real = globalThis.fetch; t.mock.method(globalThis, 'fetch', (u, o) => String(u).startsWith(at) ? real(u, o) : Promise.resolve(o.headers.Authorization === 'Bearer member-key-1' ? Response.json({ data: { username: 'IJV0100' } }) : new Response('', { status: 401 })));
+  const get = (id, key, h = {}) => fetch(at + '/api/doc?id=' + id, { headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), ...h } });
+  assert.deepEqual([(await get('OM-A')).status, (await get('OM-A', 'stranger-key')).status, (await get('index')).status], [403, 403, 403]);
+  const r = await get('OM-A', 'member-key-1'), x = await r.text(); assert.equal(r.status, 200); assert.ok(x.includes('Operations Manual Part A')); assert.match(r.headers.get('cache-control'), /private/); assert.match(r.headers.get('content-type'), /text\/plain/);
+  assert.match(await (await get('index', 'member-key-1')).text(), /DOC_INDEX/); assert.deepEqual([(await get('OM-Z', 'member-key-1')).status, (await get('../js/data', 'member-key-1')).status], [404, 400]);
 });
 test('asks for the same weather once', async t => {
   const real = globalThis.fetch; let n = 0;

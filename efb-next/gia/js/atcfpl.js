@@ -39,7 +39,6 @@ ${row(c('A/ AIRCRAFT COLOUR AND MARKINGS', p.col))}${row(c('N/ REMARKS', p.rem),
 function fplPage(f) {
   const p = fplOf(f), go = (net, t) => p?.cs ? `<a class="btn s p" href="${esc(fplLink(f, p, net))}" target="_blank" rel="noopener">SEND TO ${t}</a>` : '';
   if (!p) return `<div class="wrap"><div class="card empty"><h2>No ATC flight plan</h2><p>This plan holds no ICAO flight plan. Import it from vAMSYS or SimBrief.</p></div></div>`;
-  return `${zmBar()}<div class="wrap np bpb"><div class="row">${go('vatsim', 'VATSIM')}${go('ivao', 'IVAO')}<button class="btn s" data-a="fplCopy">Copy text</button><button class="btn s" data-a="fplPrint" title="Print or save as PDF">PDF</button></div></div>${BARS}<div class="${zmCls()}" style="${zmVars()}"><section class="paper fpl">${p.cs ? fplForm(p) : ''}<h2>ATC FPL</h2><pre>${esc(p.l.join('\n'))}</pre><div class="pf l">FLIGHT SIMULATION ONLY</div></section></div>`;
+  return `${zmBar()}<div class="wrap np bpb"><div class="row">${go('vatsim', 'VATSIM')}${go('ivao', 'IVAO')}<button class="btn s" data-a="fplCopy">Copy text</button></div></div>${BARS}<div class="${zmCls()}" style="${zmVars()}"><section class="paper fpl">${p.cs ? fplForm(p) : ''}<h2>ATC FPL</h2><pre>${esc(p.l.join('\n'))}</pre><div class="pf l">FLIGHT SIMULATION ONLY</div></section></div>`;
 }
 act.fplCopy = async () => { try { await navigator.clipboard.writeText(fplOf(F()).l.join('\n')); toast('ATC flight plan copied'); } catch (e) { toast('Copying is not allowed here. Mark the text and copy it.'); } };
-act.fplPrint = () => pdfAs(F(), 'FPL');
