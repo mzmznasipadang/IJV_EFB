@@ -18,6 +18,7 @@ button,input{font:inherit;color:inherit}button{background:none;border:0;padding:
 .flt .tm span{display:block;font-size:15px;font-weight:400;color:rgba(255,255,255,.8)}.flt .tm b{font-size:23px;font-weight:600;color:#fff}.flt .tm div:last-child{text-align:right}
 .flt .e b{display:block;font-size:29px;font-weight:600}.flt .e span{font-size:17px;color:rgba(255,255,255,.85)}
 .apps{display:flex;flex-wrap:wrap;justify-content:center;gap:28px 40px;margin:40px 0}
+#staff{margin-top:0}.stl{flex:0 0 100%;display:flex;align-items:center;gap:14px;margin:0;font-size:13px;color:#d5d9e4;text-shadow:0 1px 3px rgba(0,0,0,.6)}.stl::before,.stl::after{content:"";flex:1;border-top:1px solid #aab0c0}
 .app{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px;font-size:17px;font-weight:500;text-shadow:0 1px 3px rgba(0,0,0,.6)}
 .app i{position:relative;width:98px;height:98px;border-radius:24px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.25);box-shadow:0 8px 22px rgba(0,0,0,.35);overflow:hidden;transition:transform .12s}.app:hover i{transform:scale(1.03)}.app:active i{transform:scale(.96)}
 .app i svg{width:70px}.app i .lg{width:76px}.app .l{fill:none;stroke:#fff;stroke-width:4.500;stroke-linejoin:round;stroke-linecap:round}.app .s{fill:#fff}.app em{font:italic 700 27px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:-.5px}.app i:has(em)::after{content:"";position:absolute;left:14px;right:14px;bottom:22px;height:3px;border-radius:2px;background:linear-gradient(90deg,#fff,rgba(255,255,255,.1))}

@@ -490,3 +490,19 @@ test('keeps the company NOTAMs and the settings of staff', async t => {
   file = JSON.stringify({ ...d, at: 1 }); l = [l[0]]; [, d] = await ask('IJV0300'); assert.deepEqual([d.l.length, !!d.l[1].gone, !!d.set[1]], [2, true, true]);
   file = JSON.stringify({ ...d, at: 1 }); l = null; assert.equal((await ask('IJV0300'))[1].l.length, 2); await ask('IJV0001', { id: 1, set: null }); assert.deepEqual(JSON.parse(file).set, {});
 });
+
+test('lets staff decide about a 737 that was stable at 500 ft only', async t => {
+  const { default: w } = await import('./worker.mjs?gate'); t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 28) });
+  t.mock.method(globalThis, 'fetch', async (u, o = {}) => String(u).endsWith('/pilot/profile') ? Response.json({ data: { username: o.headers.Authorization.split('-')[1] } }) : String(u).endsWith('/oauth/token') ? Response.json({ access_token: 'k', expires_in: 86400 }) : Response.json({ data: [] }));
+  const rec = (id, x) => ({ id, by: 'IJV0008', in: Date.UTC(2026, 10, id), ty: 'B738', reg: 'PK-GNG', to: 'WADD', st: 'accepted', ap: { s: 'vmc', p: [], c: [{ bad: ['sink'], sink: 1300 }, { bad: [] }] }, fi: [], ev: [], ...x });
+  const d = { r: Object.fromEntries([rec(1), rec(2, { ty: 'A333' }), rec(3, { in: Date.UTC(2026, 6, 1) }), rec(4, { reg: 'PK-CLC' }), rec(5, { st: 'rejected' }), rec(6, { ap: { s: 'ok', p: [], c: [] } }), rec(7, { ty: 'B38M' })].map(x => [x.id, x])), w: {} };
+  const env = { VAMSYS_OPS_ID: '1', VAMSYS_OPS_SECRET: 's', SAFETY: { get: async () => d, put: async () => { } }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } }, ask = async (q, body, id = 'IJV0001') => { const r = await w.fetch(new Request('http://efb/api/safety' + q, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer gatekey-' + id }, body: body && JSON.stringify(body) }), env); return [r.status, r.ok && await r.json()]; };
+  const row = async (id, q = '?q=12m', who) => { const x = (await ask(q, null, who))[1].rows.find(r => r.id === id); return [x.ap, x.fi.map(f => f.k), x.w, x.wait]; };
+  assert.deepEqual([(await ask('?gate=n'))[1], (await ask('?gate=1'))[1].rows.map(r => [r.id, r.c.sink, r.g]), (await ask('?gate=n', null, 'IJV0008'))[0]], [{ n: 2 }, [[7, 1300, undefined], [1, 1300, undefined]], 403]);
+  assert.deepEqual([await row(1), await row(2)], [['vmc', ['gate'], ['gate'], 1], ['vmc', [], [], undefined]]); // waits, does not count
+  assert.equal((await ask('', { id: 2, k: 'gate', note: 'x', ok: true }))[0], 404); assert.equal((await ask('', { id: 1, k: 'gate', note: 'x', ok: true }, 'IJV0008'))[0], 403);
+  assert.equal((await ask('', { id: 1, k: 'gate', note: 'Late flaps', ok: true }))[0], 200); assert.equal((await ask('', { id: 1, k: 'gate', note: 'y' }))[0], 409); // the first decision stays
+  assert.deepEqual([await row(1), (await ask('?gate=n'))[1].n, (await ask('?id=1'))[1].ap.s, d.r[1].ap.s], [['un', ['gate'], [], undefined], 1, 'un', 'vmc']);
+  assert.deepEqual((await ask('?id=1&mine=1', null, 'IJV0008'))[1].w, { gate: { at: Date.UTC(2026, 11, 28), ok: 1 } }); // the pilot sees neither the note nor the name
+  await ask('', { id: 7, k: 'gate', note: 'Curved visual' }); assert.deepEqual([await row(7), (await ask('?gate=n'))[1].n], [['vmc', ['gate'], ['gate'], undefined], 0]); await ask('', { id: 7, k: 'gate' }); assert.equal((await ask('?gate=n'))[1].n, 1);
+});
