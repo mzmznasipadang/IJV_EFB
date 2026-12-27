@@ -168,7 +168,7 @@ async function pdfBook(h, bk, std) { // the flight and the aircraft of the OFP i
   bk.a = BK.craft(bk.r).find(a => n(a.reg) === n(h.reg)); if (!bk.a) return say(`${esc(h.reg)} is not available in vAMSYS for ${esc(bk.r.cs)}: out of service, or not in the fleet of this flight. Please contact staff. You can still import the plan without a booking.`, true);
   $('#bkc').disabled = false; $('#bkc').checked = true; say(`${esc(bk.r.cs)} with ${esc(bk.a.reg)} will be booked when you press Import. vAMSYS cannot store the PDF itself.`);
 }
-act.pdfAllow = () => { const back = VA.back; VA.back = () => new URL(HOME, location.href).href.replace(/index\.html$/, ''); VA.login(true).catch(() => { VA.back = back; toast('The page of vAMSYS could not be opened'); }); };
+act.pdfAllow = () => { const back = VA.back; VA.back = () => new URL(HOME, location.href).href.replace(/index\.html$/, ''); VA.login('write').catch(() => { VA.back = back; toast('The page of vAMSYS could not be opened'); }); };
 function ofpTime(o, t) { // another ETD on the same day: the whole flight moves
   const s = t - o.std % 864e5; if (!s) return; o.std += s; o.sta += s; o.eta += s; o.fpl = o.fpl.replace(new RegExp('-' + o.from.icao + '\\d{4}'), '-' + o.from.icao + hm(o.std).replace(':', ''));
 }

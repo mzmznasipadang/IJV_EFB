@@ -44,5 +44,6 @@
 /* deadhead sector: as passenger */.k-dh{color:#0f766e}.rdk .k-dh{color:#5fd0c3}#roster .s-dh .ic,#roster .s-dh .st{color:#0f766e}#roster.rdk .s-dh .ic,#roster.rdk .s-dh .st{color:#5fd0c3}
 /* flights to choose from, and the booking of a flight */
 .bf{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px}#roster .bf label{border:0}.bf label{display:flex;flex-direction:column;gap:5px;font-size:16px;color:var(--m);min-width:0}#roster .bf input,#roster .bf select{font:inherit;font-size:17.5px;color:var(--t);background:var(--b);border:1px solid var(--m);border-radius:10px;min-height:44px;padding:0 10px;width:100%;box-sizing:border-box}#roster .bf :is(input,select):focus-visible{outline:2px solid var(--a);outline-offset:1px}
-.bx b{white-space:nowrap}.bx span{display:flex;flex-direction:column;align-items:flex-end;text-align:right;gap:2px}.bx em{font-style:normal;font-weight:600;font-size:16px}.bx .k-ok{color:#0b6b3a}.bx .k-warn{color:#8f4a00}.bx .k-bad{color:#b3261e}.bx .k-none{color:var(--m)}.rdk .bx .k-ok{color:#5fd09a}.rdk .bx .k-warn{color:#ffab5e}.rdk .bx .k-bad{color:#ff9b93}#roster .lnk{color:var(--a);text-decoration:underline;display:inline}
+#roster .lnk{color:var(--a);text-decoration:underline;display:inline}
 @media(max-width:480px){.bf{grid-template-columns:1fr}}
+.bs{align-items:center;gap:12px}.bs>span{flex:1}#roster .bs .lnk{min-height:44px;padding:0 6px;font-size:17.5px}.bf.one{grid-template-columns:1fr}

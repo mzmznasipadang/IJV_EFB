@@ -23,11 +23,12 @@ const VA = {
   back: () => location.origin + location.pathname.replace(/index\.html$/, ''), // must be registered in vAMSYS exactly like this
   b64: b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
   more: () => localStorage.getItem('ijv-write') === '1', // the pilot has allowed bookings in this browser. Asked for only when needed, so that the sign-in itself never depends on it
-  async login(write = VA.more()) {
+  seat: () => localStorage.getItem('ijv-seat') === '1', // the same for a jumpseat (scope pilot:write), asked for apart from bookings
+  async login(add = '') { // add: 'write' or 'seat'
     const rnd = n => VA.b64(crypto.getRandomValues(new Uint8Array(n))), verifier = rnd(48), state = rnd(24);
-    sessionStorage.setItem(VKEY, JSON.stringify({ verifier, state, write }));
+    sessionStorage.setItem(VKEY, JSON.stringify({ verifier, state, add }));
     const challenge = VA.b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-    location.assign(VBASE + '/oauth/authorize?' + new URLSearchParams({ client_id: VAMSYS_CLIENT, redirect_uri: VA.back(), response_type: 'code', scope: VSCOPE + (write ? ' flights:write' : ''), state, code_challenge: challenge, code_challenge_method: 'S256' }));
+    location.assign(VBASE + '/oauth/authorize?' + new URLSearchParams({ client_id: VAMSYS_CLIENT, redirect_uri: VA.back(), response_type: 'code', scope: VSCOPE + (add === 'write' || VA.more() ? ' flights:write' : '') + (add === 'seat' || VA.seat() ? ' pilot:write' : ''), state, code_challenge: challenge, code_challenge_method: 'S256' }));
   },
   async grant(data) {
     const r = await fetch(VBASE + '/oauth/token', { method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ client_id: VAMSYS_CLIENT, ...data }) }), j = await r.json().catch(() => ({}));
@@ -38,8 +39,8 @@ const VA = {
   async callback() { // back from the vAMSYS consent page: true, false, or null when this is an ordinary start
     const q = new URLSearchParams(location.search); if (!q.has('state') || !(q.has('code') || q.has('error'))) return null;
     let s = null; try { s = JSON.parse(sessionStorage.getItem(VKEY)); } catch (e) { /* handled below */ } sessionStorage.removeItem(VKEY); history.replaceState(null, '', location.pathname);
-    if (s?.write) localStorage.removeItem('ijv-write'); if (!VA.on() || !s || s.state !== q.get('state') || !q.has('code')) return false;
-    const ok = await VA.grant({ grant_type: 'authorization_code', redirect_uri: VA.back(), code: q.get('code'), code_verifier: s.verifier }).catch(() => false); if (ok && s.write) localStorage.setItem('ijv-write', '1'); return ok;
+    for (const k of s?.add ? [s.add] : ['write', 'seat']) if (!q.has('code')) localStorage.removeItem('ijv-' + k); /* refused: the next sign-in does not ask for it */ if (!VA.on() || !s || s.state !== q.get('state') || !q.has('code')) return false;
+    const ok = await VA.grant({ grant_type: 'authorization_code', redirect_uri: VA.back(), code: q.get('code'), code_verifier: s.verifier }).catch(() => false); if (ok && s.add) localStorage.setItem('ijv-' + s.add, '1'); return ok;
   },
   async get(path, full) { const j = await VA.ask(path); return full ? j : j.data; },
   async ask(path, how = 'GET', body) { // errors of vAMSYS carry its code (why) and its text (say)
@@ -49,7 +50,7 @@ const VA = {
     if (Date.now() > t.exp) await renew();
     const call = () => fetch(VBASE + '/api/v3/pilot' + path, { method: how, headers: { Authorization: 'Bearer ' + t.access, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     let r = await call(); if (r.status === 401) { await renew(); r = await call(); }
-    const j = await r.json().catch(() => null); if (!r.ok) throw Object.assign(new Error('error ' + r.status), { status: r.status, why: typeof j?.error === 'string' ? j.error : '', say: String(Object.values(j?.errors || {}).flat()[0] || j?.message || '').slice(0, 200) }); if (!j) throw new Error('no answer'); return j;
+    if (r.status === 204) return {}; const j = await r.json().catch(() => null); if (!r.ok) throw Object.assign(new Error('error ' + r.status), { status: r.status, why: typeof j?.error === 'string' ? j.error : '', say: String(Object.values(j?.errors || {}).flat()[0] || j?.message || '').slice(0, 200) }); if (!j) throw new Error('no answer'); return j;
   },
   async key() { if (Date.now() > (VA.tok()?.exp || 0)) await VA.who(); return VA.tok()?.access || ''; }, // valid access key, for the own server
   async who() { return String((await VA.get('/profile'))?.username || '').toUpperCase(); }, // IJV ID of the pilot

@@ -205,7 +205,7 @@ async function companyRoutes(req, env) {
     const who = await pilot(req, env); if (!who.ok) return stop(403, 'staff only'); if (req.method === 'GET') return json(JSON.stringify(await env.ROUTES.get() || {}), 200, 'no-store');
     const t = await req.text(), b = t.length < 3e6 ? (() => { try { return JSON.parse(t); } catch { return null; } })() : null, L = ['routes', 'alternates', 'enroute', 'taxi', 'rom'], ap = x => /^[A-Z]{4}$/.test(x);
     if (!b || !/^\d{4}-\d\d-\d\d$/.test(b.made) || L.some(k => !Array.isArray(b[k])) || !b.routes.length || b.routes.some(r => !ap(r?.from) || !ap(r.to) || typeof r.route !== 'string') || !Array.isArray(b.romEnroute)) return stop(400, 'bad request');
-    const d = { made: b.made, ofps: +b.ofps || 0, by: who.id, at: Date.now(), romEnroute: b.romEnroute.filter(ap), ...Object.fromEntries(L.map(k => [k, b[k]])) }; await env.ROUTES.put(d); console.log('company routes', who.id, d.routes.length); return json(JSON.stringify(d), 200, 'no-store');
+    const d = { made: b.made, ofps: +b.ofps || 0, by: who.id, at: Date.now(), romEnroute: b.romEnroute.filter(ap), ...Object.fromEntries(L.map(k => [k, b[k]])), load: Array.isArray(b.load) ? b.load : [] }; await env.ROUTES.put(d); console.log('company routes', who.id, d.routes.length); return json(JSON.stringify(d), 200, 'no-store');
   } catch (e) { return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
 }
 async function taxiTimes(req, env) {
@@ -683,7 +683,7 @@ async function schRead(env) {
     const cs = String(x.callsign || '').toUpperCase(), fn = String(x.flight_number || '').toUpperCase(), from = ap.get(x.departure_id), to = ap.get(x.arrival_id); if (x.hidden || !from || !to || !/^GIA/.test(cs) && !/^GA ?\d/.test(fn)) return;
     r.push({ id: x.id, cs: cs || 'GIA' + fn.replace(/\D/g, ''), from, to, dep: t(x.departure_time), arr: t(x.arrival_time), days: (x.service_days || []).map(d => DAYS.indexOf(String(d).toLowerCase()) + 1).filter(Boolean).join(''), a: String(x.start_date || '').slice(0, 10), z: String(x.end_date || '').slice(0, 10), f: (x.fleet_ids || []).map(Number), fl: x.altitude || 0, len: mins(x.flight_length), nm: +x.flight_distance || 0 });
   });
-  Object.assign(SCH, { r, ap, at: Date.now() });
+  const used = new Set(r.flatMap(x => [x.from, x.to])); Object.assign(SCH, { r, ap, ids: Object.fromEntries([...ap].filter(([, i]) => used.has(i)).map(([k, i]) => [i, k])), at: Date.now() });
 }
 const rawReg = r => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function schedule(req, env) {
@@ -696,7 +696,7 @@ async function schedule(req, env) {
       const g = P.regs.get(i), o = P.occ?.get(g), k = g + a.type; if (!use.has(+P.fleet.get(i)) || a.hide || a.fh || down.has(g) || o && o.type === a.type && o.status && o.status !== 'Active' || seen.has(k)) continue;
       seen.add(k); ac.push({ id: i, reg: a.reg, type: a.type, f: +P.fleet.get(i), at: P.ap.get(P.last.get(i)?.ap)?.icao || SCH.ap.get(P.last.get(i)?.ap) || '' });
     }
-    const has = new Set(ac.map(a => a.f)); return json(JSON.stringify({ at: SCH.at, r: SCH.r.filter(x => x.f.some(f => has.has(f))), ac: ac.sort((a, b) => a.reg < b.reg ? -1 : 1) }), 200, 'no-store');
+    const has = new Set(ac.map(a => a.f)); return json(JSON.stringify({ at: SCH.at, ap: SCH.ids, r: SCH.r.filter(x => x.f.some(f => has.has(f))), ac: ac.sort((a, b) => a.reg < b.reg ? -1 : 1) }), 200, 'no-store');
   } catch (e) { console.error('schedule', e.message); return /^loading$|^status (429|5\d\d)$/.test(e.message) ? /* vAMSYS is busy, mostly after a restart of the server: the EFB asks again */ stop(503, 'loading') : stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
 }
 // What the dispatch of a flight needs: newest company route, approved alternates, and the data of the aircraft in the form of the SimBrief dispatch link (weights in 1000 lb there, passenger weight in lb with baggage)
@@ -709,13 +709,18 @@ function sbLink(a, type, from, to) {
   Object.assign(o, { reg: rawReg(a.reg), selcal: String(a.selcal || '').replace(/[^A-Z]/g, ''), climb: a.clb, descent: a.des, acdata: JSON.stringify(filled(ac)) }); if (typeof a.bias === 'number') o.fuelfactor = (a.bias < 0 ? 'M' : 'P') + Math.abs(a.bias).toFixed(1).padStart(4, '0');
   if (a.crz === 'CI') Object.assign(o, { cruise: 'CI', civalue: +a.ci || CIPLAN[type] }); else if (a.crz) o.cruise = a.crz; return filled(o);
 }
+// Range of the load for a booking (user, 2026-12-27): lowest and highest share of the seats and cargo (kg) in the company OFPs of the route, else of the type, else round figures. The EFB draws the load itself (BK.load in booking.js)
+function loadOf(l, a, type, from, to) {
+  const seats = ['sf', 'sc', 'sw', 'sy'].reduce((s, k) => s + (+a?.[k] || 0), 0); if (!seats) return null; const wide = sbWide(type), t = wide ? [type] : [type, 'B738'], get = (f, d, n) => t.map(y => l.find(x => x.from === f && x.to === d && x.type === y && x.n >= n)).find(Boolean), x = get(from, to, 2) || get('', '', 5) || (wide ? { lf: [.55, 1], cgo: [3000, 15000] } : { lf: [.6, 1], cgo: [500, 3500] });
+  return { seats, lf: x.lf, cgo: x.cgo, max: Math.max(0, a.mzfw - a.dow) || 0, kg: sbHome(from) && sbHome(to) ? 84 : 100 };
+}
 async function dispatch(req, env, url) {
   const q = k => url.searchParams.get(k) || '', from = q('from'), to = q('to'), type = q('type'), reg = rawReg(q('reg')); if (![from, to].every(x => /^[A-Z]{4}$/.test(x)) || !/^[A-Z0-9]{3,4}$/.test(type) || !/^[A-Z0-9]{4,7}$/.test(reg)) return stop(400, 'bad request');
   try {
     if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); const d = await env.ROUTES?.get() || {}, a = (await env.AIRCRAFT?.get() || []).find(x => rawReg(x.reg) === reg && x.type === type), has = x => { const l = Array.isArray(x.types) ? x.types : Object.keys(x.types || {}); return !l.length || l.includes(type); };
     const r = (d.routes || []).filter(x => x.from === from && x.to === to && sbWide(x.type) === sbWide(type)).sort((x, y) => (y.type === type) - (x.type === type) || (x.last < y.last ? 1 : -1))[0], m = new Map();
     for (const x of (d.alternates || []).filter(x => x.to === to && has(x)).sort((x, y) => x.last < y.last ? 1 : -1)) if (!m.has(x.altn)) m.set(x.altn, { i: x.altn, nm: x.nm, ofp: x.last }); for (const x of (d.rom || []).filter(x => x.to === to && has(x))) if (!m.has(x.altn)) m.set(x.altn, { i: x.altn, nm: x.nm });
-    return json(JSON.stringify({ route: r ? { r: r.route, last: r.last, type: r.type, nm: r.nm } : null, altn: [...m.values()].filter(x => x.i !== from || x.nm).sort((x, y) => (x.nm || 9e3) - (y.nm || 9e3)), sb: sbLink(a, type, from, to), occ: !!a }), 200, 'no-store');
+    return json(JSON.stringify({ route: r ? { r: r.route, last: r.last, type: r.type, nm: r.nm } : null, altn: [...m.values()].filter(x => x.i !== from || x.nm).sort((x, y) => (x.nm || 9e3) - (y.nm || 9e3)), sb: sbLink(a, type, from, to), load: loadOf(d.load || [], a, type, from, to), occ: !!a }), 200, 'no-store');
   } catch (e) { return stop(502, 'no answer'); }
 }
 export default {
