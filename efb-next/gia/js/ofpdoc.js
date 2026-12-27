@@ -23,7 +23,7 @@ const penFill = (l, ...v) => { const m = []; l = l.replace(/\.\. \.\./g, (d, i) 
 function penLog(f) { // estimate = airborne or the last ATA before it plus the leg times; fuel used = fuel off blocks minus AFOB
   const out = num(f.fuel.out) || fuelOf(f).block; let t0 = f.t.off || 0;
   return f.o.wps.map((w, i) => { const l = f.log[i] || {}, eto = t0 ? t0 + w.ttot * 1000 : 0, fob = (l.afob ?? '') === '' ? null : num(l.afob); if (l.ata) t0 = l.ata - w.ttot * 1000; const t = ms => ms ? hm(ms).replace(':', '') : '';
-    return { eto: t(eto), ato: t(l.ata), used: fob == null ? '' : String(Math.round(out - fob)).padStart(5), fob: fob == null ? '' : String(Math.round(fob)).padStart(6), to: f.o.wps.flatMap((_, k) => dctOf(f, k) === i ? [['S', k]] : []), end: dctOf(f, i) == null ? [] : [['E', i]] }; });
+    return { eto: t(eto), ato: t(l.ata), used: fob == null ? '' : String(Math.round(out - fob)).padStart(5), fob: fob == null ? '' : String(Math.round(fob)).padStart(6), dif: (d => fob == null || !d ? '' : (d > 0 ? '+' : '-') + Math.abs(d))(Math.round(num(fob) - w.rem)), to: f.o.wps.flatMap((_, k) => dctOf(f, k) === i ? [['S', k]] : []), end: dctOf(f, i) == null ? [] : [['E', i]] }; });
 }
 const dctOf = (f, i) => { const j = f.log[i]?.dct; return j == null || j === '' || +j > i - 2 ? null : +j; }; // direct to waypoint i from waypoint j
 function penArrows(p, open) { // arrows of directs on one page; a direct can go over several pages
@@ -44,9 +44,9 @@ function navRows(wps, base, marks = [], log = []) {
       ...marks.filter(m => m.time > t0 && m.time <= w.ttot).map(m => ({ ...m, k: at(m.lat, m.lon), s: (m.time - t0) / w.tleg }))].sort((a, b) => a.k - b.k || a.s - b.s);
     const cross = inside.flatMap(q => { const k = Math.max(k0, q.k), s = Math.max(s0, q.s), dk = k - k0, ds = s - s0, rem = q.fob || r0 - (r0 - w.rem) * s; k0 = k; s0 = s;
       return ['', `    ${hhmm(w.tleg * ds)}  ${L(w.awy || 'DCT', 6)} ${L(q.n, 13)} ${z(w.tt, 3)}T  ${z(w.dist * dk, 3)}  ${z(w.tas, 3)}  ${lv}   ${L(td, 7)} ${z(base + u0 + r0 - rem, 5)}  ${z(rem, 6)}`, KEEP + `    ${hhmm(t0 + w.tleg * s)}    ${pos(q.lat, q.lon)}    ${z(w.mt, 3)}M  ${z(w.dt - w.dist * (1 - k), 4)} ${z(w.gs, 3)}  ${gma}   ${wd}`]; });
-    const h = log[i] || { to: [], end: [] };
+    const h = log[i] || { to: [], end: [], dif: '' };
     return [...cross, '', pen(`    ${hhmm(w.tleg * (1 - s0))}  ${L(w.awy || 'DCT', 6)} ${L(wptId(w.id) + (w.frq ? ' ' + w.frq : ''), 13)} ${z(w.tt, 3)}T  ${z(w.dist * (1 - k0), 3)}  ${z(w.tas, 3)}  ${top ? z(w.fl, 3) : st}   ${L(td, 7)} ${z(base + w.used, 5)}  ${z(w.rem, 6)}`, [-1, h.eto], ...h.end, ...h.to),
-      pen(KEEP + `    ${hhmm(w.ttot)}    ${pos(w.lat, w.lon)}    ${z(w.mt, 3)}M  ${z(w.dt, 4)} ${z(w.gs, 3)}  ${w.mora ? z(w.mora / 100, 3) : '   '}   ${w.wd || w.ws ? z(w.wd, 3) + z(w.ws, 3) : '......'}`, [-1, h.ato], [61, h.used], [68, h.fob])];
+      pen(KEEP + `    ${hhmm(w.ttot)}    ${pos(w.lat, w.lon)}    ${z(w.mt, 3)}M  ${z(w.dt, 4)} ${z(w.gs, 3)}  ${w.mora ? z(w.mora / 100, 3) : '   '}   ${w.wd || w.ws ? z(w.wd, 3) + z(w.ws, 3) : '......'}`, [-1, h.ato], [61, h.used], [68, h.fob], [75, h.dif, h.dif[0] === '-' ? 'dn' : 'up'])];
   });
 }
 function windAt(wl, fl) { // forecast between two levels of the plan: [direction, speed, temperature]
@@ -238,7 +238,7 @@ act.zmGo = b => { // the middle of the screen stays where it is
 };
 window.addEventListener('resize', zmSet);
 function ofpSecs(f) { // also part of the briefing package
-  const p = ofpPages(f), open = new Map(), row = (l, n) => { const [t, m] = l.split(PEN); return m ? esc(t) + m.split(';').map(x => x.split('~')).filter(x => !/^[SE]$/.test(x[0])).map(([c, x]) => `<span class="pen" style="left:${(c * 6.63).toFixed(1)}pt;width:${(x.length * 6.63).toFixed(1)}pt;top:${(n * 12.05).toFixed(1)}pt">${esc(x.trim())}</span>`).join('') : esc(l); };
+  const p = ofpPages(f), open = new Map(), row = (l, n) => { const [t, m] = l.split(PEN); return m ? esc(t) + m.split(';').map(x => x.split('~')).filter(x => !/^[SE]$/.test(x[0])).map(([c, x, k]) => `<span class="pen${k ? ' ' + k : ''}" style="left:${(c * 6.63).toFixed(1)}pt;width:${(x.length * 6.63).toFixed(1)}pt;top:${(n * 12.05).toFixed(1)}pt">${esc(x.trim())}</span>`).join('') : esc(l); };
   return p.map((l, i) => `<section class="paper"${i ? '' : ' id="bp-ofp-1"'}><div class="ph">GARUDA INDONESIA BRIEF PAGE ${i + 1} OF ${p.length}</div><pre>${l.map(row).join('\n')}${penArrows(l, open)}</pre><div class="pf l">FLIGHT SIMULATION ONLY</div><div class="pf">PAGE ${i + 1} OF ${p.length}</div></section>`).join('');
 }
 function ofpHTML(f) {

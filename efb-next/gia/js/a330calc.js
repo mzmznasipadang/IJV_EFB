@@ -74,8 +74,10 @@ const A330 = (() => {
     const top = Math.max(...all.map(s => s.max)); for (const s of all) if (s.max >= top - MARGIN && (!best || s.v2 < best.v2 || (s.v2 === best.v2 && s.max > best.max))) best = s;
     return best || { bad: [...why].join(' and ') };
   }
+  // Weight limit of the A330-900 (user, 2026-12-27): the company OFP gives 224.7 t from 3000 m at WIPP and 242 t from 4000 m at OEJN. The model alone gives 27 t more, so its limit counts 74 % of the runway. To be replaced when FlySmart cases are there
+  const RWYK = { A339: 0.74 };
   function maxWeight(c) {
-    let lo = 120000, hi = 300000, lim = 'Runway'; const fits = w => { const why = new Set(); for (const conf of confs(c.i)) for (const r of RS) { const s = check(c, w, conf, r, c.i.oat); if (!s.bad) return null; why.add(s.bad); } return [...why].join(' and '); };
+    c = { ...c, i: { ...c.i, len: c.i.len * (RWYK[c.i.type] || 1) } }; let lo = 120000, hi = 300000, lim = 'Runway'; const fits = w => { const why = new Set(); for (const conf of confs(c.i)) for (const r of RS) { const s = check(c, w, conf, r, c.i.oat); if (!s.bad) return null; why.add(s.bad); } return [...why].join(' and '); };
     if (fits(lo)) return { w: 0, lim }; while (hi - lo > 200) { const m = (lo + hi) / 2, b = fits(m); if (b) { hi = m; lim = b; } else lo = m; }
     return { w: Math.floor(lo / 100) * 100, lim };
   }

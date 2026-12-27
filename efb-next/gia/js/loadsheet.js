@@ -15,7 +15,7 @@ const filled = v => v !== undefined && v !== null && String(v).trim() !== '';
 function lsActual(f) {
   const o = f.o, s = f.ls; if (!o || !s || s.act || s.sign || f.sign || f.closed || f.t.out || !/^(SimBrief|OFP PDF)$/.test(o.src) || !num(o.wt?.zfw)) return;
   const adl = num(s.adl), cargo = num(s.cargo), bw = num(s.bag) ? num(o.bw) : 0; if (adl !== num(o.px ? o.px[0] : o.pax) || cargo !== Math.round(num(o.cargo)) || !adl && !cargo) return;
-  const l = load(f), T = l.T, base = l.zfw - o.wt.zfw, r = rng('Z' + f.id), per = l.pw + bw, room = Math.min(T.mzfw - l.zfw, T.mtow - l.tow, T.mlw - l.law); if (Math.abs(base) > 1000) return; // another DOW than the plan: enough difference
+  const l = load(f), T = l.T, base = l.zfw - o.wt.zfw, r = rng('Z' + f.id), per = l.pw + bw, room = Math.min(T.mzfw - l.zfw, (rtowF(f)?.w || T.mtow) - l.tow, T.mlw - l.law); if (Math.abs(base) > 1000) return; // another DOW than the plan: enough difference
   const low = r() < .6 || room < 50, kg = Math.round((low ? -1 : 1) * (50 + r() * 950) - base); let n = 0, c = 0;
   if (kg < 0) { n = Math.min(adl, Math.floor(-kg / per), Math.floor(r() * 7)); c = Math.min(cargo, Math.round(-kg - n * per)); n = -Math.min(adl, n + Math.floor((-kg - n * per - c) / per)); c = -c; }
   else if (cargo) c = Math.floor(Math.min(kg, room)); else n = Math.max(0, Math.min(T.seats ? T.seats - adl - num(s.chd) : 0, Math.floor(Math.min(kg, room) / per)));
@@ -24,7 +24,7 @@ function lsActual(f) {
 const lsWhy = a => [a.n && `${Math.abs(a.n)} passenger${Math.abs(a.n) > 1 ? 's' : ''} ${a.n < 0 ? 'less' : 'more'}`, a.c && `${n0(Math.abs(a.c))} kg cargo ${a.c < 0 ? 'less' : 'more'}`].filter(Boolean).join(', ');
 
 function lsCalc(f) {
-  const l = load(f), s = f.ls, b7 = isB738(f), cfg = LSCFG[f.type], adl = num(s.adl), chd = num(s.chd), inf = num(s.inf), seated = adl + chd, wl = num(s.bag) + num(s.cargo), pw = adl * l.pw + chd * 35 + inf * 10;
+  const l = load(f), s = f.ls, b7 = isB738(f), cfg = LSCFG[f.type], adl = num(s.adl), chd = num(s.chd), inf = num(s.inf), seated = adl + chd, wl = l.bag + num(s.cargo), pw = adl * (l.pw - l.inc) + chd * 35 + inf * 10;
   // holds: what is entered stays, the rest of the load goes to the empty fields
   const sh = b7 ? LSH.B738 : LSH.other, own = sh.map((_, i) => filled(s['c' + (i + 1)]) ? Math.round(num(s['c' + (i + 1)])) : null), free = sh.map((v, i) => own[i] == null ? v : 0), left = Math.max(0, wl - own.reduce((a, v) => a + (v || 0), 0)), fs = free.reduce((a, v) => a + v, 0);
   const hold = own.map((v, i) => v ?? (fs ? Math.round(left * free[i] / fs) : 0)), big = free.indexOf(Math.max(...free)); if (fs) hold[big] += Math.round(left) - hold.reduce((a, v, i) => a + (own[i] == null ? v : 0), 0);
@@ -44,14 +44,15 @@ function lsCalc(f) {
 }
 const cgOf = f => lsCalc(f).cg, trimOf = f => lsCalc(f).trim;
 
+const lsTz = (f, ms) => { const q = typeof zoneOf === 'function' && zoneOf(f.o.from.icao); return q ? zoneMin(q, ms) : 0; }; // date and time of issue are local, as on the real ones
 function lsText(f, R) {
   const { l } = R, s = f.ls, T = l.T, o = f.o, u = l.u, b7 = isB738(f), out = [], sg = s.sign, up = v => String(v || '').toUpperCase(), i0 = v => String(Math.round(v)), d1 = v => v.toFixed(1), neg = v => Math.abs(v).toFixed(1).replace(/\.0$/, '') + (v < 0 ? ' -' : '');
   // [column, text] writes from the column, [text, column] ends before it
   const P = (...c) => { let r = ''; for (const [a, b] of c) { const t = String(typeof a === 'number' ? b : a), at = typeof a === 'number' ? a : b - t.length; r = r.padEnd(at).slice(0, Math.max(at, r.length)) + (r.length > at ? ' ' : '') + t; } out.push(r.trimEnd()); };
-  const des = o.to.iata || o.to.icao, at = sg ? sg.at : Date.now(), chk = up(s.chk || crewOf(f).dx.name).slice(0, 34), tm = hm(at).replace(':', ''), day = dmy(f.std), h = R.hold, wt = (n, act, v, max, i) => P([0, n], ...(act ? [[17, 'ACTUAL']] : []), [i0(v), 30], ...(max ? [[31, 'MAX'], [i0(max), 41], ...(R.lim === i ? [[43, 'L']] : []), [47, 'ADJ']] : []));
+  const des = o.to.iata || o.to.icao, at = sg ? sg.at : Date.now(), chk = up(s.chk || crewOf(f).dx.name).slice(0, 34), loc = at + lsTz(f, at) * 6e4, tm = hm(loc).replace(':', ''), day = dmy(f.std), h = R.hold, wt = (n, act, v, max, i) => P([0, n], ...(act ? [[17, 'ACTUAL']] : []), [i0(v), 30], ...(max ? [[31, 'MAX'], [i0(max), 41], ...(R.lim === i ? [[43, 'L']] : []), [47, 'ADJ']] : []));
   P([0, 'L O A D S H E E T'], [27, 'CHECKED'], [43, 'APPROVED'], [58, 'EDNO']); P([0, 'ALL WEIGHTS IN KILOGRAMS'], [27, chk.slice(0, 15)], [43, sg ? up(sg.name).slice(0, 14) : ''], [60, z(s.ed || 1, 2)]); P();
   P([11, 'CAPTAINS NAME'], [27, up(cptOf(f)).slice(0, 34)]); P([0, 'FROM/TO FLIGHT'], [20, 'A/C REG'], [29, 'VERSION'], [42, 'CREW'], [51, 'DATE'], [58, 'TIME']);
-  P([0, `${o.from.iata || o.from.icao} ${des} ${up(f.callsign || f.no).replace(/^GIA/, 'GA')}/${day.slice(0, 2)}`], [20, f.reg], [29, up(s.ver || T.ver || LSCFG[f.type]?.v || (T.seats ? T.seats + 'Y' : '')).slice(0, 12)], [42, `${R.crew[0]}/${R.crew[1]}/0`], [50, day], [58, tm]); P();
+  P([0, `${o.from.iata || o.from.icao} ${des} ${up(f.callsign || f.no).replace(/^GIA/, 'GA')}/${dmy(f.std + lsTz(f, f.std) * 6e4).slice(0, 2)}`], [20, f.reg], [29, up(s.ver || T.ver || LSCFG[f.type]?.v || (T.seats ? T.seats + 'Y' : '')).slice(0, 12)], [42, `${R.crew[0]}/${R.crew[1]}/0`], [50, dmy(loc)], [58, tm]); P();
   P([24, 'WEIGHT'], [41, 'DISTRIBUTION']); P([0, 'LOAD IN COMPARTMENTS'], [i0(R.wl), 30], [35, '1/'], [i0(h[0]), 43], [44, '2/'], [i0(h[1]), 52], [53, '3/'], [i0(h[2]), 61]); P([35, '4/'], [i0(h[3]), 43], [44, h.length > 4 ? '5/' : '0/'], [i0(h[4] || 0), 52]); P();
   P([0, 'PASSENGER/CABIN BAG'], [i0(R.pw), 30], [31, `${R.adl}/`], [`${R.chd}/`, 39], [i0(R.inf), 42], [47, `TTL ${l.pax} CAB 0`]); P([31, `TOB ${l.pax + R.crew[0] + R.crew[1]}`]); P([31, 'PAX'], [`${R.zone[0]}/${R.seated - R.zone[0]}`, 42], [47, 'SOC   0/  0']); P([31, 'BLKD 0']);
   wt('TOTAL TRAFFIC LOAD', 0, l.pld); wt('DRY OPERATING WEIGHT', 0, l.dow); wt('ZERO FUEL WEIGHT', 1, l.zfw, T.mzfw, 0); wt('TAKE OFF FUEL', 0, u.tkof); wt('TAKE OFF WEIGHT', 1, l.tow, T.mtow, 1); wt('TRIP FUEL', 0, u.trip); wt('LANDING WEIGHT', 1, l.law, T.mlw, 2); P();
@@ -66,11 +67,11 @@ function lsText(f, R) {
     P([0, `SI BW  ${i0(R.bw)}`]); P([0, `PANTRY EFFECT  ${LSB.pantry[0]} / ${neg(LSB.pantry[1])}`]); P([0, `CREW EFFECT  ${R.cw} / ${neg(R.crewIx)}`]); P([0, 'SERVICE WEIGHT ADJUSTMENT WEIGHT/INDEX']); P([0, 'ADD']);
     for (const [n, w, x] of LSB.add) P([0, `${des} ${n}`], [String(w), 48], [Math.abs(x).toFixed(1) + (x < 0 ? '-' : ' '), 57]); P([0, 'DEDUCTIONS']); P([0, 'NIL']);
   }
-  const pc = Math.round(num(filled(s.pcs) ? s.pcs : o.bags)), pcC = R.seated ? Math.round(pc * R.zone[0] / R.seated) : 0;
-  P([0, `DOW ${i0(l.dow)}`]); if (b7) P([0, 'PANTRY CODE  D']); P([0, `PAX WEIGHTS USED A${i0(l.pw)} C35 I10`]); P([0, `CHECKED BAGGAGE PIECES ${des} 1/C/${pcC} 2/Y/${pc - pcC}`]); P([0, `NOTOC: ${s.notoc === 'YES' ? 'YES' : 'NO'}`]); P([0, `FUEL IN TANKS ${i0(u.block)}`]); P([0, `CHECKED BY ${chk}`]);
+  const pc = Math.round(num(filled(s.pcs) ? s.pcs : o.bags || (l.inc ? R.adl : 0))), pcC = R.seated ? Math.round(pc * R.zone[0] / R.seated) : 0;
+  P([0, `DOW ${i0(l.dow)}`]); if (b7) P([0, 'PANTRY CODE  D']); P([0, `PAX WEIGHTS USED A${i0(l.pw - l.inc)} C35 I10${l.inc ? ` BAG ${l.inc}` : ''}`]); P([0, `CHECKED BAGGAGE PIECES ${des} 1/C/${pcC} 2/Y/${pc - pcC}`]); P([0, `NOTOC: ${s.notoc === 'YES' ? 'YES' : 'NO'}`]); P([0, `FUEL IN TANKS ${i0(u.block)}`]); P([0, `CHECKED BY ${chk}`]);
   P([0, 'DRY OPERATING WEIGHT IS LOADING AND WEIGHT INDEX DOW ADJUSTED']); P([0, 'WITH CREW COMPOSITION, CREW CHECKED BAGGAGE (REFER TO OM-A) AND']); P([0, 'SERVICE WEIGHT ADJUSTMENT']); P();
   if (b7) { P([0, 'FUEL DENSITY  0.79 KG/L']); P([0, 'CENTRE'], [i0(Math.max(0, u.block - LSB.wing)), 13]); P([0, 'WINGS'], [i0(Math.min(u.block, LSB.wing)), 13]); }
-  P([0, 'AUTHORISED WEIGHTS USED FOR PASSENGERS CREW AND BAGGAGE']); P(); P([0, des], [7, 'FRE'], [i0(num(s.cargo)), 18], [22, 'POS'], ['0', 34], [38, 'BAG'], [i0(num(s.bag)), 49], [53, 'TRA'], ['0', 62]);
+  P([0, 'AUTHORISED WEIGHTS USED FOR PASSENGERS CREW AND BAGGAGE']); P(); P([0, des], [7, 'FRE'], [i0(num(s.cargo)), 18], [22, 'POS'], ['0', 34], [38, 'BAG'], [i0(l.bag), 49], [53, 'TRA'], ['0', 62]);
   return out.join('\n');
 }
 
@@ -93,15 +94,16 @@ PAGES.loadsheet = f => {
   const row = (n, v, m) => `<tr class="${m ? 'm' : ''}"><td>${n}</td><td>${n0(v)}</td><td>${m ? n0(m) : ''}</td><td class="${m && v > m ? 'x' : 'k'}">${m ? n0(m - v) : ''}</td></tr>`, msg = [];
   if (over) msg.push(['x', 'A weight or seat limit is exceeded. The load sheet cannot be released.']); if (split) msg.push(['x', `The compartments add up to ${n0(R.holdSum)} kg, but baggage and cargo are ${n0(R.wl)} kg.`]); if (far) msg.push(['x', 'The centre of gravity is outside 6 to 36 % MAC.']);
   if (Math.abs(dz) > T.zfwTol) msg.push(['x', `ZFW differs by ${n0(dz)} kg from the OFP. The limit is ${n0(T.zfwTol)} kg, so a new OFP is needed.`]); if (!R.cg) msg.push(['', 'Enter MACTOW before the release.']);
+  const rt = rtowF(f, true); if (rt && l.tow > rt.w && l.tow <= T.mtow) msg.push(['x', `Take-off weight is ${n0(l.tow - rt.w)} kg above the ${rtowTxt(f, rt)}. Reduce cargo or passengers, or wait for better conditions.`]);
   const act1 = s.act && Math.round(dz) ? `Actual ZFW ${n0(l.zfw)} kg, ${n0(Math.abs(dz))} kg ${dz < 0 ? 'below' : 'above'} the OFP (${n0(o.wt.zfw)} kg)${lsWhy(s.act) ? ': ' + lsWhy(s.act) : ''}. Set this ZFW in the simulator.` : '';
   const left = `<div class="op lsi"><h2>LOADSHEET INPUT</h2><div class="ops"><div class="opp"><span>TYPE</span> ${esc(T.name)} <span>TAIL</span> ${esc(f.reg)}</div>
 <h3>Passengers</h3><div class="lsg">${inp('Adults', 'adl')}${inp('Children', 'chd', '0')}${inp('Infants', 'inf', '0')}${inp('Business class', 'za', R.zone[0])}</div>
-<h3>Baggage and cargo (kg)</h3><div class="lsg">${inp('Baggage', 'bag', '0')}${inp('Baggage pieces', 'pcs', o.bags || 0)}${inp('Cargo and mail', 'cargo', '0')}<label>NOTOC<select data-b="f.ls.notoc" ${ro}>${options(['NO', 'YES'], s.notoc || 'NO')}</select></label></div>
+<h3>Baggage and cargo (kg)</h3><div class="lsg">${inp('Baggage', 'bag', Math.round(l.bag))}${inp('Baggage pieces', 'pcs', o.bags || (l.inc ? num(s.adl) : 0))}${inp('Cargo and mail', 'cargo', '0')}<label>NOTOC<select data-b="f.ls.notoc" ${ro}>${options(['NO', 'YES'], s.notoc || 'NO')}</select></label></div>
 <h3>Compartments (kg)</h3><div class="lsg">${R.hold.map((v, i) => inp('CPT ' + (i + 1), 'c' + (i + 1), v)).join('')}</div>
 <h3>Weight and balance</h3><div class="lsg">${inp('DOW (kg)', 'dow', Math.round(l.dow))}${b7 ? inp('Zone B passengers', 'zb', R.zone[1]) : ''}${inp('MACTOW (%)', 'cg', R.auto ? R.auto.toFixed(1) : '')}${inp('Stabiliser trim', 'trim', R.autoTrim || '')}</div>
 <h3>Document</h3><div class="lsg w">${inp('Checked by', 'chk', crewOf(f).dx.name, 'maxlength="30"')}${inp('Version', 'ver', T.ver || LSCFG[f.type]?.v || '', 'maxlength="12"')}</div>
 ${act1 ? `<p class="opf"><b>${act1}</b></p>` : ''}<p class="opf">Grey values are filled in automatically. Type a value to replace it, clear it to go back.</p>
-<table class="lst"><tr><th></th><th>Actual</th><th>Maximum</th><th>Margin</th></tr>${row('Dry operating weight', l.dow)}${row('Traffic load', l.pld)}${row('Zero fuel weight', l.zfw, T.mzfw)}${row('Take-off fuel', l.u.tkof)}${row('Take-off weight', l.tow, T.mtow)}${row('Trip fuel', l.u.trip)}${row('Landing weight', l.law, T.mlw)}</table>
+<table class="lst"><tr><th></th><th>Actual</th><th>Maximum</th><th>Margin</th></tr>${row('Dry operating weight', l.dow)}${row('Traffic load', l.pld)}${row('Zero fuel weight', l.zfw, T.mzfw)}${row('Take-off fuel', l.u.tkof)}${row('Take-off weight', l.tow, T.mtow)}${rt && rt.w < T.mtow ? row('Take-off weight, RTOW', l.tow, rt.w) : ''}${row('Trip fuel', l.u.trip)}${row('Landing weight', l.law, T.mlw)}</table>
 <div class="lsm">${msg.map(m => `<p class="${m[0]}">${m[1]}</p>`).join('')}</div></div>
 <div class="opt"><div>${s.sign ? `<span>Released by ${esc(s.sign.name)}, ${hm(s.sign.at)} UTC</span>` : (b => todo.length ? `<div class="why" tabindex="0" aria-describedby="ls-why">${b}<div class="tip" id="ls-why" role="tooltip"><b>Not ready to release</b><ul>${todo.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div></div>` : b)(`<button data-a="lsSign" aria-pressed="true" ${todo.length ? 'disabled' : ''}>Release and sign</button>`)}</div><div>${s.sign && !f.closed && !f.t.out ? (!s.tx || s.tx.st === 'err' ? '<button data-a="lsSend">Send by ACARS</button>' : '') + '<button data-a="lsOpen">Change load sheet</button>' : ''}</div></div></div>`;
   return `<div class="tk2 ls2"><section>${left}</section><section><div class="tdb"><h2>LOADSHEET</h2><div class="lsp"><div class="lsl">${LOGO()}</div><pre>${esc(lsText(f, R))}</pre><div class="lsf">FLIGHT SIMULATION ONLY</div></div></div></section></div>`;
@@ -113,7 +115,7 @@ act.lsOpen = () => { const f = F(); f.ls.sign = null; f.sign = null; f.ls.ed = (
 const lsSig = f => f.ls.sign ? `${f.ls.sign.at} ${f.callsign}` : '';
 function lsMsg(f) {
   const R = lsCalc(f), { l } = R, o = f.o, b7 = isB738(f), des = p => String(p.iata || p.icao || '').toUpperCase(), mt = b7 ? R.mtow : R.cg;
-  return { id: f.id, cs: f.callsign.toUpperCase().replace(/\s/g, ''), dep: o.from.icao, flt: `${f.callsign.toUpperCase().replace(/\s/g, '').replace(/^GIA/, 'GA')}/${dmy(f.std).slice(0, 2)}`, fr: des(o.from), to: des(o.to), ed: f.ls.ed || 1, sig: f.ls.sign.at, tob: l.pax + R.crew[0] + R.crew[1], zfw: Math.round(l.zfw), mz: b7 ? R.mzfw : null, mt, stab: R.trim ? `STAB:${b7 ? `${P38(f).rating(f.reg)} FLAP ${R.flap}` : 'ALL'} ${R.trim} UP` : '' };
+  return { id: f.id, cs: f.callsign.toUpperCase().replace(/\s/g, ''), dep: o.from.icao, flt: `${f.callsign.toUpperCase().replace(/\s/g, '').replace(/^GIA/, 'GA')}/${dmy(f.std + lsTz(f, f.std) * 6e4).slice(0, 2)}`, fr: des(o.from), to: des(o.to), ed: f.ls.ed || 1, sig: f.ls.sign.at, tz: lsTz(f, f.ls.sign.at), tob: l.pax + R.crew[0] + R.crew[1], zfw: Math.round(l.zfw), mz: b7 ? R.mzfw : null, mt, stab: R.trim ? `STAB:${b7 ? `${P38(f).rating(f.reg)} FLAP ${R.flap}` : 'ALL'} ${R.trim} UP` : '' };
 }
 async function lsAsk(q, body) { // the state of the message, or null = ask again later
   try {

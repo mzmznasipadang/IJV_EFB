@@ -568,7 +568,7 @@ const LS = new Map(), LSFROM = 'QUCGKXGGA', LSLOG = [];
 const lsLog = () => { while (LSLOG.length > 500 || LSLOG[0] && Date.now() - LSLOG[0].made > 864e5) LSLOG.shift(); return LSLOG.map(j => ({ id: j.no, cs: j.cs, by: j.by, text: j.text, st: j.st === 'send' ? 'wait' : j.st, why: j.why, made: j.made, sent: j.sent || 0, net: j.net || '' })); };
 const lsOut = j => json(JSON.stringify(j ? { st: j.st, why: j.why, at: j.sent || 0, net: j.net || '' } : { st: 'none' }), 200, 'no-store');
 function lsText(b) { // built here from checked values, so that nobody can send another text
-  const ok = (v, re) => re.test(String(v ?? '')) ? String(v) : null, n = (v, a, z) => Number.isFinite(v) && v >= a && v <= z ? v : null, d = new Date(+b.sig || NaN), p = v => String(v).padStart(2, '0');
+  const ok = (v, re) => re.test(String(v ?? '')) ? String(v) : null, n = (v, a, z) => Number.isFinite(v) && v >= a && v <= z ? v : null, d = new Date(+b.sig + (Math.abs(+b.tz) <= 840 ? +b.tz : 0) * 6e4 || NaN) /* time of issue: local at the departure aerodrome */, p = v => String(v).padStart(2, '0');
   const flt = ok(b.flt, /^[A-Z0-9]{2,8}\/\d\d$/), fr = ok(b.fr, /^[A-Z]{3,4}$/), to = ok(b.to, /^[A-Z]{3,4}$/), tob = n(b.tob, 1, 700), zfw = n(b.zfw, 10000, 400000), mt = n(b.mt, 1, 60); if (!flt || !fr || !to || !tob || !zfw || !mt || !(Math.abs(Date.now() - d) < 1728e5)) return '';
   const day = p(d.getUTCDate()) + 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ')[d.getUTCMonth()] + String(d.getUTCFullYear()).slice(2), mz = n(b.mz, 1, 60), stab = ok(b.stab, /^STAB[A-Z0-9 :\/.]{1,30}$/);
   return [`LOADSHEET ${day} ${p(d.getUTCHours())}${p(d.getUTCMinutes())} E${n(b.ed, 1, 99) || 1}`, `${flt} ${fr} ${to}`, `TOB ${Math.round(tob)}`, `ZFW ${Math.round(zfw)}`, mz && `MACZFW ${mz.toFixed(1)}`, `MACTOW ${mt.toFixed(1)}`, stab].filter(Boolean).join('\n');
@@ -712,7 +712,7 @@ function sbLink(a, type, from, to) {
 // Range of the load for a booking (user, 2026-12-27): lowest and highest share of the seats and cargo (kg) in the company OFPs of the route, else of the type, else round figures. The EFB draws the load itself (BK.load in booking.js)
 function loadOf(l, a, type, from, to) {
   const seats = ['sf', 'sc', 'sw', 'sy'].reduce((s, k) => s + (+a?.[k] || 0), 0); if (!seats) return null; const wide = sbWide(type), t = wide ? [type] : [type, 'B738'], get = (f, d, n) => t.map(y => l.find(x => x.from === f && x.to === d && x.type === y && x.n >= n)).find(Boolean), x = get(from, to, 2) || get('', '', 5) || (wide ? { lf: [.55, 1], cgo: [3000, 15000] } : { lf: [.6, 1], cgo: [500, 3500] });
-  return { seats, lf: x.lf, cgo: x.cgo, max: Math.max(0, a.mzfw - a.dow) || 0, kg: sbHome(from) && sbHome(to) ? 84 : 100 };
+  return { seats, lf: x.lf, cgo: x.cgo, max: Math.max(0, a.mzfw - a.dow) || 0, dow: a.dow || 0, mtow: a.mtow || 0, kg: sbHome(from) && sbHome(to) ? 84 : 100 };
 }
 // Signature for the SimBrief API (user, 2026-12-27): SimBrief then makes the plan by itself in a small window. The key stays on the server (SIMBRIEF_SIGN in server.mjs); without it the EFB opens the filled-in page of SimBrief
 async function sbSign(req, env) {

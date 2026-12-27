@@ -39,7 +39,7 @@ const B38M = mk738((() => {
   };
 })());
 
-B38M.land = land738(B38M, {
+if (typeof land738 === 'function') B38M.land = land738(B38M, { // the home page has the take-off part only (rtow.js)
   S: 127, CD: { 15: 0.29299, 30: 0.33053, 40: 0.36338 }, CL: 0.62641, REV: [0, 7402.7, 14704], IDLE: 19463, AIR: [1.114, -1.3964, 2.789, 2.6181], wetMax: 1.0092, dis: [0.7356, 0], STDL: {}, STDD: 1,
   MU: { Dry: [0.42531, -0.00076881], Good: [0.36508, 0.00079837], Medium: [0.19558, 0.00011417], Poor: [0.05688, -0.000031793] }, AUTO: { MAX: 4.3173, 3: 2.7234, 2: 1.8609, 1: 1.4844 },
   // approach climb with flaps 15; used for all landing flaps
