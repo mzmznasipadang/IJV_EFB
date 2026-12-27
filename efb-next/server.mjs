@@ -78,7 +78,7 @@ const ROUTES = {
   get: async () => JSON.parse(await readFile(roFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; })),
   put: async d => { await writeFile(roFile() + '.tmp', JSON.stringify(d), { mode: 0o600 }); await rename(roFile() + '.tmp', roFile()); }
 };
-const env = { ...process.env, ROUTES, SAFETY, LOGBOOK, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
+const env = { ...process.env, ...(process.env.SIMBRIEF_API_KEY ? { SIMBRIEF_SIGN: t => createHash('md5').update(process.env.SIMBRIEF_API_KEY + t).digest('hex') } : {}), ROUTES, SAFETY, LOGBOOK, INBOX, AIRCRAFT, PILOTS, AML, ASSETS: { fetch: async r => asset(r) }, STANDS };
 
 const wx = new Map(); // Node ignores the Cloudflare cache options of worker.mjs, so the weather answers are kept here
 async function weather(req) {

@@ -160,12 +160,27 @@ function rAuto(now = Date.now()) {
   for (let ym = rYm(now); ym <= rYm(now + 30 * R_D); ym = rNext(ym, 1)) { const [d0, d1] = rMonth(ym), a = Math.max(d0, t); if (R.cov[ym] || R.no?.[ym] || a > d1) continue; add(a, d1, ym); R.cov = { ...R.cov, [ym]: [was[ym] ?? a, d1] }; }
   if (made || holes || R.v !== R_VER) rPut({ plan: R.plan, cov: R.cov, fleet: R.fleet, v: R_VER });
 }
+// Cancelled bookings (user, 2026-12-27): the day becomes standby at home. A duty with flights that are flown or still booked is only cut; other days of a pattern that falls away get new duties
+function rCanx(R, out, now = Date.now()) {
+  const old = rModel(R, now), ids = new Set(out.map(b => String(b.id))), stb = new Set(), free = new Set(), today = rDay(now); R.book = R.book.filter(b => !ids.has(String(b.id)));
+  for (const b of out) {
+    const i = old.items.find(x => !x.own && x.duties.some(d => d.legs?.some(l => String(l.bk?.id) === String(b.id)))), leg = i?.duties.flatMap(d => d.legs || []).find(l => String(l.bk?.id) === String(b.id)), day = rDay(leg?.std || b.std); if (day < today) continue;
+    const p = i && R.plan.find(x => x.id === i.id); if (p && (p.s <= now || i.duties.some(d => d.legs?.some(l => l.act || l.bk && !ids.has(String(l.bk.id)))))) { p.x = Math.min(p.x || Infinity, leg.std - 1); continue; }
+    stb.add(day); for (const x of R.plan.filter(x => !x.x && (x === p || rDay(x.s) <= day && rDay(x.e - 1) >= day))) { for (let n = rDay(x.s); n <= rDay(x.e - 1); n++) free.add(n); R.plan = R.plan.filter(y => y !== x); }
+  }
+  for (const d of [...stb].sort((a, b) => a - b)) {
+    const m = rModel(R, now); if (m.items.some(i => rDay(i.s) <= d && rDay(i.e - 1) >= d)) continue; // another flight on this day
+    for (const [h, n0] of [[9, 12], [16, 12], [21, 12], [9, 8], [12, 8], [15, 8], [6, 8], [17, 6], [6, 6]]) { const s = rMs(d) + h * R_H, e = s + n0 * R_H, x = { id: `${ijvId()}-c${d}-${now.toString(36)}`, k: 'sby', name: 'Standby at home', s, e, duties: [{ rep: s, end: e, rest: 12 * R_H, name: 'Standby at home' }] }, n = rModel({ ...R, plan: [...R.plan, x] }, now); if (n.items.some(i => i.id === x.id) && n.gone.length <= m.gone.length) { R.plan = [...R.plan, x]; break; } } // the first one that keeps the rest; none = day off
+  }
+  const l = [...free].filter(d => d > today && !stb.has(d) && rCovered(R, d)).sort((a, b) => a - b); for (let a = 0, z; a < l.length; a = z + 1) { z = a; while (l[z + 1] === l[z] + 1) z++; R.plan = [...R.plan, ...rMake(l[a], l[z], R.fleet, `${ijvId()}-c${l[a]}${now.toString(36)}`, rModel(R, now).acc)]; }
+  return { plan: R.plan, book: R.book };
+}
 const rNo = cs => +(String(cs || '').match(/\d+/)?.[0] || 0);
 let rBusy = false, rErr = '';
 async function rSync() { // PIREPs and bookings from vAMSYS; in test mode the closed flights and the SimBrief plan of this browser
   if (rBusy || !signedIn(H)) return; rBusy = true; rErr = ''; const id = ijvId(); for (let i = 0; i < 40 && note.sb === 'Loading…'; i++) await new Promise(f => setTimeout(f, 200));
   try {
-    if (VA.linked()) { const x = await VA.history(rGet().ap, Date.now() - 366 * R_D); if (id === ijvId()) rPut({ ...x, at: Date.now() }); }
+    if (VA.linked()) { const x = await VA.history(rGet().ap, Date.now() - 366 * R_D); if (id === ijvId()) { const R = rGet(), gone = R.book.filter(b => b.std > Date.now() - 2 * R_H && !x.book.some(y => y.id === b.id) && !x.log.some(y => y.callsign === b.callsign && Math.abs(y.std - b.std) < R_D)); /* cancelled here or in vAMSYS */ if (gone.length) rPut(rCanx(R, gone)); rPut({ ...x, at: Date.now() }); } }
     else { const o = H.ofp; rPut({ log: flownAll().map(f => ({ ...f, id: f.callsign + f.std, reg: f.reg })), book: o && o.sta > Date.now() - 12 * R_H ? [{ ...o, id: 'sb' }] : [], at: Date.now() }); }
   } catch (e) { rErr = e instanceof TypeError ? 'No connection to vAMSYS' : 'vAMSYS: ' + e.message; }
   rBusy = false; if (id !== ijvId()) return; rAuto(); if (!$('#roster').hidden && !RV.book && RV.tab !== 'fly') rDraw();
@@ -306,7 +321,7 @@ function rLeg(l, d, i, m) {
   if (RV.crew) return `<button class="rh" data-a="rCrewOff">${rI('back')}Crew on Flight</button><div class="rc">${rPeople(i, d, m.R).map(([p, n]) => `<div class="rr"><b>${esc(n)}</b><span>${p}</span></div>`).join('')}</div><p class="rn">The other names are made up.</p>`;
   return `<button class="rh" data-a="rLegOff">${rI('back')}Flight Details</button><div class="rc rt">${T(l.from, l.std, a?.std || l.std)}<span class="mid"><small>${rDurT((a || l).sta - (a || l).std)}</small>${rI('arr')}</span>${T(l.to, l.sta, a?.sta || l.sta)}</div>
 <div class="rc ro"><b>Flight ${esc(rFl(l))}</b><p>${rI('pin')}From: ${esc(A.n)}${l.from ? ` (${esc(A.i)})` : ''}</p><p>${rI('pin')}To: ${esc(Z.n)}${l.to ? ` (${esc(Z.i)})` : ''}</p></div><h4>Activity Details</h4>
-<div class="rc">${row('Position', l.dh ? 'Passenger' : m.R.pos)}${row('Aircraft Reg.', a?.reg || l.bk?.reg || l.reg || 'Not assigned')}${row('Activity Type Code', l.dh ? 'DHC' : 'FLY')}${row('Aircraft Type', R_TYPE[l.ac] || 'Not known')}${row('Status', l.own && a ? 'Own flight' : R_ST[l.st] || 'Planned')}${l.dh ? '' : row('Flight deck crew', (d.crew || 2) + ' pilots')}</div>${l.dh ? '<p class="rn">You travel as a passenger, as deadhead crew (DHC). It counts as duty, not as flight time, and needs no booking and no PIREP.</p>' : `${l.st === 'plan' && l.no ? VA.linked() ? `<button class="rb go" data-a="bLeg" data-k="${l.std}|${l.no}">Book this flight</button>` : '<p class="rn">Booking is not available in test mode.</p>' : l.bk && BK.mine()[l.bk.id] ? `<button class="rb go" data-a="bMine" data-k="${l.bk.id}">Flight plan and booking</button>` : ''}<button class="rb line" data-a="rCrewOn">View crew on flight</button>`}`;
+<div class="rc">${row('Position', l.dh ? 'Passenger' : m.R.pos)}${row('Aircraft Reg.', a?.reg || l.bk?.reg || l.reg || 'Not assigned')}${row('Activity Type Code', l.dh ? 'DHC' : 'FLY')}${row('Aircraft Type', R_TYPE[l.ac] || 'Not known')}${row('Status', l.own && a ? 'Own flight' : R_ST[l.st] || 'Planned')}${l.dh ? '' : row('Flight deck crew', (d.crew || 2) + ' pilots')}</div>${l.dh ? '<p class="rn">You travel as a passenger, as deadhead crew (DHC). It counts as duty, not as flight time, and needs no booking and no PIREP.</p>' : `${l.st === 'plan' && l.no ? VA.linked() ? `<button class="rb go" data-a="bLeg" data-k="${l.std}|${l.no}">Book this flight</button>` : '<p class="rn">Booking is not available in test mode.</p>' : l.bk && BK.mine()[l.bk.id] ? `<button class="rb go" data-a="bMine" data-k="${l.bk.id}">Flight plan and booking</button>` : ''}${l.bk && !l.act && VA.linked() ? bCan(l.bk.id) : ''}<button class="rb line" data-a="rCrewOn">View crew on flight</button>`}`;
 }
 function rList(m) { const from = rMs(rDay(m.now)); const l = m.items.filter(i => i.e > from); return l.length ? l.map(i => `<h4 class="ld">${new Date(i.s + WIB).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}</h4>${rItem(i, m)}`).join('') : '<div class="rc"><div class="rp"><span><b>No coming duties</b><small>You can make a new roster under Request.</small></span></div></div>'; }
 function rStats(m) {

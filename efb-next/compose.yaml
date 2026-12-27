@@ -12,7 +12,8 @@ services:
       VAMSYS_WRITE: "${VAMSYS_WRITE:-}"
       # Telex of OCC; the same logon codes and station as the current EFB
       HOPPIE_LOGON: "${HOPPIE_LOGON:-}"
-      HOPPIE_LOGON_VATSIM: "${HOPPIE_LOGON_VATSIM:-}"
+      HOPPIE_LOGON_VATSIM: "${HOPPIE_LOGON_VATSIM:-}"      # key of the SimBrief API: flight plans are made without pressing Generate in SimBrief
+      SIMBRIEF_API_KEY: "${SIMBRIEF_API_KEY:-}"
     volumes:
       - acars:/var/lib/ijv-acars:ro
       - data:/var/lib/ijv-efb-next

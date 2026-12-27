@@ -714,6 +714,14 @@ function loadOf(l, a, type, from, to) {
   const seats = ['sf', 'sc', 'sw', 'sy'].reduce((s, k) => s + (+a?.[k] || 0), 0); if (!seats) return null; const wide = sbWide(type), t = wide ? [type] : [type, 'B738'], get = (f, d, n) => t.map(y => l.find(x => x.from === f && x.to === d && x.type === y && x.n >= n)).find(Boolean), x = get(from, to, 2) || get('', '', 5) || (wide ? { lf: [.55, 1], cgo: [3000, 15000] } : { lf: [.6, 1], cgo: [500, 3500] });
   return { seats, lf: x.lf, cgo: x.cgo, max: Math.max(0, a.mzfw - a.dow) || 0, kg: sbHome(from) && sbHome(to) ? 84 : 100 };
 }
+// Signature for the SimBrief API (user, 2026-12-27): SimBrief then makes the plan by itself in a small window. The key stays on the server (SIMBRIEF_SIGN in server.mjs); without it the EFB opens the filled-in page of SimBrief
+async function sbSign(req, env) {
+  try {
+    if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); if (!env.SIMBRIEF_SIGN) return stop(503, 'not set up'); const b = await req.json().catch(() => null) || {}, ts = Math.round(Date.now() / 1000);
+    if (![b.orig, b.dest].every(x => /^[A-Z]{4}$/.test(x)) || !/^[A-Z0-9]{3,4}$/.test(b.type) || !/^https?:\/\/[\w.:-]{3,80}\/$/.test(b.out)) return stop(400, 'bad request');
+    const outputpage = b.out.replace('http://', ''); return json(JSON.stringify({ apicode: env.SIMBRIEF_SIGN(b.orig + b.dest + b.type + ts + outputpage), outputpage, timestamp: ts }), 200, 'no-store');
+  } catch (e) { return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
 async function dispatch(req, env, url) {
   const q = k => url.searchParams.get(k) || '', from = q('from'), to = q('to'), type = q('type'), reg = rawReg(q('reg')); if (![from, to].every(x => /^[A-Z]{4}$/.test(x)) || !/^[A-Z0-9]{3,4}$/.test(type) || !/^[A-Z0-9]{4,7}$/.test(reg)) return stop(400, 'bad request');
   try {
@@ -741,6 +749,7 @@ export default {
     if (url.pathname === '/api/safety') return req.method === 'GET' || req.method === 'POST' ? safety(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/routes') return req.method === 'GET' || req.method === 'POST' ? companyRoutes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/enroute') return req.method === 'GET' ? enroute(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/simbrief') return req.method === 'POST' ? sbSign(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/schedule') return req.method === 'GET' ? schedule(req, env, url.searchParams.has('new')) : stop(405, 'bad request');
     if (url.pathname === '/api/dispatch') return req.method === 'GET' ? dispatch(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/taxi') return req.method === 'GET' || req.method === 'POST' ? taxiTimes(req, env) : stop(405, 'bad request');

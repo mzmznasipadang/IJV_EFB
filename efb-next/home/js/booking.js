@@ -3,14 +3,14 @@
 'use strict';
 const BKEY = 'ijv-book-1', B_WHY = {
   need_reply_pirep: 'vAMSYS waits for your reply on a PIREP. Answer it there first.', unread_notams: 'Read the airline NOTAMs in vAMSYS first.', invalid_route: 'vAMSYS does not offer this flight to you. Please contact staff.', invalid_aircraft: 'This aircraft is not available for this flight. Choose another one.',
-  callsign_change_not_allowed: 'The call sign of this flight cannot be changed.', invalid_callsign: 'vAMSYS does not accept this call sign.', invalid_flight_number: 'vAMSYS does not accept this flight number.', passengers_change_not_allowed: 'The passengers of this flight cannot be changed. Leave the field empty.', cargo_change_not_allowed: 'The cargo of this flight cannot be changed. Leave the field empty.', cargo_weight_exceeded: 'Too much cargo for this aircraft.', cargo_volume_exceeded: 'Too much cargo for this aircraft.', duplicate_booking: 'You have already booked this flight.',
+  callsign_change_not_allowed: 'The call sign of this flight cannot be changed.', invalid_callsign: 'vAMSYS does not accept this call sign.', invalid_flight_number: 'vAMSYS does not accept this flight number.', passengers_change_not_allowed: 'The passengers of this flight cannot be changed. Leave the field empty.', cargo_change_not_allowed: 'The cargo of this flight cannot be changed. Leave the field empty.', cargo_weight_exceeded: 'Too much cargo for this aircraft.', cargo_volume_exceeded: 'Too much cargo for this aircraft.', duplicate_booking: 'You have already booked this flight.', booking_in_flight: 'This flight is being tracked. Stop ACARS, wait 5 minutes and try again.',
   navigraph_not_linked: 'Link your Navigraph account in vAMSYS first (your profile there), then try again.', invalid_dispatch_id: 'SimBrief has no flight plan for this booking yet. Press Generate Flight in SimBrief first.', route_mismatch: 'The flight plan is for another route than the booking.', simbrief_unavailable: 'SimBrief does not answer. Try again in a few minutes.'
 };
 const BK = {
   d: null, at: 0, met: {},
   base: () => /\/gia\//.test(location.pathname) ? '../' : '',
   why: e => e instanceof TypeError ? 'No connection.' : B_WHY[e.why] || (e.status === 403 ? 'vAMSYS does not allow this EFB to book for you. Please contact staff.' : e.say || e.message),
-  async api(p) { const r = await fetch(BK.base() + 'api/' + p, { cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key() } }), j = await r.json().catch(() => null); if (!r.ok || !j) throw new Error(j?.error || 'no answer'); return j; },
+  async api(p, body) { const r = await fetch(BK.base() + 'api/' + p, { cache: 'no-store', headers: { Authorization: 'Bearer ' + await VA.key() }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }), j = await r.json().catch(() => null); if (!r.ok || !j) throw new Error(j?.error || 'no answer'); return j; },
   async sched(now) { // open flights and aircraft, at most 5 min old. The first pilot after a restart of the server waits
     if (!now && BK.d && Date.now() - BK.at < 3e5) return BK.d;
     for (let i = 0; ; i++) try { BK.d = await BK.api('schedule' + (now ? '?new' : '')); BK.at = Date.now(); return BK.d; } catch (e) { if (e.message !== 'loading' || i > 20) throw new Error(e instanceof TypeError ? 'No connection.' : 'The flights of vAMSYS cannot be read now. Try again later.'); await new Promise(f => setTimeout(f, 3000)); }
@@ -42,11 +42,11 @@ const BK = {
     for (let i = 0; ; i++) try { const j = await VA.ask('/bookings', 'POST', body), b = j.data || j; if (!b.id) throw new Error('no answer'); return b; } catch (e) { if (e.status === 403) localStorage.removeItem('ijv-write'); const k = /^(passengers|cargo)_/.exec(e.why)?.[1]; if (k && body[k] !== undefined) { delete body[k]; i--; continue; } /* vAMSYS keeps its own value */ if (e.status !== 503 || i > 1) throw e; await new Promise(f => setTimeout(f, 2500)); }
   },
   sid: id => 'IJV_' + id, // static ID of the plan in SimBrief: the same on every device
-  link(b) { // SimBrief with everything filled in; the pilot presses Generate there
+  link(b, sign) { // SimBrief with everything filled in. With sign (from the server) it makes the plan by itself, otherwise the pilot presses Generate there
     const d = new Date(b.std), bl = Math.round(b.len / 6e4), M = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' '), n = String(b.cs).replace(/^[A-Z]{3}/, '');
     const q = { ...b.sb, airline: String(b.cs).slice(0, 3), fltnum: n, callsign: b.cs, date: String(d.getUTCDate()).padStart(2, '0') + M[d.getUTCMonth()] + String(d.getUTCFullYear()).slice(2), deph: d.getUTCHours(), depm: d.getUTCMinutes(), static_id: BK.sid(b.id), reg: String(b.reg).replace(/-/g, '') };
     if (bl) Object.assign(q, { steh: Math.floor(bl / 60), stem: bl % 60 }); if (b.route) q.route = b.route; if (b.pax != null) q.pax = b.pax; if (b.cargo != null) q.cargo = (b.cargo / 1000).toFixed(3); if (b.a) { q.altn = q.altn_1_id = b.a; q.altn_count = b.b ? 2 : 1; if (b.b) q.altn_2_id = b.b; }
-    return 'https://dispatch.simbrief.com/options/custom?' + new URLSearchParams(q);
+    return (sign ? 'https://www.simbrief.com/ofp/ofp.loader.api.php?' : 'https://dispatch.simbrief.com/options/custom?') + new URLSearchParams({ ...q, ...sign });
   },
   attach: id => VA.ask('/bookings/' + id + '/simbrief', 'PUT', { dispatch_id: BK.sid(id) }),
   mine() { try { return JSON.parse(localStorage.getItem(BKEY)) || {}; } catch (e) { return {}; } }, // bookings made here, to open SimBrief again later
@@ -108,17 +108,33 @@ function bPage() {
 <p class="rw" id="be" role="alert"${b.err ? '' : ' hidden'}>${esc(b.err || '')}</p>${!a ? '<p class="rw">No aircraft in service for this flight. Please contact staff.</p>' : VA.more() ? `<button class="rb go" data-a="bSend"${b.busy ? ' disabled' : ''}>${b.busy ? 'Booking…' : 'Book flight'}</button>` : '<button class="rb go" data-a="bAllow">Allow bookings in vAMSYS</button><p class="rn">Needed once on this device: vAMSYS asks whether the EFB may book for you. After that you come back to this page.</p>'}`;
 }
 function bDone(d) { // booked: the flight plan is next
-  return `<div class="rc">${[['Booking', d.cs + ', ' + d.reg], ['Flight type', B_KIND.find(x => x[0] === (d.kind || ''))[1]], ['Load', d.pax == null ? 'By vAMSYS' : `${d.pax} passengers, ${(+d.cargo || 0).toLocaleString('en-US')} kg cargo`], ['Alternate', [d.a, d.b].filter(Boolean).join(', ') || 'Chosen by SimBrief'], ['Flight plan', d.ok ? 'In vAMSYS' : 'Not made yet']].map(([k, v]) => `<div class="rr"><b>${k}</b><span>${esc(v)}</span></div>`).join('')}</div>${d.ok ? '<p class="rn">Your flight plan is linked to the booking. It loads in vGIA by itself.</p><a class="rb go" href="gia/">Open vGIA</a>' : `<a class="rb go" href="${esc(BK.link(d))}" target="_blank" rel="noopener" data-a="bSb">Open SimBrief</a><p class="rn">Route, alternates, aircraft data and load are filled in. Press Generate Flight there and come back: the plan is then linked to your booking.</p><button class="rb line" data-a="bLink"${BK.lk ? ' disabled' : ''}>${BK.lk ? 'Please wait…' : 'Link flight plan'}</button>`}<p class="rw" id="be" role="alert"${d.err ? '' : ' hidden'}>${esc(d.err || '')}</p>`;
+  return `<div class="rc">${[['Booking', d.cs + ', ' + d.reg], ['Flight type', B_KIND.find(x => x[0] === (d.kind || ''))[1]], ['Load', d.pax == null ? 'By vAMSYS' : `${d.pax} passengers, ${(+d.cargo || 0).toLocaleString('en-US')} kg cargo`], ['Alternate', [d.a, d.b].filter(Boolean).join(', ') || 'Chosen by SimBrief'], ['Flight plan', d.ok ? 'In vAMSYS' : 'Not made yet']].map(([k, v]) => `<div class="rr"><b>${k}</b><span>${esc(v)}</span></div>`).join('')}</div>${d.ok ? '<p class="rn">Your flight plan is linked to the booking. It loads in vGIA by itself.</p><a class="rb go" href="gia/">Open vGIA</a>' : `<button class="rb go" data-a="bGen"${BK.gen ? ' disabled' : ''}>${BK.gen ? 'Generating flight plan…' : 'Generate flight plan'}</button><p class="rn" role="status">${!BK.gen ? 'SimBrief makes the plan in a small window. Route, alternates, aircraft data and load are filled in.' : BK.gen === 'hand' ? 'Press Generate Flight in the SimBrief window. The rest goes by itself: the window closes when the plan is ready.' : 'Please wait. If SimBrief asks for it, sign in there. The window closes by itself.'}</p>`}<p class="rw" id="be" role="alert"${d.err ? '' : ' hidden'}>${esc(d.err || '')}</p>${BK.gen ? '' : bCan(d.id)}`;
 }
-async function bLink(quiet) {
-  const d = RV.book?.done; if (!d || d.ok || BK.lk) return; BK.lk = true; d.err = ''; bGo();
-  try { await BK.attach(d.id); d.ok = 1; BK.keep(d); toast('Flight plan linked to your booking'); if (useVa()) loadVa(); else if (H.sb) loadOfp(true); } catch (e) { if (!quiet || e.why !== 'invalid_dispatch_id') d.err = BK.why(e); } BK.lk = false; bGo();
+// Cancel a booking (user, 2026-12-27). vAMSYS then also cancels all later bookings of the pilot, so they are named before
+function bCan(id) {
+  const l = rGet().book || [], x = l.find(b => String(b.id) === String(id)), std = x?.std || BK.mine()[id]?.std || 0, more = l.filter(b => String(b.id) !== String(id) && (b.std > std || b.id > id)).sort((a, b) => a.std - b.std), name = x?.callsign || BK.mine()[id]?.cs || 'this flight'; if (RV.ask !== 'bk' + id) return `<button class="rb line" data-a="bCan" data-k="${esc(id)}">Cancel booking</button>`;
+  return `<div class="ra"><p>Cancel the booking of ${esc(name)} in vAMSYS?${more.length ? ` vAMSYS also cancels your later ${more.length === 1 ? 'booking' : 'bookings'}: <b>${more.map(b => `${esc(b.callsign)} (${esc(new Date(b.std).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }))})`).join(', ')}</b>.` : ''} The day becomes standby at home in your roster.</p><button class="rb no" data-a="rKeep">Keep booking</button>${VA.more() ? `<button class="rb bad" data-a="bDel" data-k="${esc(id)}"${BK.del ? ' disabled' : ''}>${BK.del ? 'Please wait…' : 'Cancel booking'}</button>` : '<button class="rb go" data-a="bLogin">Allow the EFB to change bookings</button>'}${BK.dele ? `<p class="rw" role="alert">${esc(BK.dele)}</p>` : ''}</div>`;
+}
+async function bGen() { // the plan in SimBrief, its link to the booking, then back to the roster (user, 2026-12-27)
+  const d = RV.book?.done; if (!d || d.ok || BK.gen) return; const wait = ms => new Promise(f => setTimeout(f, ms)), w = window.open('about:blank', 'SBworker', 'width=1100,height=800'); // opened at once: a browser blocks windows that come later
+  if (!w) { d.err = 'Your browser blocks the SimBrief window. Allow pop-ups for this page and press the button again.'; return bGo(); } BK.gen = 'auto'; d.err = ''; bGo(); let sign = null, last = null;
+  try { sign = await BK.api('simbrief', { orig: d.sb.orig, dest: d.sb.dest, type: d.sb.type, out: location.origin + '/' }); } catch (e) { BK.gen = 'hand'; }
+  const link = async () => { try { await BK.attach(d.id); return true; } catch (e) { last = e; return e.status === 422 && e.why && !/^(invalid_dispatch_id|simbrief_unavailable)$/.test(e.why); } }; // true = finished, or it makes no sense to go on
+  let end = false; try { if (sign) w.resizeTo(620, 400); w.location.replace(BK.link(d, sign)); if (!sign) bGo(); for (let n = 1; !w.closed && !end && n < 180; n++) { await wait(1000); if (n > 15 && n % 10 === 0) { last = null; end = await link(); } } if (end) w.close(); } catch (e) { /* the window is gone */ }
+  for (let n = 0; !end && n < 5; n++) { last = null; end = await link(); if (!end) await wait(2000); } BK.gen = '';
+  if (last) { d.err = last.why === 'invalid_dispatch_id' ? 'SimBrief has not made the flight plan. Press Generate flight plan again.' : BK.why(last); return bGo(); }
+  d.ok = 1; BK.keep(d); toast('SimBrief generate completed'); if (useVa()) loadVa(); else if (H.sb) loadOfp(true); if (RV.book?.done === d) { RV.book = null; rGo({ tab: 'cal', leg: null, open: false }); } rSync();
 }
 const BOOK_ACT = {
   bOpen: e => { const [id, s] = e.dataset.k.split('|'), r = BK.d.r.find(x => x.id === +id); RV.book = { r, cs: r.cs, std: +s, ...(r.dep ? {} : { etd: '' }) }; RV.book.sta = +s + BK.block(r); RV.book.reg = bF.reg; if (bOne()) RV.book.cl = bF.ac; bStart(RV.book); $('#roster .rone').scrollTop = 0; },
   bLeg: e => { const m = rModel(), l = m.items.flatMap(i => i.duties.flatMap(d => d.legs || [])).find(x => x.std + '|' + x.no === e.dataset.k); if (!l) return; const cl = /^3/.test(l.ac) ? 'A33' : /^77/.test(l.ac) ? 'B77' : 'B73'; RV.book = { cs: 'GIA' + l.no, from: rAp(l.from).c, to: rAp(l.to).c, std: l.std, sta: l.sta, reg: l.reg, cl }; if (BK.d && Date.now() - BK.at < 3e5) bStart(RV.book); else rGo({}); },
   bMine: e => { const d = BK.mine()[e.dataset.k]; if (d) { RV.book = { r: d.r, std: d.std, day: bIso(d.std), etd: hm(d.std), sta0: d.block, acs: [], done: d }; rGo({}); } },
-  bOff: () => { RV.book = null; rGo({}); }, bAgain: () => bPlan(), bSb: () => { RV.book.done.open = 1; }, bLink: () => bLink(),
+  bOff: () => { RV.book = null; rGo({}); }, bAgain: () => bPlan(), bGen: () => bGen(), bCan: e => { BK.dele = ''; rGo({ ask: 'bk' + e.dataset.k }); }, bLogin: () => VA.login('write'),
+  bDel: async e => {
+    const id = e.dataset.k; if (BK.del) return; BK.del = true; BK.dele = ''; bGo(); let ok = false;
+    try { await VA.ask('/bookings/' + encodeURIComponent(id), 'DELETE'); ok = true; } catch (x) { ok = x.status === 404; if (x.status === 403) localStorage.removeItem('ijv-write'); if (!ok) BK.dele = 'Not cancelled: ' + BK.why(x); } BK.del = false; if (!ok) return bGo(); // 404: already gone
+    const m = BK.mine(); delete m[id]; try { localStorage.setItem(BKEY, JSON.stringify(m)); } catch (x) { /* kept two days at most */ } const R = rGet(), out = (R.book || []).filter(b => String(b.id) === id); if (out.length) rPut(rCanx(R, out)); toast('Booking cancelled'); RV.book = null; rGo({ leg: null }); rSync(); if (useVa()) loadVa();
+  },
   bSeat: () => { RV.book = { seat: 1, to: '' }; rGo({}); },
   bRide: async () => {
     const b = RV.book; if (b.busy) return; if (!b.to) { b.err = 'Choose an airport.'; return bGo(); } b.busy = true; b.err = ''; bGo();
@@ -142,5 +158,4 @@ function bInput(ev) {
 }
 if (typeof ROSTER_PLANS !== 'undefined') { // home page only
   document.addEventListener('input', bInput);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && RV.book?.done?.open && !$('#roster').hidden) bLink(true); }); // back from SimBrief
 }

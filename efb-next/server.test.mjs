@@ -394,3 +394,9 @@ test('makes the load of a booking: 60 % inside the range of the company OFPs, ne
   for (let i = 0; i < n; i++) { const x = BK.load('', l, rnd), f = x.pax / 162; if (f >= .697 && f <= .903) inside++; assert.ok(x.pax >= 32 && x.pax <= 162 && x.cargo >= 0 && x.pax * 84 + x.cargo <= 14000 && x.cargo <= 3000); }
   assert.ok(Math.abs(inside / n - .6) < .02, inside / n); assert.deepEqual([BK.load('del', l), BK.load('', null)], [{ pax: 0, cargo: 0 }, { pax: null, cargo: null }]); for (let i = 0; i < 200; i++) { const x = BK.load('pos', l, rnd); assert.ok(x.pax <= 6 && x.cargo <= 200); }
 });
+test('signs a flight plan for SimBrief without giving the key away', async t => {
+  const { default: w } = await import('./worker.mjs?simbrief'), { createHash } = await import('node:crypto'), md5 = x => createHash('md5').update(x).digest('hex'); t.mock.method(globalThis, 'fetch', async (u, o = {}) => Response.json({ data: { username: o.headers.Authorization.split('-')[1] || '' } })); t.mock.method(Date, 'now', () => 1.8e12);
+  const env = { SIMBRIEF_SIGN: x => md5('KEY' + x), ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } }, b = { orig: 'WIII', dest: 'WIEE', type: 'B738', out: 'https://efb.test/' }, ask = async (id, body, e = env) => { const r = await w.fetch(new Request('http://efb/api/simbrief', { method: 'POST', headers: { Authorization: 'Bearer simbriefkey-' + id }, body: JSON.stringify(body) }), e); return [r.status, await r.json().catch(() => null)]; };
+  assert.deepEqual(await ask('IJV0300', b), [200, { apicode: md5('KEYWIIIWIEEB7381800000000https://efb.test/'), outputpage: 'https://efb.test/', timestamp: 1.8e9 }]);
+  assert.deepEqual([(await ask('', b))[0], (await ask('IJV0300', { ...b, out: 'javascript:x' }))[0], (await ask('IJV0300', b, { ...env, SIMBRIEF_SIGN: undefined }))[0]], [403, 400, 503]);
+});
