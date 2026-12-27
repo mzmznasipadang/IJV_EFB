@@ -19,8 +19,11 @@ const AC_USE = ['reg', 'type', 'eng', 'sf', 'sc', 'sw', 'sy', 'dow', 'mzfw', 'mt
 function acSpec(a) {
   const o = {}, n = k => +a[k] || 0, c = n('sf') + n('sc'), y = n('sw') + n('sy'); for (const k of ['eng', 'dow', 'mzfw', 'mtow', 'mlw']) if (a[k]) o[k] = a[k]; if (n('fuel')) o.maxFuel = n('fuel');
   if (c + y) Object.assign(o, { seats: c + y, cab: [c, y], ver: [[n('sf'), 'F'], [n('sc'), 'C'], [n('sw'), 'W'], [n('sy'), 'Y']].filter(x => x[0]).map(x => x.join('')).join('') });
-  if (n('etops') && !/^B(73|38)/.test(a.type)) o.etops = n('etops'); return o; // the 737 never flies under ETOPS here
+  if (n('etops') && !/^(B73|B38|A34)/.test(a.type)) o.etops = n('etops'); return o; // the 737 never flies under ETOPS here, the A340 has four engines
 }
+
+// PK-GRD, the A340-500 of the government (user, 2026-12-27): '1' for GIA1 and '3791' for GIA3791, otherwise ''. Their rules at the booking are in dispatch of worker.js
+const govOf = (reg, cs) => acNorm(reg) === 'PKGRD' && /^GIA0*(1|3791)$/.exec(String(cs || '').toUpperCase())?.[1] || '';
 
 // Values of the type, for planning and for an aircraft that is not in the database. Weights in kg. ff = cruise fuel flow (kg/h), hold = holding fuel flow (kg/h), tas in kt.
 // Optional: wf = weight at which ff applies (flow then follows the weight), taxi = taxi fuel, trk = route length / great circle, eoff = engine-out flow factor.
@@ -28,6 +31,8 @@ window.FLEET = {
   B738: { name: 'Boeing 737-800', eng: 'CFM56-7B', dow: 42500, mzfw: 61688, mtow: 70533, mlw: 65317, maxFuel: 20890, seats: 162, ff: 2400, hold: 2240, tas: 450, climb: 900, fl: 350, xw: { Dry: 33, Wet: 25, Medium: 15, 'Medium/Poor': 10, Poor: 0 }, tw: 10, zfwTol: 1000, etops: 60 },
   B38M: { name: 'Boeing 737-8', eng: 'LEAP-1B25', dow: 45000, mzfw: 65952, mtow: 82190, mlw: 69308, maxFuel: 20730, seats: 162, ff: 2050, hold: 1800, tas: 450, climb: 800, fl: 370, xw: { Dry: 33, Wet: 25, Medium: 15, 'Medium/Poor': 10, Poor: 0 }, tw: 10, zfwTol: 1000, etops: 60 },
   A339: { name: 'Airbus A330-900', eng: 'Trent 7000', dow: 128100, mzfw: 177000, mtow: 242000, mlw: 191000, maxFuel: 111000, seats: 301, ff: 5500, hold: 4700, tas: 475, climb: 2200, fl: 370, xw: { Dry: 32, Wet: 27, Medium: 20, 'Medium/Poor': 15, Poor: 0 }, tw: 10, zfwTol: 3000, etops: 180 },
+  // A340-500: weights, fuel and wind limits of EASA TCDS A.015 issue 28, fuel flow and taxi fuel from the company OFPs of PK-GRD; crosswind on a wet or slippery runway taken from the A330
+  A345: { name: 'Airbus A340-500', eng: 'Trent 556A2-61', dow: 180000, mzfw: 232000, mtow: 380000, mlw: 246000, maxFuel: 172576, seats: 56, ff: 8570, wf: 280000, hold: 7600, tas: 480, climb: 2500, taxi: 875, fl: 370, xw: { Dry: 35, Wet: 27, Medium: 20, 'Medium/Poor': 15, Poor: 0 }, tw: 10, zfwTol: 3000, etops: 60 },
   B77W: { name: 'Boeing 777-300ER', eng: 'GE90-115BL', dow: 171600, mzfw: 239950, mtow: 351534, mlw: 251290, maxFuel: 145500, seats: 393, ff: 8780, wf: 290000, hold: 8700, tas: 495, climb: 2000, taxi: 990, trk: 1.04, eoff: 1.08, fl: 380, xw: { Dry: 35, Wet: 25, Medium: 15, 'Medium/Poor': 10, Poor: 5 }, tw: 10, twc: { Medium: 5, 'Medium/Poor': 0, Poor: 0 }, zfwTol: 4000, etops: 180 }
 };
 window.B738AIR = ['PK-GUL', 'PK-GUM']; // B737-800 with the longer air distance in their QRH; no field of the aircraft database

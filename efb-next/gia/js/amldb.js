@@ -118,9 +118,9 @@ function amlExt(d, id, why, by) { // once only, categories B and C
 
 // ---- the page as on paper: engine trend at the left, log in the middle and at the right ----
 const amlCells = (s, n, c = '') => { s = String(s ?? '').toUpperCase(); return `<span class="cl ${c}">${Array.from({ length: n }, (_, i) => `<i>${esc(s[i] ?? '')}</i>`).join('')}</span>`; };
-const AMLSYS = { hyd: t => /^B77/.test(t) || /^A33/.test(t) || /^B7|^B38/.test(t) ? 3 : 0, eng: () => 2 };
+const AMLSYS = { hyd: t => /^B77/.test(t) || /^A3[34]/.test(t) || /^B7|^B38/.test(t) ? 3 : 0, eng: () => 2 };
 function amlTrend(p, ed) {
-  const t = p.tr || {}, b = k => ed ? `<input data-b="f.aml.tr.${k}" value="${esc(t[k] ?? '')}" placeholder="${esc(ed.hint?.[k] ?? '')}" aria-label="${k}" maxlength="8">` : esc(t[k] ?? ''), v = k => `<td class="v">${b(k)}</td>`, e = k => [1, 2].map(i => `<td class="v">${b(k + '_' + i)}</td>`).join('') + '<td class="x"></td><td class="x"></td>', x = '<td class="x" colspan="5"></td>';
+  const t = p.tr || {}, b = k => ed ? `<input data-b="f.aml.tr.${k}" value="${esc(t[k] ?? '')}" placeholder="${esc(ed.hint?.[k] ?? '')}" aria-label="${k}" maxlength="8">` : esc(t[k] ?? ''), v = k => `<td class="v">${b(k)}</td>`, e = k => [1, 2, 3, 4].map(i => i < 3 || /^A34/.test(p.type) ? `<td class="v">${b(k + '_' + i)}</td>` : '<td class="x"></td>').join(''), x = '<td class="x" colspan="5"></td>';
   const row = (l, k, q, qk) => `<td>${l}</td>${v(k)}${q ? `<td>${q}</td>${e(qk)}` : x}</tr>`, side = (n, s) => `<tr><th class="sd" rowspan="${n}"><span>${s}</span></th>`;
   return `<table class="amt"><colgroup><col style="width:5.5%"><col style="width:16.5%"><col style="width:11.5%"><col style="width:31.5%"><col><col><col><col></colgroup><tr><td colspan="2">ZF MAC</td>${v('zf')}<td>ENGINE POSITION</td><td class="c"># 1</td><td class="c"># 2</td><td class="c"># 3</td><td class="c"># 4</td></tr><tr><td colspan="3"></td><td>PEAK START EGT</td>${e('pk')}</tr>
 ${side(6, 'TAKE OFF')}${row('MODE', 'mode', 'N1', 'tn1')}<tr>${row('FLAPS', 'flap', 'EGT', 'teg')}<tr>${row('OAT', 'oat', 'N2', 'tn2')}<tr>${row('QFE', 'qfe')}<tr>${row('ELEV', 'elev')}<tr>${row('V2/KIAS', 'v2')}

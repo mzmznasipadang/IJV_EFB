@@ -70,6 +70,7 @@ function parseSimbrief(j) {
   o.ft.disc = f.disc ? Math.max(0, o.ft.end - o.ete - o.ft.cont - o.ft.res - o.ft.add - o.ft.hold - o.ft.tank - o.ft.altn) : 0;
   const an = arr(j.alternate_navlog); // one log per alternate: {fix: [...]} or a plain list of fixes
   (an[0]?.ident ? [an] : an).forEach((n, i) => { if (o.altns[i]) o.altns[i].wps = wps(n); });
+  const call = txt(j.atc?.callsign) || air + fn; if (govOf(txt(ac.reg), call) === '3791') { f.tank += f.disc + f.hold; o.ft.tank += o.ft.disc + o.ft.hold; f.disc = f.hold = o.ft.disc = o.ft.hold = 0; } // GIA3791 tankers (user, 2026-12-27)
   if (!o.wps.length || !o.std) throw new Error('The flight plan has no navigation log or departure time.');
   o.cargo = freight(o); o.frt = 1; o.pk = pkOf(j, apt, ntm, o);
   return { no: air + fn, callsign: txt(j.atc?.callsign) || air + fn, type: txt(ac.icaocode || ac.icao_code), reg: txt(ac.reg).replace(/^(PK)(?=\w)/, 'PK-') || '–', o };

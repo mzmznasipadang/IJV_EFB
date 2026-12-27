@@ -130,7 +130,7 @@ function bpText(f, st) { // briefing text
   for (const [fir, l] of Object.entries(o.pk?.firs || {})) U.push([`<div class="bx hd"><b>${esc(fir)}</b></div>`, 1], `<div class="bx"><i>NOTAM:</i><pre>${bpNotamBox(l, f.std, eta)}</pre></div>`);
   const x = bpSig(f), wc = `${o.wc >= 0 ? 'P' : 'M'}${z(Math.abs(o.wc), 3)}`;
   U.push(`<h2>4. SIGNIFICANT WX EN-ROUTE</h2><pre>   TYPHOON    :${esc(x?.tc || 'PSE SEE SIGWX CHART')}\n   TURBULENCE :${esc(x?.tu || 'PSE SEE TURB CHART')}\n   JETSTREAM  :${esc(x?.jt || 'PSE SEE SIGWX CHART')}\n   CLOUDS     :${esc(x?.cb || 'PSE SEE SIGWX CHART')}\n   WIND COMP. :${wc}</pre>`);
-  U.push(`<h2>5. EST PAYLOAD</h2><pre>   PAX        :${Math.round(o.pax)} Pax\n   CARGO      :${Math.round(o.cargo)} KGS\n   PAYLOAD    :${Math.round(o.payload)} KGS</pre>`);
+  U.push(`<h2>5. EST PAYLOAD</h2><pre>   PAX        :${govOf(f.reg, f.callsign) ? '' : Math.round(o.pax) + ' Pax'}\n   CARGO      :${govOf(f.reg, f.callsign) ? '' : Math.round(o.cargo) + ' KGS'}\n   PAYLOAD    :${Math.round(o.payload)} KGS</pre>`);
   const zone = i => { const q = typeof zoneOf === 'function' && zoneOf(i); if (!q) return ''; const m = zoneMin(q, f.std), a = Math.abs(m); return (m < 0 ? '-' : '+') + Math.floor(a / 60) + (a % 60 ? ':' + p2(a % 60) : ''); }, H = `<tr>${['STATION', 'TIME ZONE', 'GROUND HANDLING', 'COY', 'CALL SIGN', 'RUNWAY', 'OPRT HRS', 'RFFS'].map(h => `<th>${h}</th>`).join('')}</tr>`;
   const cw = '<colgroup><col style="width:9%"><col style="width:7%"><col style="width:26%"><col style="width:9%"><col style="width:9%"><col style="width:21%"><col style="width:13%"><col></colgroup>';
   U.push([`<h2>6. OTHER INFO</h2><table class="bo">${cw}${H}</table>`, 1]);

@@ -40,7 +40,7 @@ async function pdfPages(buf) {
 const pdfRows = p => { const out = []; let y = null; for (const [q, , s] of p) { if (q === y) out[out.length - 1] += ' ' + s; else out.push(s); y = q; } return out; };
 
 // Company OFP -> the same flight plan object as parseSimbrief in ofp.js
-const PDFTYPE = ['B738', 'B38M', 'A332', 'A333', 'A339', 'B77W'], PDFMON = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC';
+const PDFTYPE = ['B738', 'B38M', 'A332', 'A333', 'A339', 'A345', 'B77W'], PDFMON = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC';
 const sHm = t => { const m = String(t || '').match(/(\d\d)[:.]?(\d\d)/); return m ? (+m[1] * 60 + +m[2]) * 60 : 0; }, pm = t => (t[0] === 'M' ? -1 : 1) * num(t.slice(1));
 const dm5 = t => { const m = t.match(/([NS])(\d{2})(\d{3}) ?([EW])(\d{3})(\d{3})/), g = (d, x) => +d + +x / 600; return { lat: g(m[2], m[3]) * (m[1] === 'S' ? -1 : 1), lon: g(m[5], m[6]) * (m[4] === 'W' ? -1 : 1) }; }; // S06074E106397
 // Runway from the navigation log (user, 2026-12-27): its first point is the far end of the take-off runway, the last one before the destination the threshold of the landing runway, both named by position (06S107E).
@@ -129,7 +129,7 @@ function parseOfp(pages) {
   const fu = l => { const m = T.match(new RegExp(`^(\\d{6}) +\\.\\. \\.\\. +(?:(\\d\\d:\\d\\d) +)?${l}`, 'm')); return m ? [+m[1], sHm(m[2])] : [0, 0]; };
   const [trip, ete] = fu('TRIPF'), [cont, tc] = fu('CONTINGENCY'), [res, tr] = fu('FINAL RESERVE'), [altn, ta] = fu('ALTN'), [hold, th] = fu('EXTRA HOLDING'), [add, td] = fu('ADDITIONAL'), [tank, tt] = fu('TANKERING'), [disc, ti] = fu('DISCRETIONARY'), [tkof, te] = fu('TKOF'), [taxi] = fu('TAXI'), [block] = fu('BLOCK');
   if (!trip || !block || !ete) no('The fuel figures in this PDF could not be read.');
-  const lim = k => num(g(new RegExp(`${k} +\\d{6} +MAX (\\d{6})`))), ezf = num(g(/EZF +(\d{6})/)), pax = num(g(/EST PAX .*TOTAL : (\d+)/)), pld = num(g(/EST PLD (\d+)/)), cargo = num(g(/EST CGO (\d+)/));
+  const lim = k => num(g(new RegExp(`${k} +\\d{6} +MAX (\\d{6})`))), ezf = num(g(/EZF +(\d{6})/)), pax = num(g(/EST PAX .*TOTAL : (\d+)/)), pld = num(g(/EST PLD (\d+)/)), cargo = num(g(/EST CGO (\d+)/)) || (pax ? 0 : pld); // GIA1 and GIA3791 print the payload only
   const px = (T.match(/ADL(\d+)\/CHD(\d+)\/INF(\d+)/) || [0, pax, 0, 0]).slice(1).map(Number), seats = px[0] + px[1]; // standard weights as in load() of perf.js, the rest of the payload is baggage
   let pw = paxStd(rt[1], rt[2])[0], bag = pld - cargo - px[0] * pw - px[1] * 35 - px[2] * 10; if (bag < 0 && px[0]) { pw = Math.max(0, pw + bag / px[0]); bag = 0; }
   const bw = seats ? Math.max(0, bag) / seats : 0, rows = lines.flatMap((l, i) => /^ {8}ELEV +\d+/.test(l) ? [i] : []), elev = rows.map(i => num(lines[i].match(/ELEV +(-?\d+)/)[1]));

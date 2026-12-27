@@ -199,7 +199,7 @@ async function vaSb(env, path, a, only) { // only = send just these values
   put(ac, 'cat', a.wake); put(ac, 'engines', a.eng); put(ac, 'equip', a.eq); put(ac, 'transponder', a.xpdr); put(ac, 'pbn', a.pbn && 'PBN/' + a.pbn); put(ac, 'per', i18.find(x => /^PER\/[A-E]$/.test(x))?.slice(4)); put(ac, 'extrarmk', i18.filter(x => !x.startsWith('PER/')).join(' '));
   if (typeof a.bias === 'number') put(d, 'fuelfactor', (1 + a.bias / 100).toFixed(3), x => (+x).toFixed(3));
   if (a.crz === 'CI' && (num(a.ci) || CIPLAN[a.type])) { put(d, 'cruisemode', 'CI'); put(d, 'cruisesub', String(num(a.ci) || CIPLAN[a.type])); }
-  put(d, 'climb', a.clb); put(d, 'descent', a.des); put(d, 'etopsruleselector', a.etops ? String(a.etops) : /^(A33|B77)/.test(a.type) ? '180' : ''); /* A330 and B777: 180 minutes (user, 2026-12-27); vAMSYS has no ETOPS per route, js/etops.js of vGIA decides that */ put(d, 'contpct', '0.05/15'); put(d, 'resvrule', '30'); // fuel policy: 5 % or 15 minutes, final reserve 30 minutes
+  put(d, 'climb', a.clb); put(d, 'descent', a.des); put(d, 'etopsruleselector', /^A34/.test(a.type) ? '' : a.etops ? String(a.etops) : /^(A33|B77)/.test(a.type) ? '180' : ''); /* A330 and B777: 180 minutes (user, 2026-12-27); vAMSYS has no ETOPS per route, js/etops.js of vGIA decides that */ put(d, 'contpct', '0.05/15'); put(d, 'resvrule', '30'); // fuel policy: 5 % or 15 minutes, final reserve 30 minutes
   delete all.weight_unit; const so = filled(all); if (so) body.simbrief_overrides = so; return { now, next, body }; // kilograms are the default of vAMSYS; it keeps pounds, so 43 901 kg comes back as 43 900.9
 }
 // Taxi-out minutes of an aerodrome to vAMSYS (user, 2026-12-26). vAMSYS has no taxi fuel for an aircraft: the fuel of the plan = these minutes x taxi fuel flow of the SimBrief profile.
@@ -747,7 +747,7 @@ async function schedule(req, env, now) { // now: the pilot misses a flight or an
 // What the dispatch of a flight needs: newest company route, approved alternates, and the data of the aircraft in the form of the SimBrief dispatch link (weights in 1000 lb there, passenger weight in lb with baggage)
 const sbHome = i => /^W[AIR]/.test(i), sbWide = t => /^(A33|A34|B77)/.test(t);
 function sbLink(a, type, from, to) {
-  const lb = x => +x > 0 ? +(x * 2.2046226 / 1000).toFixed(3) : null, home = sbHome(from) && sbHome(to), et = sbWide(type) && !home && ![from, to].some(i => ['WMKK', 'WSSS', 'VTBS'].includes(i));
+  const lb = x => +x > 0 ? +(x * 2.2046226 / 1000).toFixed(3) : null, home = sbHome(from) && sbHome(to), et = sbWide(type) && !/^A34/.test(type) /* four engines: no ETOPS (user, 2026-12-27) */ && !home && ![from, to].some(i => ['WMKK', 'WSSS', 'VTBS'].includes(i));
   const o = { type, orig: from, dest: to, units: 'KGS', navlog: 1, stepclimbs: 1, notams: 1, firnot: 1, contpct: '0.05/15', resvrule: 30, etops: et ? 1 : 0, ...(et ? { etopsrule: 180 } : {}), ...(TAXI[from] ? { taxiout: TAXI[from] } : {}) }; if (!a) return o;
   const i18 = String(a.rmk || '').match(/FPL item 18: *([^\n]*?)\.?(?:\n|$)/)?.[1].split(/, */) || [], ac = { oew: lb(a.dow), mzfw: lb(a.mzfw), mtow: lb(a.mtow), mlw: lb(a.mlw), maxfuel: lb(a.fuel), maxpax: ['sf', 'sc', 'sw', 'sy'].reduce((s, k) => s + (+a[k] || 0), 0) || null, paxwgt: home ? 185 : 220, hexcode: a.hex, per: i18.find(x => /^PER\/[A-E]$/.test(x))?.slice(4), extrarmk: i18.filter(x => !x.startsWith('PER/')).join(' ') };
   if (a.wake && a.eq && a.xpdr) Object.assign(ac, { cat: a.wake, equip: a.eq, transponder: a.xpdr }); if (a.pbn) ac.pbn = 'PBN/' + a.pbn;
@@ -767,6 +767,14 @@ async function sbSign(req, env) {
     const outputpage = b.out.replace('http://', ''); return json(JSON.stringify({ apicode: env.SIMBRIEF_SIGN(b.orig + b.dest + b.type + ts + outputpage), outputpage, timestamp: ts }), 200, 'no-store');
   } catch (e) { return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
 }
+// PK-GRD, the A340-500 of the government (user, 2026-12-27). GIA1: ZFW 192 t and 1 h 30 min of extra fuel. GIA3791 between Jakarta and Halim: ZFW 185 t, own route and level, tankering up to a landing weight of 3 to 5 % below the MLW.
+// SimBrief takes extra fuel only, not a landing weight, so contingency, reserve and alternate fuel are an estimate here (10.2 t, company OFP 10.7 t) and the middle of the range is the aim
+const GOVLEG = { WIIIWIHH: { r: 'RUNOV DCT DKI DCT BIBUM', fl: 70, altn: 'WIII' }, WIHHWIII: { r: 'DCT DKI W26 BUNIK BUNIK2M', fl: 60, altn: 'WIHH' } };
+function govPlan(a, cs, leg) {
+  const n = a && rawReg(a.reg) === 'PKGRD' && /^GIA0*(1|3791)$/.exec(cs)?.[1], g = GOVLEG[leg], dow = +a?.dow || 0; if (!n || !dow || n === '3791' && !g) return null;
+  if (n === '1') return { pld: Math.max(0, 192000 - dow), sb: { addedfuel: 90, addedfuel_units: 'min' } };
+  return { ...g, pld: Math.max(0, 185000 - dow), sb: { addedfuel: +((a.mlw * (.957 + Math.random() * .006) - 185000 - 10200) / 1000).toFixed(1), addedfuel_units: 'wgt' } };
+}
 async function dispatch(req, env, url) {
   const q = k => url.searchParams.get(k) || '', from = q('from'), to = q('to'), type = q('type'), reg = rawReg(q('reg')); if (![from, to].every(x => /^[A-Z]{4}$/.test(x)) || !/^[A-Z0-9]{3,4}$/.test(type) || !/^[A-Z0-9]{4,7}$/.test(reg)) return stop(400, 'bad request');
   try {
@@ -774,7 +782,8 @@ async function dispatch(req, env, url) {
     const lv = (d.routes || []).filter(x => x.from === from && x.to === to && sbWide(x.type) === sbWide(type)), own = lv.filter(x => x.type === type), fl = (own.length ? own : lv).flatMap(x => x.fl || []).map(x => /^F\d{3}$/.test(x) ? +x.slice(1) : 0).filter(Boolean); // planned levels of the company OFPs
     const r = (d.routes || []).filter(x => x.from === from && x.to === to && sbWide(x.type) === sbWide(type)).sort((x, y) => (y.type === type) - (x.type === type) || (x.last < y.last ? 1 : -1))[0], m = new Map();
     for (const x of (d.alternates || []).filter(x => x.to === to && has(x)).sort((x, y) => x.last < y.last ? 1 : -1)) if (!m.has(x.altn)) m.set(x.altn, { i: x.altn, nm: x.nm, ofp: x.last }); for (const x of (d.rom || []).filter(x => x.to === to && has(x))) if (!m.has(x.altn)) m.set(x.altn, { i: x.altn, nm: x.nm });
-    return json(JSON.stringify({ route: r ? { r: r.route, last: r.last, type: r.type, nm: r.nm } : null, altn: [...m.values()].filter(x => x.i !== from || x.nm).sort((x, y) => (x.nm || 9e3) - (y.nm || 9e3)), sb: sbLink(a, type, from, to), fl, load: loadOf(d.load || [], a, type, from, to), occ: !!a }), 200, 'no-store');
+    const gov = govPlan(a, q('cs').toUpperCase(), from + to), gr = gov?.r ? { r: gov.r, last: '', type } : null;
+    return json(JSON.stringify({ ...(gov ? { gov: { pld: gov.pld, fl: gov.fl, altn: gov.altn } } : {}), route: gr || (r ? { r: r.route, last: r.last, type: r.type, nm: r.nm } : null), altn: [...m.values()].filter(x => x.i !== from || x.nm).sort((x, y) => (x.nm || 9e3) - (y.nm || 9e3)), sb: { ...sbLink(a, type, from, to), ...gov?.sb }, fl, load: loadOf(d.load || [], a, type, from, to), occ: !!a }), 200, 'no-store');
   } catch (e) { return stop(502, 'no answer'); }
 }
 // Manuals of the library: only for members who are signed in with vAMSYS, never as a file with an own address (user, 2026-12-27)

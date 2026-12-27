@@ -469,3 +469,12 @@ test('renews the runway ends once in every AIRAC cycle and keeps the old ones wh
   assert.equal((await get())[0], 404); await rwyTick(env); assert.deepEqual([d.airac, d.txt], ['2613', 'WAHQ|07L,-6.1211,106.6390,25R,-6.1090,106.6690\nWIII|07L,-6.1211,106.6390,25R,-6.1090,106.6690']); assert.deepEqual(await get(), [200, '2613']);
   now += 864e5 * 24; await rwyTick(env); assert.equal(reads, 1); part = true; now += 864e5; await rwyTick(env); assert.deepEqual([reads, d.airac], [2, '2613']); part = false; now += 6e5; await rwyTick(env); assert.equal(reads, 2); now += 36e5; await rwyTick(env); assert.deepEqual([reads, d.airac], [3, '2701']);
 });
+test('plans PK-GRD as GIA1 and GIA3791 by their own rules', async t => {
+  const { default: w } = await import('./worker.mjs?gov'); t.mock.method(globalThis, 'fetch', async (u, o = {}) => Response.json({ data: { username: 'IJV0300' } }));
+  const env = { AIRCRAFT: { get: async () => [{ reg: 'PK-GRD', type: 'A345', dow: 180000, mzfw: 232000, mtow: 380000, mlw: 246000, sf: 5, sc: 26, sy: 25 }, { reg: 'PK-GIA', type: 'B77W', dow: 172000 }] }, ROUTES: { get: async () => ({}) }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } };
+  const ask = async q => (await w.fetch(new Request('http://efb/api/dispatch?type=A345&reg=PK-GRD&' + q, { headers: { Authorization: 'Bearer govkey-IJV0300' } }), env)).json();
+  const a = await ask('from=WIHH&to=EDDF&cs=GIA1'); assert.deepEqual([a.gov, a.route, a.sb.addedfuel, a.sb.addedfuel_units, a.sb.etops], [{ pld: 12000 }, null, 90, 'min', 0]);
+  for (let i = 0; i < 20; i++) { const b = await ask('from=WIII&to=WIHH&cs=GIA3791'), lw = 185000 + 10200 + b.sb.addedfuel * 1000; assert.deepEqual([b.gov, b.route.r, b.sb.addedfuel_units], [{ pld: 5000, fl: 70, altn: 'WIII' }, 'RUNOV DCT DKI DCT BIBUM', 'wgt']); assert.ok(lw > 246000 * .95 + 1000 && lw < 246000 * .97 - 1000); }
+  const c = await ask('from=WIHH&to=WIII&cs=GIA3791'); assert.deepEqual([c.gov.fl, c.gov.altn, c.route.r], [60, 'WIHH', 'DCT DKI W26 BUNIK BUNIK2M']);
+  assert.deepEqual([(await ask('from=WIII&to=WADD&cs=GIA3791')).gov, (await ask('from=WIII&to=WADD&cs=GIA402')).gov], [undefined, undefined]);
+});

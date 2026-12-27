@@ -71,7 +71,7 @@ function amlAuto(f) {
   if (isB738(f)) put('zf', lsCalc(f).mzfw.toFixed(1));
   const to = f.to, x = { to: {} }, L = o.tlr, T = L?.rw?.find(q => q.id === (to.rwy || L.rwy)), pick = (...a) => a.find(v => v !== undefined && v !== null && v !== ''), own = !!to.v2; preset(x, 'to', o.from);
   const flex = own ? num(to.flex) : 0, rt = isB777(f) && f.tk?.res?.in ? B777.RT[f.tk.res.in.r] : 'TO', qnh = num(pick(to.qnh, x.to.qnh, L?.qnh));
-  if (own) put('mode', isA330(f) ? flex ? 'FLEX' : 'TOGA' : flex ? 'D-' + rt : rt);
+  if (own) put('mode', isA330(f) || f.type === 'A345' ? flex ? 'FLEX' : 'TOGA' : flex ? 'D-' + rt : rt);
   put('flap', pick(to.flap, own ? '' : (T?.conf || '').replace(/^\D+/, ''))); put('oat', pick(to.oat, x.to.oat, L?.oat)); put('v2', pick(to.v2, T?.v2 || ''));
   if (qnh > 800) put('qfe', Math.round(qnh * Math.pow(1 - 0.0065 * num(o.from.elev) * 0.3048 / 288.15, 5.2559)));
   put('pack', amlPages(f.reg, 'hil').some(p => /conditioning pack/i.test(p.eq || '')) ? '1' : '2');

@@ -160,11 +160,14 @@ function fplSrc(f) {
   if (/^[A-Z0-9]{2,7}$/.test(f.callsign)) s = s.replace(/^(\s*\(FPL-)\w+/, '$1' + f.callsign);
   if (min) s = s.replace(/(-[A-Z]{4})(\d\d)(\d\d)(?=\s*-[NKM]\d)/, (_, a, h, m) => a + hhmm((((+h * 60 + +m + min) % 1440 + 1440) % 1440) * 60)).replace(/\bDOF\/\d{6}/, 'DOF/' + iso(d).slice(2).replace(/-/g, ''));
   s = s.replace(/(-[NKM]\d{3,4}(?:[FASM]\d{3,4}|VFR)\s+)([^-]+?)(\s*-[A-Z]{4}\d{4})/, (_, a, r, b) => a + noProc(r) + b); // no SID and STAR in the ATC flight plan (user, 2026-12-27)
+  const gov = govOf(f.reg, f.callsign), leg = f.o.from.icao + f.o.to.icao, way = ' ' + f.o.route + ' '; // PK-GRD (user, 2026-12-27)
+  if (gov === '1' && !/\bSTS\/[^/]*\bHEAD\b/.test(s)) s = /\bSTS\//.test(s) ? s.replace(/\bSTS\//, 'STS/HEAD ') : s.replace(/-(?=(?:PBN|NAV|COM|DAT|SUR|DEP|DEST|DOF|REG)\/)/, '-STS/HEAD ');
+  const own = gov === '3791' && (leg === 'WIIIWIHH' && / RUNOV .*DKI .*BIBUM /.test(way) ? 'N0352F070 RUNOV DCT DKI DCT BIBUM' : leg === 'WIHHWIII' && / DKI W26 BUNIK /.test(way) ? 'N0352F060 DCT DKI W26 BUNIK' : ''); if (own) s = s.replace(/-[NKM]\d{3,4}(?:[FASM]\d{3,4}|VFR)\s+[^-]+?(\s*-[A-Z]{4}\d{4})/, (_, b) => '-' + own + b);
   if (old && reg && old !== reg) { const a = acFind(f.reg), code = x => String(x || '').replace(/[^A-Z0-9]/g, ''); s = s.replace(/\bREG\/\w+/, 'REG/' + reg); for (const [k, v] of [['SEL', code(a?.selcal)], ['CODE', code(a?.hex)]]) s = s.replace(new RegExp(`\\s*\\b${k}/\\w+`), v ? ` ${k}/${v}` : ''); }
   return s;
 }
 // ATC flight plan as filed by the company: without RVR/, RMK/TCAS and the names of SID and STAR, with item 19, lines wrapped again
-const FPL19 = { B738: 'J/LFU D/4 224 YELLOW A/BLUE WHITE', B38M: 'J/LFU A/BLUE WHITE', A339: 'J/LF D/8 470 GREY A/WHITE', A333: 'J/LF D/8 470 GREY A/WHITE', B77W: 'J/LF D/8 502 GREY A/BLUE WHITE' };
+const FPL19 = { A345: 'J/LF A/RED WHITE', B738: 'J/LFU D/4 224 YELLOW A/BLUE WHITE', B38M: 'J/LFU A/BLUE WHITE', A339: 'J/LF D/8 470 GREY A/WHITE', A333: 'J/LF D/8 470 GREY A/WHITE', B77W: 'J/LF D/8 502 GREY A/BLUE WHITE' };
 function fplLines(s, type, endur, cap) {
   if (FPL19[type] && !/\bE\/\d{4}/.test(s) && endur) s = s.replace(/\s*\)\s*$/, ` E/${hhmm(endur)} P/TBN R/UVE S/M ${FPL19[type]}${cap ? ' C/' + cap : ''})`);
   if (!/\bORGN\//.test(s)) s = s.replace(/(\bOPR\/GIA)\b/, '$1 ORGN/WIIIGIAX');
@@ -185,7 +188,7 @@ function ofpSections(f) {
     `1.  POD/POA : ${o.from.icao}/${o.to.icao}`, '', '2.  INITIAL DESTINATION (FOR PLANNED RE-DISPATCH AS APPLICABLE):', '',
     '3.  WX', `    ORG ${id(o.from)}  ${L(wx(o.from), 20)}${a[0] ? `AL1 ${id(a[0])}  ${wx(a[0])}` : ''}`, `    DES ${id(o.to)}  ${L(wx(o.to), 20)}${a[1] ? `AL2 ${id(a[1])}  ${wx(a[1])}` : ''}`, '',
     '4.  NOTAM AND/OR AERONAUTICAL INFORMATION', `    ${sb ? 'ALL NOTAMS SIGNIFICANT TO FLIGHT ARE CONSIDERED' : 'NO NOTAMS IN THIS PLAN - PILOT TO CHECK'}`, '',
-    '5.  LOAD', `    EST PAX ADL${z(pax[0], 3)}/CHD${z(pax[1], 3)}/INF${z(pax[2], 3)}          TOTAL : ${pax[0] + pax[1] + pax[2]}`, `    EST CGO${o.cargo ? ` ${Math.round(o.cargo)} KGS` : ''}`, `    EST PLD ${z(o.payload, 5)} KGS`, '',
+    '5.  LOAD', ...(govOf(f.reg, f.callsign) ? ['    EST PAX', '    EST CGO', `    EST PLD ${Math.round(o.payload)} KGS`] : [`    EST PAX ADL${z(pax[0], 3)}/CHD${z(pax[1], 3)}/INF${z(pax[2], 3)}          TOTAL : ${pax[0] + pax[1] + pax[2]}`, `    EST CGO${o.cargo ? ` ${Math.round(o.cargo)} KGS` : ''}`, `    EST PLD ${z(o.payload, 5)} KGS`]), '',
     '6.  FLIGHT PLAN DATA', wt('TRP', u.trip, o.ete, 'EZF', o.wt.zfw, o.wt.mzfw), wt('RES', u.cont, t.cont, 'ELW', o.wt.zfw + u.land, o.wt.mlw), wt('ALT', u.altn, t.altn, 'ETW', o.wt.zfw + u.tkof, o.wt.mtow), wt('BLK', u.block, t.end), '',
     etops === 'NO' ? '7.  ETOPS FLIGHT:  NO' : `7.  ETOPS FLIGHT:  ${etops}     ETOPS DIVERSION TIME: ${emin} MIN`, '', `8.  ENROUTE / ETOPS ALTERNATE: ${(E?.alts?.length ? E.alts.map(a => a.icao) : etopsOf(f)?.own ? [...new Set(E.etp.flatMap(p => p.apt.map(a => a.icao)))] : o.etops?.alts?.length ? o.etops.alts.map(a => a.icao) : o.era || []).join(' ') || '......'}`.slice(0, W), '', '9.  TAKE OFF ALTERNATE (IF REQUIRED) : ......', '', `10. DESTINATION ALTERNATE: 1. ${a[0]?.icao || '....'}   2. ${a[1]?.icao || '....'}`, '',
     `11. FUEL REQ AFTER BRIEF: ${fuelReq ? z(fuelReq, 6) : '.............'}  KGS`, '', `    REASON FOR DISCRETIONARY FUEL :${why}`.slice(0, W), '', '12. NOTOC  / (DGR):', '', ...wrapT('13. REMARKS: ' + (o.rmk || '').toUpperCase(), W, '    ', ''), '', '',

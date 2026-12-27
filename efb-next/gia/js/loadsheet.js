@@ -6,14 +6,14 @@ const LSB = {
   K: 45, C: 36800, ref: 658.3, le: 627.1, mac: 155.8, bi: 42.9, hold: [300, 460, 802, 985], zone: [252, 533, 921.7], wing: 7703, ctr: 619.3,
   pantry: [600, 2.5], add: [['SIC HLD12', 12, -0.1], ['POTABLE WATER', 237, 3.0]]
 };
-const LSCFG = { B738: { v: '12C150Y', c: [12, 78, 72], taxi: 227 }, B38M: { v: '12C150Y', c: [12, 78, 72], taxi: 227 }, A333: { v: '36C251Y', c: [36, 251], taxi: 900 }, A339: { v: '24C277Y', c: [24, 277], taxi: 900 }, B77W: { v: '26C367Y', c: [26, 367], taxi: 907 } };
+const LSCFG = { B738: { v: '12C150Y', c: [12, 78, 72], taxi: 227 }, B38M: { v: '12C150Y', c: [12, 78, 72], taxi: 227 }, A333: { v: '36C251Y', c: [36, 251], taxi: 900 }, A339: { v: '24C277Y', c: [24, 277], taxi: 900 }, A345: { v: '5F26C25Y', c: [31, 25], taxi: 875 }, B77W: { v: '26C367Y', c: [26, 367], taxi: 907 } };
 const LSH = { B738: [0.13, 0.361, 0.509, 0], other: [0.22, 0.23, 0.25, 0.25, 0.05] };
 const filled = v => v !== undefined && v !== null && String(v).trim() !== '';
 
 // The OFP is the plan, the load sheet the actual load (user, 2026-12-27): the ZFW differs by up to 1000 kg from the OFP, 60 % lower (late passengers, cargo left behind), 40 % higher (more cargo).
 // Once for each flight and the same on every device, because it follows the id of the flight. Not when the load was typed in, signed or flown; never above a structural limit.
 function lsActual(f) {
-  const o = f.o, s = f.ls; if (!o || !s || s.act || s.sign || f.sign || f.closed || f.t.out || !/^(SimBrief|OFP PDF)$/.test(o.src) || !num(o.wt?.zfw)) return;
+  const o = f.o, s = f.ls; if (govOf(f.reg, f.callsign)) return; /* its ZFW is fixed */ if (!o || !s || s.act || s.sign || f.sign || f.closed || f.t.out || !/^(SimBrief|OFP PDF)$/.test(o.src) || !num(o.wt?.zfw)) return;
   const adl = num(s.adl), cargo = num(s.cargo), bw = num(s.bag) ? num(o.bw) : 0; if (adl !== num(o.px ? o.px[0] : o.pax) || cargo !== Math.round(num(o.cargo)) || !adl && !cargo) return;
   const l = load(f), T = l.T, base = l.zfw - o.wt.zfw, r = rng('Z' + f.id), per = l.pw + bw, room = Math.min(T.mzfw - l.zfw, (rtowF(f)?.w || T.mtow) - l.tow, T.mlw - l.law); if (Math.abs(base) > 1000) return; // another DOW than the plan: enough difference
   const low = r() < .6 || room < 50, kg = Math.round((low ? -1 : 1) * (50 + r() * 950) - base); let n = 0, c = 0;

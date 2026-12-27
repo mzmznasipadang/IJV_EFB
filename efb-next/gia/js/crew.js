@@ -1,7 +1,7 @@
 // Crew and dispatcher. The Captain comes from SimBrief, the other names are generated from Indonesian name lists.
 'use strict';
-// Minimum number of flight attendants, FA-1 included (OM Part A 5.4). All A330 variants are the same.
-const MINFA = { B738: 4, A332: 8, A333: 8, A339: 8, B77W: 12, B38M: 4 };
+// Minimum number of flight attendants, FA-1 included (OM Part A 5.4). All A330 variants are the same. A340-500: those of the A330 and four more (user, 2026-12-27).
+const MINFA = { B738: 4, A332: 8, A333: 8, A339: 8, A345: 12, B77W: 12, B38M: 4 };
 const NAMES = {
   m: 'Aditya Agus Ahmad Andi Arief Bagus Bambang Bayu Budi Cahyo Dedi Dimas Dwi Eko Fajar Farhan Galih Gilang Hendra Ilham Indra Irfan Joko Krisna Lukman Made Nanda Panji Rangga Reza Rizky Satria Surya Teguh Wahyu Wayan Yoga Yusuf'.split(' '),
   f: 'Aisyah Amelia Anisa Ayu Bunga Citra Desi Dewi Dian Dinda Eka Farah Fitri Gita Indah Intan Kartika Kirana Lestari Maya Mega Melati Nabila Nadia Ningsih Novita Putri Rahma Ratna Rina Sari Sekar Sinta Siska Tiara Wulan Yuni Zahra'.split(' '),
@@ -19,7 +19,7 @@ function genCrew(f, seed) {
   return { dx: { name: name(0.4), id: String(int(2000, 4500)) }, cp: { id: id() }, fo: { name: name(0.12), id: id() }, fa: Array.from({ length: minFA(f) }, () => ({ name: name(0.7), id: id() })), type: f.type };
 }
 // Pilots (OM Part A 5.4.2 and 7.2; user, 2026-12-27): two up to 9 h of block time, three up to 12 h, four above that. Wide-body flights to and from the Middle East always have three or more. At least two Captains in an augmented crew.
-const pilNo = f => { const h = (f.sta - f.std) / 36e5; return !['B77W', 'A332', 'A333', 'A339'].includes(f.type) ? 2 : h > 12 ? 4 : h > 9 || [f.o.from.icao, f.o.to.icao].some(x => /^O[^AP]/.test(x)) ? 3 : 2; };
+const pilNo = f => { const h = (f.sta - f.std) / 36e5; return govOf(f.reg, f.callsign) === '1' ? 4 /* GIA1 always (user, 2026-12-27) */ : !['B77W', 'A332', 'A333', 'A339', 'A345'].includes(f.type) ? 2 : h > 12 ? 4 : h > 9 || [f.o.from.icao, f.o.to.icao].some(x => /^O[^AP]/.test(x)) ? 3 : 2; };
 const crewNo = f => 2 + crewOf(f).rp.length + crewOf(f).fa.length; // everybody on duty, for the persons on board
 // The crew is drawn once per flight and stays with it. A new aircraft type changes the number of flight attendants.
 function crewOf(f) {
