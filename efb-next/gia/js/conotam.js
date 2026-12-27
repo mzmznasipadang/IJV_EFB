@@ -14,7 +14,7 @@ const cnRule = (n, set) => set?.[n.id] || CN_SET[n.id] || cnAuto(n);
 const cnTime = s => s ? Date.parse(s) || 0 : 0, cnOver = (n, at = Date.now()) => !!n.gone || !!cnTime(n.stop_showing) && cnTime(n.stop_showing) < at;
 const cnFor = r => [r.types.map(t => CN_TYPES[t] || t).join(', '), r.ap.join(', '), r.flt.join(', ')].filter(Boolean).join(' · ') || 'All flights';
 // Confirmed by the pilot (user, 2026-12-28): every valid NOTAM that is not for another airline. The server keeps the time; d.me = { NOTAM: [version, time] } of the pilot who asks
-const cnMine = (n, set) => cnRule(n, set).show || !cnAuto(n).other, cnAck = (n, d) => d.me?.[n.id]?.[0] === n.v ? d.me[n.id][1] : 0;
+const cnMine = (n, set) => cnRule(n, set).show || !cnAuto(n).other, cnAck = (n, d) => { const x = d?.me?.[n.id]; return x && x[0] === n.v ? x[1] : 0; };
 const cnOpen = d => d ? d.l.filter(n => cnMine(n, d.set) && !cnOver(n) && !cnAck(n, d) && cnTime(n.start_showing) <= Date.now()) : [];
 const NT = { d: null, at: 0, err: '', job: null, path: typeof PAGES === 'undefined' ? 'api/notams' : '../api/notams' };
 function cnData(force) { // kept for 10 min
