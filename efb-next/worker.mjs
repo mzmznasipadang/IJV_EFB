@@ -187,6 +187,7 @@ async function vaNew(env, reg) {
 }
 // Data of OCC as SimBrief override of the aircraft (user, 2026-12-26). now = values in vAMSYS, next = those of OCC (empty fields are left out), body = what is sent: the overrides as they are there with next put in.
 // Cost index: that of the aircraft, otherwise the plan value of the type (CI_TYPE in js/costindex.js). The taxi fuel goes by aerodrome, see TAXI.
+const pbnOf = p => String(p).toUpperCase().replace(/^\s*PBN\/?/, '').replace(/[^A-Z0-9]/g, ''); // codes only: SimBrief writes PBN/ itself, with ours it printed PBN/PBNA1B1 (user, 2026-12-27)
 const CIPLAN = { B738: 13, B38M: 14, A333: 17, B77W: 22 };
 async function vaSb(env, path, a, only) { // only = send just these values
   const v = (await opsGet(env, path + '?weight_unit=kg')).data, o = v.simbrief_overrides || {}; if (o.weight_unit && o.weight_unit !== 'kg') throw new Error('unit');
@@ -196,7 +197,7 @@ async function vaSb(env, path, a, only) { // only = send just these values
   put(body, 'selcal', code(a.selcal), code); put(body, 'hexcode', code(a.hex), code);
   for (const [k, f] of [['oew', 'dow'], ['mzfw', 'mzfw'], ['mtow', 'mtow'], ['mlw', 'mlw'], ['maxfuel', 'fuel'], ['ceiling', 'ceil']]) put(ac, k, num(a[f]));
   put(all, 'paxwgt', num(a.wpax)); put(all, 'bagwgt', num(a.wbag));
-  put(ac, 'cat', a.wake); put(ac, 'engines', a.eng); put(ac, 'equip', a.eq); put(ac, 'transponder', a.xpdr); put(ac, 'pbn', a.pbn && 'PBN/' + a.pbn); put(ac, 'per', i18.find(x => /^PER\/[A-E]$/.test(x))?.slice(4)); put(ac, 'extrarmk', i18.filter(x => !x.startsWith('PER/')).join(' '));
+  put(ac, 'cat', a.wake); put(ac, 'engines', a.eng); put(ac, 'equip', a.eq); put(ac, 'transponder', a.xpdr); put(ac, 'pbn', a.pbn && pbnOf(a.pbn)); put(ac, 'per', i18.find(x => /^PER\/[A-E]$/.test(x))?.slice(4)); put(ac, 'extrarmk', i18.filter(x => !x.startsWith('PER/')).join(' '));
   if (typeof a.bias === 'number') put(d, 'fuelfactor', (1 + a.bias / 100).toFixed(3), x => (+x).toFixed(3));
   if (a.crz === 'CI' && (num(a.ci) || CIPLAN[a.type])) { put(d, 'cruisemode', 'CI'); put(d, 'cruisesub', String(num(a.ci) || CIPLAN[a.type])); }
   put(d, 'climb', a.clb); put(d, 'descent', a.des); put(d, 'etopsruleselector', /^A34/.test(a.type) ? '' : a.etops ? String(a.etops) : /^(A33|B77)/.test(a.type) ? '180' : ''); /* A330 and B777: 180 minutes (user, 2026-12-27); vAMSYS has no ETOPS per route, js/etops.js of vGIA decides that */ put(d, 'contpct', '0.05/15'); put(d, 'resvrule', '30'); // fuel policy: 5 % or 15 minutes, final reserve 30 minutes
@@ -750,7 +751,7 @@ function sbLink(a, type, from, to) {
   const lb = x => +x > 0 ? +(x * 2.2046226 / 1000).toFixed(3) : null, home = sbHome(from) && sbHome(to), et = sbWide(type) && !/^A34/.test(type) /* four engines: no ETOPS (user, 2026-12-27) */ && !home && ![from, to].some(i => ['WMKK', 'WSSS', 'VTBS'].includes(i));
   const o = { type, orig: from, dest: to, units: 'KGS', navlog: 1, stepclimbs: 1, notams: 1, firnot: 1, contpct: '0.05/15', resvrule: 30, etops: et ? 1 : 0, ...(et ? { etopsrule: 180 } : {}), ...(TAXI[from] ? { taxiout: TAXI[from] } : {}) }; if (!a) return o;
   const i18 = String(a.rmk || '').match(/FPL item 18: *([^\n]*?)\.?(?:\n|$)/)?.[1].split(/, */) || [], ac = { oew: lb(a.dow), mzfw: lb(a.mzfw), mtow: lb(a.mtow), mlw: lb(a.mlw), maxfuel: lb(a.fuel), maxpax: ['sf', 'sc', 'sw', 'sy'].reduce((s, k) => s + (+a[k] || 0), 0) || null, paxwgt: home ? 185 : 220, hexcode: a.hex, per: i18.find(x => /^PER\/[A-E]$/.test(x))?.slice(4), extrarmk: i18.filter(x => !x.startsWith('PER/')).join(' ') };
-  if (a.wake && a.eq && a.xpdr) Object.assign(ac, { cat: a.wake, equip: a.eq, transponder: a.xpdr }); if (a.pbn) ac.pbn = 'PBN/' + a.pbn;
+  if (a.wake && a.eq && a.xpdr) Object.assign(ac, { cat: a.wake, equip: a.eq, transponder: a.xpdr }); if (a.pbn) ac.pbn = pbnOf(a.pbn);
   Object.assign(o, { reg: rawReg(a.reg), selcal: String(a.selcal || '').replace(/[^A-Z]/g, ''), climb: a.clb, descent: a.des, acdata: JSON.stringify(filled(ac)) }); if (typeof a.bias === 'number') o.fuelfactor = (a.bias < 0 ? 'M' : 'P') + String(Math.round(Math.abs(a.bias))).padStart(2, '0'); // whole percent only: SimBrief ignores P05.4 and plans with P00
   if (a.crz === 'CI') Object.assign(o, { cruise: 'CI', civalue: +a.ci || CIPLAN[type] }); else if (a.crz) o.cruise = a.crz; return filled(o);
 }

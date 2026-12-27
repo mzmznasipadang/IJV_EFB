@@ -36,10 +36,13 @@ ${row('<span class="fs">DINGHIES D/</span>', c('NUMBER', din[1] || '', '80px'), 
 ${row(c('A/ AIRCRAFT COLOUR AND MARKINGS', p.col))}${row(c('N/ REMARKS', p.rem), end)}${row(c('C/ PILOT IN COMMAND', p.pic, '420px'), '<i>)&lt;=</i>')}
 <div class="fr fl">${c('FILED BY', '')}${c('ACCEPTED BY', '')}${c('ADDITIONAL INFORMATION', '')}</div></div>`;
 }
+// The form always has its own full page; a short text that does not fit below it goes to a second page (user, 2026-12-27). Lines of route and item 18 as they wrap in the form
+const fplLen = p => [Math.ceil(p.rte.length / 52), Math.ceil(p.o18.length / 70)], fplSum = p => { const [r, o] = fplLen(p); return Math.max(3, r) + Math.max(6, o); }, fplFits = p => fplSum(p) + p.l.length < 20, fplTight = p => fplSum(p) > 22;
 function fplPage(f) {
   const p = fplOf(f), go = (net, t) => p?.cs ? `<a class="btn s p" href="${esc(fplLink(f, p, net))}" target="_blank" rel="noopener">SEND TO ${t}</a>` : '';
   if (!p) return `${BARS}<div class="wrap"><div class="card empty"><h2>No ATC flight plan</h2><p>This plan holds no ICAO flight plan. Import it from vAMSYS or SimBrief.</p></div></div>`;
-  return `${zmBar()}${pdfBtn('fplPrint')}<div class="wrap np bpb"><div class="row">${go('vatsim', 'VATSIM')}${go('ivao', 'IVAO')}<button class="btn s" data-a="fplCopy">Copy text</button></div></div>${BARS}<div class="${zmCls()}" style="${zmVars()}"><section class="paper fpl">${p.cs ? fplForm(p) : ''}<h2>ATC FPL</h2><pre>${esc(p.l.join('\n'))}</pre><div class="pf l">FLIGHT SIMULATION ONLY</div></section></div>`;
+  const sheet = (h, tight) => `<section class="paper fpl${tight ? ' tight' : ''}">${h}<div class="pf l">FLIGHT SIMULATION ONLY</div></section>`, text = `<h2>ATC FPL</h2><pre>${esc(p.l.join('\n'))}</pre>`;
+  return `${zmBar()}${pdfBtn('fplPrint')}<div class="wrap np bpb"><div class="row">${go('vatsim', 'VATSIM')}${go('ivao', 'IVAO')}<button class="btn s" data-a="fplCopy">Copy text</button></div></div>${BARS}<div class="${zmCls()}" style="${zmVars()}">${p.cs && !fplFits(p) ? sheet(fplForm(p), fplTight(p)) + sheet(text) : sheet((p.cs ? fplForm(p) : '') + text)}</div>`;
 }
 act.fplCopy = async () => { try { await navigator.clipboard.writeText(fplOf(F()).l.join('\n')); toast('ATC flight plan copied'); } catch (e) { toast('Copying is not allowed here. Mark the text and copy it.'); } };
 act.fplPrint = () => pdfAs(F(), 'FPL');

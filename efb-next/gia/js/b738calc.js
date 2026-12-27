@@ -1,7 +1,7 @@
 // B737-800 and B737-8 take-off estimate for simulation: smooth formulas of our own for field, climb, speeds and N1.
 // mk738 is the common calculation. The figures of the B737-800 are at the end of this file, those of the B737-8 in b38m.js.
 // The coefficients were tuned and checked on this computer; the file holds no manufacturer tables.
-// Obstacles, improved climb and brake energy are not considered. Weights here are in tonnes, k is pressure altitude in 1000 ft.
+// Obstacles only as far as the AIP gives them (i.ob, obsLim in rtow.js); improved climb and brake energy are not considered. Weights here are in tonnes, k is pressure altitude in 1000 ft.
 'use strict';
 const pf = { poly: (c, x) => c.reduce((s, v, i) => s + v * x[i], 0), tref: k => 30 - 2 * k, hot: (k, t) => Math.max(0, t - pf.tref(k)), sigma: (k, t) => Math.pow(1 - 6.8756e-3 * k, 5.2559) * 288.15 / (t + 273.15) };
 const mk738 = P => {
@@ -27,7 +27,7 @@ const mk738 = P => {
       const x = (f - 60) / 20, m = c.m, Lm = Ld - m[3] * k - m[4] * Math.max(0, i.oat - (m[5] ?? 4)); f += c.w[0] + c.w[1] * x + c.w[2] * x * x + c.w[3] * k;
       const g = m[0] + (Lm - m[1]) * m[2]; if (g < f) { f = g; code = 'V1(MCG)'; }
     }
-    const cl = climb(i, k, t); return cl < f ? { w: cl, code: 'CLIMB' } : { w: f, code };
+    const cl = climb(i, k, t), ob = obsLim(i.ob, i.len, f, cl); if (ob < Math.min(f, cl)) return { w: ob, code: 'OBSTACLE' }; return cl < f ? { w: cl, code: 'CLIMB' } : { w: f, code };
   }
   const mcg = P.mcg;
   function speeds(i, k, w, t) {

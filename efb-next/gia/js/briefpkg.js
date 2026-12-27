@@ -76,7 +76,7 @@ function bpTafHtml(t, a, b) { const T = bpTaf(t, a); if (!T) return esc(t); cons
 
 // ---- NOTAM ----
 const bpStamp = s => { const x = String(s || ''), t = /^\d{4}-\d\d-\d\d/.test(x) ? Date.parse(/Z|[+-]\d\d:?\d\d$/.test(x) ? x : x.replace(' ', 'T') + 'Z') : NaN; if (t) return t; const m = x.match(/^(\d\d)?(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)/); return m ? Date.UTC(2000 + +m[2], m[3] - 1, +m[4], +m[5], +m[6]) : 0; };
-const bpYmd = ms => iso(ms).replace(/-/g, '').slice(2) + hm(ms).replace(':', ''), bpImp = n => /(RWY|RUNWAY|ILS|LOC|\bGP\b|AERODROME|\bAD\b).{0,80}?(CLSD|CLOSED|U\/S|UNSERVICEABLE|NOT AVBL|ON TEST|LIMITED)|(CLSD|CLOSED|U\/S|UNSERVICEABLE).{0,40}?(RWY|RUNWAY|ILS)|GNSS|GPS (?:RFI|JAM|INTERF)|SLIPPERY/is.test(n.text) && !/STAND [A-Z]?\d|GRASS/i.test(n.text.slice(0, 60));
+const bpYmd = ms => iso(ms).replace(/-/g, '').slice(2) + hm(ms).replace(':', ''), bpImp = n => /(RWY|RUNWAY|ILS|LOC|\bGP\b|AERODROME|\bAD\b).{0,80}?(CLSD|CLOSED|U\/S|UNSERVICEABLE|NOT AVBL|ON TEST|LIMITED)|(CLSD|CLOSED|U\/S|UNSERVICEABLE).{0,40}?(RWY|RUNWAY|ILS)|(AIRSPACE|ATS (?:RTE|ROUTE)S?|AWY|AIRWAY).{0,80}?(CLSD|CLOSED|NOT AVBL|PROHIBITED|SUSPENDED)|GNSS|GPS (?:RFI|JAM|INTERF)|SLIPPERY/is.test(n.text) && !/STAND [A-Z]?\d|GRASS/i.test(n.text.slice(0, 60));
 const bpValid = (n, a, b) => { const x = bpStamp(n.from), y = /PERM/i.test(n.to || '') ? 0 : bpStamp(n.to); return (!x || x <= b) && (!y || y >= a); };
 const bpNote = (l, a, b, max = 4) => (l || []).filter(n => bpValid(n, a, b) && bpImp(n)).slice(0, max);
 const bpDmy = ms => dmy(ms) + ' ' + hm(ms).replace(':', '');

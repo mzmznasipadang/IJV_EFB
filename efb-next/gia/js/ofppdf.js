@@ -90,7 +90,7 @@ function pdfLog(lines, taxi, elev, wind) { // navigation log: two lines for each
   return out;
 }
 function pdfNotams(pages) { // two columns on each page, sorted by aerodrome and FIR
-  const apt = {}, firs = {}; let to = null, n = null, size = 0, cut = 0;
+  const apt = {}, firs = {}; let to = null, n = null;
   for (const p of pages) for (const col of [p.filter(q => q[1] < 297), p.filter(q => q[1] >= 297)]) for (const l of pdfRows(col).map(x => x.trim())) {
     const h = l.match(/(AIRPORT|FIR)\s*:\s*([A-Z]{4})$/), i = l.match(/^([A-Z]\d{4}\/\d\d)\b/);
     if (h) { n = null; to = (h[1] === 'FIR' ? firs : apt)[h[2]] ||= []; continue; }
@@ -98,8 +98,8 @@ function pdfNotams(pages) { // two columns on each page, sorted by aerodrome and
     if (i && /NOTAM/.test(l)) { n = { id: i[1], text: l, from: '', to: '' }; to.push(n); } else if (n) { n.text += '\n' + l; const d = l.match(/^([BC])\)\s*(\d{10}|PERM)/); if (d) n[d[1] === 'B' ? 'from' : 'to'] = d[2]; }
   }
   const uniq = l => [...new Map(l.map(x => [x.id, x])).values()]; for (const k in apt) apt[k] = uniq(apt[k]);
-  for (const k in firs) firs[k] = uniq(firs[k]).filter(x => (size += x.text.length + 60) < 15e4 || (cut++, false));
-  return { apt, firs, cut };
+  for (const k in firs) firs[k] = uniq(firs[k]);
+  return { apt, firs, cut: 0 };
 }
 function pdfWx(pages) { // [kind, ICAO, reports]
   const out = []; for (const l of pages.flatMap(pdfRows).map(x => x.trim())) { const h = l.match(/^(.*?) ?AIRPORT\s*:\s*([A-Z]{4})$/); if (h) out.push([h[1], h[2], '']); else if (out.length && l && !/^(WEATHER BRIEFING|Upload time|PAGE \d|THE FOLLOWING|BADAN|BIDANG|WHICH)/.test(l)) out[out.length - 1][2] += ' ' + l; }
@@ -163,7 +163,7 @@ function parseOfp(pages) {
   const o = { src: 'OFP PDF', gen, airac: '', release: String(num(g(/REV NBR (\d+)/)) || 1), from, to, altns: good, sid, star, rwc: rwc.filter(x => x.t), route: [sid, noProc(f15.replace(/\/[NKM]\d{3,4}[FASM]\d{3,4}/g, '').replace(/\s+/g, ' ')), star].filter(Boolean).join(' '), fl: toc.fl, steps: '', ci: /^CI/.test(crz) ? String(num(crz.slice(2))) : '', mach: /^M/.test(crz) ? '.' + crz.slice(1) : '',
     dist: num(g(/ROUTE DIST +(\d+)/)) || last.dt, gc: num(g(/G\/C DIST \S+ +(\d+)/)), wc: pm(g(/AVG COMP ([PM]\d+)/) || 'P0'), tas: num(g(/AVG\.TAS +\d+ \/ (\d+)/)), std, sta, ete, taxi: Math.max(0, blk - ete), pax, px, bags: seats, cargo, frt: 1, payload: pld, pw, bw,
     f: { taxi, trip, cont, altn, res, add, hold, tank, disc, block, tkof, land: tkof - trip }, ft: { cont: tc, res: tr, add: td, hold: th, tank: tt, altn: ta, disc: ti, end: te }, wt: { dow: ezf - pld, zfw: ezf, mzfw: lim('EZF'), tow: ezf + tkof, mtow: lim('ETW'), lw: ezf + tkof - trip, mlw: lim('ELW') },
-    wps, etops, era, tlr: null, rid: g(/REF PLAN (\d+)/), perf: pf ? Math.abs(+pf[1]) * (pf[2] === 'LOW' ? -1 : 1) : 0, lvls, corr: corr ? [+corr[1], +corr[2]] : [null, null], eta: sta, blk, rmk: rmk === 'NONE' ? '' : rmk, prof: sch ? [sch[1], crz, sch[2]] : null, fpl, dx: '', cpt: '', pk: { toa: more(/TAKE ?OFF/), era: more(/ENROUTE/), firs: nt.firs, cut: nt.cut } };
+    wps, etops, era, tlr: null, rid: g(/REF PLAN (\d+)/), perf: pf ? Math.abs(+pf[1]) * (pf[2] === 'LOW' ? -1 : 1) : 0, lvls, corr: corr ? [+corr[1], +corr[2]] : [null, null], eta: sta, blk, rmk: rmk === 'NONE' ? '' : rmk, prof: sch ? [sch[1], crz, sch[2]] : null, fpl, dx: '', cpt: '', pk: { toa: more(/TAKE ?OFF/), era: more(/ENROUTE/), ...firFit(nt.firs, std, sta) } };
   return { no: r[1], callsign: r[1], type, reg: r[8], o };
 }
 function ofpDate(o, day) { // the same flight on another date; clock times stay

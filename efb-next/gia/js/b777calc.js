@@ -1,6 +1,6 @@
 // Boeing 777-300ER take-off estimate for simulation: smooth formulas of our own for field, climb, speeds, N1 and trim.
 // Ratings: TO (full), TO1 (10 % less thrust), TO2 (20 % less thrust). The coefficients were tuned and checked on this computer;
-// the file holds no manufacturer tables. Hot days carry a margin; obstacles, improved climb and tyre speed are not considered.
+// the file holds no manufacturer tables. Hot days carry a margin; obstacles only as far as the AIP gives them (i.ob, obsLim in rtow.js); improved climb and tyre speed are not considered.
 // Weights here are in tonnes, k is pressure altitude in 1000 ft, t the assumed or actual temperature, o the OAT.
 'use strict';
 const B777 = (() => {
@@ -59,7 +59,7 @@ const B777 = (() => {
     }
     f += (off ? 0.5 : 0) - (wing ? (wet ? 1.1 : 0.95) : 0);
     let cl = climb(i, k, t); if (D) cl = cl * D.c[0] + D.c[1]; cl += (off ? 0.9 : 0) - (wing ? 2 : 0) - margin(i.r, k, t);
-    return cl < f ? { w: cl, code: 'CLIMB' } : { w: f, code };
+    const ob = obsLim(i.ob, L, f, cl); if (ob < Math.min(f, cl)) return { w: ob, code: 'OBSTACLE' }; return cl < f ? { w: cl, code: 'CLIMB' } : { w: f, code };
   }
   function n1Max(r, k, t, ac, ai) {
     const u = Math.min(t, 78) - tref(k), a = Math.min(u, 0), h = Math.min(50, Math.max(u, 0)); let n = dot(N1C[r], [1, k, k * k / 10, k ** 3 / 100, a / 10, a * a / 1000, h / 10, h * h / 100, h ** 3 / 1e4, h ** 4 / 1e6, a * k / 100, h * k / 100, h * h * k / 1e4, h * k * k / 1000]);

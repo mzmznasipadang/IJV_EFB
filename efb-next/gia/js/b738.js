@@ -13,12 +13,13 @@ function opState(f) {
   return opWt(f, x);
 }
 const opX = f => page === 'landing' ? f.lk : f.tk; // the landing page of b738ldg.js shares the input code
+const opIx = f => `<option value="FULL"></option>${(opRwy(f)?.ix || []).map(([n, m]) => `<option value="${n}">${n0(opRwy(f).len - m)} m left</option>`).join('')}`, opIl = f => `<datalist id="op-il">${opIx(f)}</datalist>`;
 const opRwy = f => tkRunways(f).find(r => r.id === opX(f).rwy);
 const opTow = f => Math.round(page === 'landing' ? lkLw(f) : load(f).tow);
 const opKg = v => String(Math.round(v)); // plain digits, as entered
 const opVal = (f, k) => { const x = opX(f); switch (k) {
   case 'apt': { const a = tkAirport(f); return a.icao + (a.iata ? ' / ' + a.iata : ''); }
-  case 'intx': return num(x.shift) ? `−${x.shift} m` : 'FULL';
+  case 'intx': return num(x.shift) ? `${ixName(opRwy(f), x.shift)} −${x.shift} m`.trim() : 'FULL';
   case 'wind': return x.ws === undefined ? '' : `${z(x.wd, 3)}/${z(x.ws, 2)}${x.wg ? 'G' + x.wg : ''} KT`;
   case 'oat': return x.oat === undefined ? '' : `${x.oat} C`; case 'qnh': return x.qnh ? `${Number(x.qnh).toFixed(1)} HPa` : ''; case 'w': return x.w ? opKg(x.w) : ''; case 'cg': return x.cg || '';
 } };
@@ -43,8 +44,8 @@ function opResult(f) {
   const warn = []; if (i.tail > T.tw) warn.push(`Tailwind ${i.tail} kt is above ${T.tw} kt.`); const xl = T.xw[OPX[x.cond] || 'Medium/Poor']; if (i.gx > xl) warn.push(`Crosswind ${i.gx} kt is above ${xl} kt.`); if (i.w > T.mtow) warn.push(`The weight is above the structural maximum of ${n0(T.mtow)} kg.`);
   const w = i.w || R.lim, v = (n, a) => `<div><b>${a ?? ''}</b><span>${n}</span></div>`, red = R.atm != null;
   const body = all && !i.w ? '<p class="opm">Enter a take-off weight and calculate again for the all-engine figures.</p>'
-    : all ? `<div class="opg"><div>${cell('FLAP', i.flap)}${cell('RWY / INTX', esc(i.rwy) + (i.shift ? ` −${i.shift} m` : ''))}${cell('TOGW', opKg(w), 'KG')}</div><div>${cell('CLIMB GRADIENT', (R.grad * 100).toFixed(1), '%')}${cell('CLIMB', n0(R.grad * 6076), 'ft/NM')}${cell('RATE OF CLIMB', n0(Math.round(R.fpm / 50) * 50), 'ft/min')}</div><div>${cell('1500 ft AFTER', R.dist.toFixed(1), 'NM from lift-off')}${cell('THRUST', red ? `ATM ${R.atm}` : 'MAX', red ? 'C' : '')}</div></div><p class="opf">Both engines, gear up, V2 + 15 kt, no wind.</p>`
-    : `<div class="opg"><div>${cell('FLAP', i.flap)}${cell('RWY / INTX', esc(i.rwy) + (i.shift ? ` −${i.shift} m` : ''))}${cell('TOGW', opKg(w), 'KG')}</div><div>${cell('ACCEL HT', 800, 'ft AGL')}${cell('TO', R.n1.toFixed(1))}${red ? cell(`ATM ${R.atm} C`, R.n1r.toFixed(1)) : ''}</div><div>${cell('TRIM', R.trim ? R.trim.toFixed(2) : 'N / A')}${cell('LIMIT', R.code)}${i.w ? cell('MAX WEIGHT', opKg(R.lim), 'KG') : ''}</div><div class="opv">${v('V1', R.v1)}${v('VR', R.vr)}${v('V2', R.v2)}${v('Vref40', i.w ? vrefAt(f.type, i.w, 40) : '')}</div></div>${i.w ? `<p class="opf">Shortest runway for this weight ${n0(R.need)} m, available ${n0(i.len)} m.${R.maxAtm != null ? ` Highest ATM ${R.maxAtm} °C.` : ' No assumed temperature possible.'}${x.sent ? ' <b>Sent to the flight.</b>' : ''}</p>` : ''}`;
+    : all ? `<div class="opg"><div>${cell('FLAP', i.flap)}${cell('RWY / INTX', esc(i.rwy) + (i.shift ? ` ${i.ix || ''} −${i.shift} m` : ''))}${cell('TOGW', opKg(w), 'KG')}</div><div>${cell('CLIMB GRADIENT', (R.grad * 100).toFixed(1), '%')}${cell('CLIMB', n0(R.grad * 6076), 'ft/NM')}${cell('RATE OF CLIMB', n0(Math.round(R.fpm / 50) * 50), 'ft/min')}</div><div>${cell('1500 ft AFTER', R.dist.toFixed(1), 'NM from lift-off')}${cell('THRUST', red ? `ATM ${R.atm}` : 'MAX', red ? 'C' : '')}</div></div><p class="opf">Both engines, gear up, V2 + 15 kt, no wind.</p>`
+    : `<div class="opg"><div>${cell('FLAP', i.flap)}${cell('RWY / INTX', esc(i.rwy) + (i.shift ? ` ${i.ix || ''} −${i.shift} m` : ''))}${cell('TOGW', opKg(w), 'KG')}</div><div>${cell('ACCEL HT', 800, 'ft AGL')}${cell('TO', R.n1.toFixed(1))}${red ? cell(`ATM ${R.atm} C`, R.n1r.toFixed(1)) : ''}</div><div>${cell('TRIM', R.trim ? R.trim.toFixed(2) : 'N / A')}${cell('LIMIT', R.code)}${i.w ? cell('MAX WEIGHT', opKg(R.lim), 'KG') : ''}</div><div class="opv">${v('V1', R.v1)}${v('VR', R.vr)}${v('V2', R.v2)}${v('Vref40', i.w ? vrefAt(f.type, i.w, 40) : '')}</div></div>${i.w ? `<p class="opf">Shortest runway for this weight ${n0(R.need)} m, available ${n0(i.len)} m.${R.maxAtm != null ? ` Highest ATM ${R.maxAtm} °C.` : ' No assumed temperature possible.'}${x.sent ? ' <b>Sent to the flight.</b>' : ''}</p>` : ''}`;
   return { head, body: (warn.length ? `<p class="opm x">${warn.join(' ')}</p>` : '') + (warn.length ? body.replace(/<p class="opf">.*?<\/p>/, '') : body) };
 }
 const opEo = f => f.to.eo ? '<button data-a="opEo">*** SEE SPECIAL PROCEDURE FOR THIS RUNWAY ***</button>' : '<button data-a="opEo" class="n">No engine-out procedure in the EFB. Add the one from your charts.</button>';
@@ -57,13 +58,13 @@ function opPage(f) {
   return `<div class="op"><h2>BOEING OPT - TAKEOFF</h2><div class="ops">
 <div class="opp"><span>PROFILE</span> ${P38(f).name(f.reg)} <span>TAIL</span> ${esc(f.reg)}</div>
 <div class="opb"><button data-a="opInfo">ARPT Info</button><button data-a="go" data-p="briefing" data-t="notam">NOTAM</button><button data-a="go" data-p="techlog" data-t="mel">MEL</button><button disabled title="No CDL in the EFB yet">CDL</button><button id="op-send" data-a="opSend" ${opSend(f) ? '' : 'disabled'}>Release</button></div>
-<div class="opi"><div class="opl">${inp('apt', 'ARPT', 'list="op-al" maxlength="12"')}${sel('rwy', 'RWY', [['', ''], ...tkRunways(f).map(r => r.id)], x.rwy)}${inp('intx', 'INTX', 'title="Metres from the runway start, for example 300"')}${sel('cond', 'COND', B738.COND.map(c => [c, c.toUpperCase()]), x.cond)}${inp('wind', 'WIND', 'placeholder="080/10"')}${inp('oat', 'OAT', 'placeholder="C"')}${inp('qnh', 'QNH', 'placeholder="HPa or inHg"')}</div>
+<div class="opi"><div class="opl">${inp('apt', 'ARPT', 'list="op-al" maxlength="12"')}${sel('rwy', 'RWY', [['', ''], ...tkRunways(f).map(r => r.id)], x.rwy)}${inp('intx', 'INTX', 'list="op-il" title="Intersection, or metres from the runway start, for example 300"')}${sel('cond', 'COND', B738.COND.map(c => [c, c.toUpperCase()]), x.cond)}${inp('wind', 'WIND', 'placeholder="080/10"')}${inp('oat', 'OAT', 'placeholder="C"')}${inp('qnh', 'QNH', 'placeholder="HPa or inHg"')}</div>
 <div class="opr">${rsel('atm', 'ATM', opAtm(x))}${rsel('flap', 'FLAP', B738.FLAPS)}${rsel('ac', 'A/C', ['AUTO', 'OFF'])}${rsel('ai', 'A/I', ['OFF', 'ENG', ['ENG+WING', 'ENG + WING']])}</div></div>
 <div class="opw"><label for="op-w">Takeoff Weight:</label><div><i>KG</i><input id="op-w" data-c="op" data-k="w" value="${opVal(f, 'w')}" inputmode="numeric" autocomplete="off" ${ro}></div><button data-a="opLoad" ${ro}>Load sheet ${n0(opTow(f))}</button>${sub('w')}</div><p id="ope" class="opm x" role="alert"></p>
 <div id="op-head">${q.head}</div><div id="op-res" class="opx" aria-live="polite">${q.body}</div><div class="opeo" id="op-eo">${opEo(f)}</div></div>
 <div class="opt"><div>${tab('TKO Dispatch', 'opTab', !all)}${tab('TKO All Engine', 'opTab', all)}</div><div>${tab('LDG Dispatch', 'opLdg')}${tab('LDG Enroute', 'opLdg')}</div></div></div>
 <datalist id="op-al">${[f.o.from, f.o.to, ...f.o.altns].map(a => `<option value="${esc(a.icao)}">${esc(a.name || '')}</option>`).join('')}</datalist>
-<div class="row opn"><button class="btn s" data-a="opHand" ${ro}>Enter speeds by hand</button><button class="btn s" data-a="vpt">Open VPT beside the EFB</button><span class="mu sm">vGIA estimate for flight simulation only. Obstacles, improved climb and brake energy are not considered.</span></div>`;
+<div class="row opn"><button class="btn s" data-a="opHand" ${ro}>Enter speeds by hand</button><button class="btn s" data-a="vpt">Open VPT beside the EFB</button><span class="mu sm">vGIA estimate for flight simulation only. Improved climb and brake energy are not considered. <span id="op-ob">${obNote(f)}</span> Intersections: © OpenStreetMap contributors.</span></div>${opIl(f)}`;
 }
 // update in place: a full render between mouse down and up would swallow the click on Calculate
 function opSync() {
@@ -71,7 +72,7 @@ function opSync() {
   const f = F(), x = f.tk, q = opResult(f), set = (id, h) => { const e = $(id); if (e) e.innerHTML = h; };
   for (const k of ['apt', 'intx', 'wind', 'oat', 'qnh', 'w', 'cg']) { const e = $('#op-' + k); if (e) e.value = opVal(f, k); }
   for (const k of ['rwy', 'wind', 'oat', 'qnh', 'w']) set('#ops-' + k, opSub(f, k));
-  set('#op-rwy', options([['', ''], ...tkRunways(f).map(r => r.id)], x.rwy)); const l = opAtm(x); set('#op-atm', options(l, x.atm)); $('#op-atm').disabled = f.closed || l.length < 2; $('#op-send').disabled = !opSend(f); set('#op-res', q.body); set('#op-eo', opEo(f)); cardSync(f);
+  set('#op-rwy', options([['', ''], ...tkRunways(f).map(r => r.id)], x.rwy)); set('#op-il', opIx(f)); set('#op-ob', obNote(f)); const l = opAtm(x); set('#op-atm', options(l, x.atm)); $('#op-atm').disabled = f.closed || l.length < 2; $('#op-send').disabled = !opSend(f); set('#op-res', q.body); set('#op-eo', opEo(f)); cardSync(f);
 }
 function opChanged(f) { if (page === 'landing') return ldChanged(f); const x = f.tk; if (x.sent) { tkDrop(f); delete f.to.n1; } x.res = null; x.sent = 0; U.opm = 0; if (typeof x.atm === 'number' && x.atm <= x.oat) x.atm = 'MAX'; $('#ope').textContent = ''; save(); opSync(); }
 const opLim = f => isB777(f) ? [150000, 360000] : f.type === 'B38M' ? [45000, 85000] : [40000, 80000]; // plausible take-off and landing weights
@@ -81,7 +82,7 @@ act.op = e => {
     const q = u.split(/[\s/]/)[0], a = [f.o.from, f.o.to, ...f.o.altns].find(p => p.icao === q || p.iata === q), id = a?.icao || apFind(q)?.icao || (rwdb().has(q) ? q : [...rwdb().values()].find(p => p.iata === q)?.icao); if (!id) return err('This airport is not in the EFB. Enter an ICAO or IATA code.');
     if (id !== x.apt) { x.apt = id; for (const p of ['rwy', 'shift', 'wd', 'ws', 'wg', 'oat', 'qnh']) delete x[p]; }
   } else if (k === 'rwy') { x.rwy = v || undefined; delete x.shift; }
-  else if (k === 'intx') { const r = opRwy(f), m = Math.abs(n); if (!has || !m) delete x.shift; else { if (!r || m > r.len - 1200) return err(r ? `INTX: enter 0 to ${n0(r.len - 1200)} m from the runway start.` : 'Select a runway first.'); x.shift = Math.round(m); } }
+  else if (k === 'intx') { const r = opRwy(f), ix = r?.ix?.find(q => q[0] === u.split(' ')[0]), m = ix ? ix[1] : Math.abs(num(u.split('−').pop().replace(/[^\d.]/g, ''))); if (!has || !m) delete x.shift; else { if (!r || m > r.len - 1200) return err(r ? `INTX: enter ${r.ix?.length ? r.ix.map(q => q[0]).join(', ') + ' or ' : ''}0 to ${n0(r.len - 1200)} m from the runway start.` : 'Select a runway first.'); x.shift = Math.round(m); } }
   else if (k === 'wind') {
     const m = u.match(/^(\d{1,3})\s*\/\s*(\d{1,2})(?:\s*G\s*(\d{1,2}))?\s*(?:KT)?$/) || u.match(/^(\d{3})(\d{2})(?:G(\d{2}))?(?:KT)?$/), cm = /^(CALM|0)$/.test(u);
     if (!v) { delete x.wd; delete x.ws; delete x.wg; } else if (cm) { x.wd = x.ws = 0; delete x.wg; } else if (!m || +m[1] > 360 || (m[3] && +m[3] <= +m[2])) return err('WIND: enter direction and speed, for example 080/10 or 080/10G18.'); else { x.wd = +m[1]; x.ws = +m[2]; if (m[3]) x.wg = +m[3]; else delete x.wg; }
@@ -97,9 +98,9 @@ act.opCalc = () => {
   if (isB777(F())) return o7Calc(F());
   const f = F(), x = f.tk, r = opRwy(f); if (opMiss(f).length) { U.opm = 1; x.res = null; return opSync(); }
   const w = tkWind(x, r), len = r.len - num(x.shift), T = typeOf(f), atm = B738.CONT[x.cond] ? 'NONE' : x.atm;
-  const M = P38(f), R = M.calc({ rating: M.rating(f.reg), sfp: M.sfp(f.reg), flap: +x.flap, elev: r.elev, qnh: x.qnh, oat: x.oat, hw: w.tail ? -w.tail : w.h, len, slope: r.slope, cond: x.cond, ac: x.ac, ai: x.ai, w: x.w || 0, atm, cg: cgOf(f), mtow: T.mtow });
+  const M = P38(f), R = M.calc({ rating: M.rating(f.reg), sfp: M.sfp(f.reg), flap: +x.flap, elev: r.elev, qnh: x.qnh, oat: x.oat, hw: w.tail ? -w.tail : w.h, len, slope: r.slope, ob: r.ob, cond: x.cond, ac: x.ac, ai: x.ai, w: x.w || 0, atm, cg: cgOf(f), mtow: T.mtow });
   if (x.sent) { tkDrop(f); delete f.to.n1; x.sent = 0; }
-  x.res = { ...R, at: Date.now(), in: { flap: x.flap, rwy: r.id, shift: num(x.shift), len, w: x.w || 0, tail: w.tail, gx: w.gx, cg: cgOf(f) } }; save(); opSync(); opAuto(f);
+  x.res = { ...R, at: Date.now(), in: { flap: x.flap, rwy: r.id, shift: num(x.shift), ix: ixName(r, x.shift), len, w: x.w || 0, tail: w.tail, gx: w.gx, cg: cgOf(f) } }; save(); opSync(); opAuto(f);
 };
 const opAuto = f => { if (f.tk.apt === f.o.from.icao) act.opSend(); };
 act.opSend = e => { // e: pressed by the pilot

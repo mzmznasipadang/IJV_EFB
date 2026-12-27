@@ -1,5 +1,5 @@
 // A330 take-off estimate for simulation. Own physical model from public figures (rated thrust, wing area, weights) and textbook
-// certification rules. It holds no manufacturer performance database. Obstacles are not known and not considered.
+// certification rules. It holds no manufacturer performance database. Obstacles (i.ob) only as far as the AIP gives them.
 'use strict';
 const A330 = (() => {
   const G = 9.80665, KT = 0.514444, FT = 0.3048, R0 = 1.225;
@@ -56,8 +56,8 @@ const A330 = (() => {
     if (climb(c, w, conf, t, v2, false) < 0.024 || climb(c, w, conf, t, v2, true) < 0) return { bad: 'Climb' };
     if (gs(c, v2) / KT > 204) return { bad: 'Tyre speed' };
     let last = null;
-    for (let v1 = vr; v1 >= VMIN.v1; v1 -= v1 === vr ? 1 : 3) { const d = distances(c, w, conf, t, v1, vr, v2); if (d.aeo > L || d.eo > L) return { bad: 'Runway' }; last = d; if (d.asd <= L) return { v1, vr, v2, conf, r, t, d }; }
-    return { bad: 'Runway' };
+    for (let v1 = vr; v1 >= VMIN.v1; v1 -= v1 === vr ? 1 : 3) { const d = distances(c, w, conf, t, v1, vr, v2); if (d.aeo > L || d.eo > L) return { bad: 'Runway' }; if (c.i.ob?.length) { const g = climb(c, w, conf, t, v2, false) - 0.008; if (c.i.ob.some(([x, h]) => (L + x - d.eo) * g < h * FT)) { last = 'Obstacle'; break; } } last = d; if (d.asd <= L) return { v1, vr, v2, conf, r, t, d }; }
+    return { bad: last === 'Obstacle' ? last : 'Runway' };
   }
   const RS = [1.13, 1.15, 1.17, 1.19, 1.21, 1.23, 1.25, 1.27, 1.29, 1.31];
   const MARGIN = 3; // °C
@@ -77,13 +77,13 @@ const A330 = (() => {
   // Weight limits: own smooth formulas, fitted to 12 FlySmart results that the user ran (2026-12-27; vGIA/FLYSMART-TEST-CASES.md), largest difference 0.3 t.
   // Runway limit: w0 = weight in t for 3000 m, sea level, 30 °C, dry, no wind; p = effect of the runway length, m = correction of the climb limit of the model. The A330-200 keeps the model above
   const RUN = { A339: [236.8, 0.33], A333: [239.8, 0.278, 1.015] };
-  // What is known of single runway ends: add = metres on top of the listed length (stopway or clearway; negative = less is usable), obs = obstacle limit (t) at 30 °C without wind
-  const RWYS = { 'WARR/10': { add: 187 }, 'WARR/28': { add: 187, obs: 228 }, 'WAHQ/08': { add: -101 }, 'WAHQ/26': { add: -101 }, 'WIII/07R': { obs: 232.3 } };
+  // What the results show for single runway ends: add = metres on top of the TORA (stopway and clearway), obs = obstacle limit (t) at 30 °C without wind where the AIP does not have the obstacle, flat = result without the slope of the AIP
+  const RWYS = { 'WARR/10': { add: 185 }, 'WARR/28': { add: 185, obs: 228 }, 'WAHQ/26': { flat: 1 }, 'WIII/07R': { obs: 232.3 } };
   function maxWeight(c) {
     const m = model(c), R = RUN[c.i.type]; if (!R) return m; const i = c.i, x = RWYS[i.apt + '/' + i.rwy] || {}, cont = !['Dry', 'Wet'].includes(i.cond);
     const pa = i.elev + (1013.25 - i.qnh) * 27.3, hot = Math.exp(-0.00124 * (i.oat - 30)), wind = (k, q) => 1 + (i.hw > 0 ? k : q) * i.hw, bleed = (c.loss / 0.98) ** 0.8, sig = (1 - 6.8756e-6 * pa) ** 5.2559 * 288.15 / (i.oat + 273.15);
-    const l = [[R[0] * (Math.max(1000, i.len + (x.add || 0)) / 3000) ** R[1] * hot * (1 - 0.03 * pa / 1000) * wind(0.00154, 0.005) * (i.cond === 'Dry' ? 1 : 0.988) * (1 - 0.02 * Math.max(0, i.slope)) * bleed, 'Runway'], [m.w / 1000 * (R[2] || 1), m.lim]];
-    if (i.type === 'A339') l.push([241 * (sig / 0.94) ** 0.312 * wind(0.003, 0.006), 'Brake energy']); if (x.obs) l.push([x.obs * hot * wind(0.00154, 0.005) * bleed, 'Obstacle']);
+    const l = [[R[0] * (Math.max(1000, i.len + (x.add || 0)) / 3000) ** R[1] * hot * (1 - 0.03 * pa / 1000) * wind(0.00154, 0.005) * (i.cond === 'Dry' ? 1 : 0.988) * (1 - 0.02 * (x.flat ? 0 : Math.max(0, i.slope))) * bleed, 'Runway'], [m.w / 1000 * (R[2] || 1), m.lim]];
+    if (i.type === 'A339') l.push([241 * (sig / 0.94) ** 0.312 * wind(0.003, 0.006), 'Brake energy']); if (x.obs) l.push([x.obs * hot * wind(0.00154, 0.005) * bleed * (i.len / (i.full || i.len)) ** R[1], 'Obstacle']);
     if (cont) { const wet = model({ ...c, ...context({ ...i, cond: 'Wet' }) }); if (wet.w) l[0][0] *= Math.min(1, m.w / wet.w); }
     const [w, lim] = l.sort((q, r) => q[0] - r[0])[0]; return { w: Math.floor(w * 10) * 100, lim };
   }

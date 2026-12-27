@@ -152,7 +152,7 @@ const planEnd = f => { const t = f.o.ft, req = f.o.ete + t.cont + t.res + t.altn
 // Route without SID and STAR: only they stand first or last with a number in the name (EGUKO1A)
 const noProc = r => { const l = String(r || '').trim().split(/\s+/), p = x => /^[A-Z]{2,6}\d[A-Z]?(\.\w+)?$/.test(x || ''); if (l[0] === 'DCT') l.shift(); if (p(l[0])) l.shift(); if (l.at(-1) === 'DCT') l.pop(); if (p(l.at(-1))) l.pop(); return l.join(' ') || 'DCT'; };
 function fplSrc(f) {
-  let s = f.o.fpl; const min = Math.round((f.std - f.o.std) / 6e4), reg = f.reg.replace(/[^A-Z0-9]/g, ''), d = new Date(f.std), old = s.match(/\bREG\/(\w+)/)?.[1];
+  let s = f.o.fpl.replace(/\bPBN\/\s*PBN\/?/, 'PBN/'); const min = Math.round((f.std - f.o.std) / 6e4), reg = f.reg.replace(/[^A-Z0-9]/g, ''), d = new Date(f.std), old = s.match(/\bREG\/(\w+)/)?.[1];
   const E = etopsOf(f); if (E?.own && E.alts.length) { // our enroute alternates in item 18, before the remarks
     const r = 'RALT/' + E.alts.map(a => a.icao).filter(i => i !== f.o.from.icao && i !== f.o.to.icao).join(' '), old = /\bRALT\/(?:\s*\b[A-Z]{4}\b(?!\/))+/; if (r.length > 5) s = old.test(s) ? s.replace(old, r) : /\bRMK\//.test(s) ? s.replace(/\bRMK\//, r + ' RMK/') : s.replace(/\s*\)\s*$/, ' ' + r + ')');
   }

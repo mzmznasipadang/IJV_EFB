@@ -1,14 +1,25 @@
 // Highest take-off weight for the runway and the latest METAR (RTOW), with the take-off calculators of the performance pages (user, 2026-12-27).
-// Shared by vGIA (acceptance, load sheet) and the home page (booking: the load has to fit). An estimate for simulation; obstacles only for the runways in RWYS of a330calc.js.
+// Shared by vGIA (acceptance, load sheet) and the home page (booking: the load has to fit). An estimate for simulation; obstacles as far as the AIP Indonesia gives them (rwydata.js).
 'use strict';
+// Runways of rwydata.js: { id: { tora, lda, slope, ix: [[name, metres from the start]], ob: [[metres after the runway end, height in ft above it]] } }, empty for other aerodromes
+const RWM = {};
+function rwyMore(icao) {
+  if (RWM[icao]) return RWM[icao]; const o = RWM[icao] = {}, l = ('\n' + (window.RWYDATA || '')).split('\n' + icao + '|')[1]?.split('\n')[0], two = s => s ? s.split('+').map(q => q.split('/').map((v, i, a) => isNaN(v) ? v : +v)) : [];
+  if (l) for (const q of l.split(';')) { const [id, tora, lda, slope, ix, ob] = q.split(','); o[id] = { tora: +tora, lda: +lda, slope: +slope, ix: two(ix), ob: two(ob) }; } return o;
+}
+// Obstacle limit in t of the Boeing calculators. len = runway used, f and c = field and climb limit. The climb limit is the weight with 2.4 % on one engine; the net path (0.8 % less) has to pass 35 ft above each obstacle
+function obsLim(ob, len, f, c) {
+  if (!ob?.length || !(f > 0)) return Infinity; const ok = w => { const g = 0.107 * c / w - 0.083 - 0.008, run = len * Math.min(1, w / f) ** 2.2; return ob.every(([d, h]) => (len + d - run) * g >= h * 0.3048); };
+  let lo = f * 0.4, hi = Math.min(f, c); if (ok(hi)) return Infinity; while (hi - lo > 0.05) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; } return lo;
+}
 function rtowMet(m) { // wind, temperature, QNH and rain of a METAR; null without a temperature
   m = String(m || '').split(/ (?:TEMPO|BECMG|NOSIG|RMK)\b/)[0]; const t = m.match(/\s(M?\d{2})\/(?:M?\d{2})?(?:\s|$)/); if (!t) return null;
   const w = m.match(/\b(\d{3}|VRB)(\d{2,3})(?:G\d{2,3})?(KT|MPS)\b/), q = m.match(/\bQ(\d{4})\b/), a = m.match(/\bA(\d{4})\b/), z = m.match(/\b\d{2}(\d{4})Z\b/);
   return { oat: +t[1].replace('M', '-'), wd: !w || w[1] === 'VRB' ? null : +w[1], ws: w ? Math.round(w[2] * (w[3] === 'MPS' ? 1.944 : 1)) : 0, qnh: q ? +q[1] : a ? Math.round(a[1] / 100 * 33.8639) : 1013, wet: /\s[+-]?(?:SH|TS)?(?:RA|DZ)\b/.test(m), at: z ? z[1] : '' };
 }
-function rtowRwys(icao) { // [{ id, len, elev }] of all runway ends
+function rtowRwys(icao) { // [{ id, len, elev, slope, ob }] of all runway ends
   const l = ('\n' + (window.RWYDB || '')).split('\n' + icao + '|')[1]?.split('\n')[0].split('|'); if (!l) return [];
-  return l[3].split(';').flatMap(q => { const [a, b, len] = q.split(','); return [a, b].map(id => ({ id, len: +len, elev: +l[2] })); });
+  const m = rwyMore(icao); return l[3].split(';').flatMap(q => { const [a, b, len] = q.split(','); return [a, b].map(id => ({ id, len: m[id]?.tora ?? +len, elev: +l[2], slope: m[id]?.slope || 0, ob: m[id]?.ob })); }).filter(r => r.len);
 }
 // x: type, icao, metar, reg, mtow (structural), rwy (planned runway, taken when its tailwind is 10 kt at most). Answer: { w, code, rwy, met } or null when it cannot be worked out
 const RTC = new Map(); // answers already worked out: the pages ask at every drawing
@@ -18,7 +29,7 @@ function rtowOf(x) {
 function rtowNew(x) {
   const met = rtowMet(x.metar), T = x.mtow, out = []; if (!met || !T) return null; const wet = met.wet ? 'Wet' : 'Dry';
   for (const r of rtowRwys(x.icao)) {
-    const hw = met.wd == null ? 0 : Math.round(met.ws * Math.cos((met.wd - parseInt(r.id) * 10) * Math.PI / 180)), i = { elev: r.elev, qnh: met.qnh, oat: met.oat, hw, len: r.len, slope: 0, cond: wet, w: 0, atm: 'NONE', mtow: T, ac: 'AUTO', ai: 'OFF' }, l = [];
+    const hw = met.wd == null ? 0 : Math.round(met.ws * Math.cos((met.wd - parseInt(r.id) * 10) * Math.PI / 180)), i = { elev: r.elev, qnh: met.qnh, oat: met.oat, hw, len: r.len, slope: r.slope, ob: r.ob, cond: wet, w: 0, atm: 'NONE', mtow: T, ac: 'AUTO', ai: 'OFF' }, l = [];
     if (hw < -10) continue;
     if (/^A33[23]$|^A339$/.test(x.type)) { const q = A330.calc({ ...i, type: x.type, apt: x.icao, rwy: r.id, ice: 'Off', air: 'On', conf: 'OPT', tow: 150000, thr: 'TOGA', flex: null, clb: 'CL' }); if (q.mtow) l.push([q.mtow, q.mlim]); }
     else if (x.type === 'B77W') for (const flap of [5, 15, 20]) { const q = B777.calc({ ...i, flap, r: 0, cg: 25 }); if (!q.error) l.push([q.lim, q.code]); }

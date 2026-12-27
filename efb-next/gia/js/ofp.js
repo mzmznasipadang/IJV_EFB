@@ -25,14 +25,20 @@ function fixCargo(f) { // flights saved before this was corrected counted the ba
   const o = f.o; if (!o || o.src !== 'SimBrief' || o.frt || f.closed || f.ls?.sign) return;
   const old = Math.round(o.cargo); o.cargo = freight(o); o.frt = 1; if (num(f.ls.cargo) === old) f.ls.cargo = o.cargo || '';
 }
+// NOTAMs of the FIRs in 250 kB, because the flight is kept in the browser. Every FIR gets its turn, significant ones of the time of the flight first; before v200 the first FIRs of a long route took all the room and the rest looked empty (user, 2026-12-27)
+function firFit(firs, std, sta) {
+  const rank = n => bpValid(n, std - 36e5, sta + 72e5) ? bpImp(n) ? 0 : 1 : 2, q = Object.keys(firs).map(k => [k, [...firs[k]].sort((a, b) => rank(a) - rank(b))]), out = Object.fromEntries(q.map(([k]) => [k, []])); let size = 0, cut = 0;
+  for (let i = 0; q.some(([, l]) => l[i]); i++) for (const [k, l] of q) if (l[i]) { const s = l[i].text.length + 60; if (size + s < 25e4) { size += s; out[k].push(l[i]); } else cut++; }
+  return { firs: out, cut };
+}
 // For the briefing package (briefpkg.js): take-off and enroute alternates with their reports, NOTAMs of the FIRs along the route. Limited in size, because the flight is kept in the browser.
 function pkOf(j, apt, ntm, o) {
   const own = [o.from, o.to, ...o.altns].map(a => a.icao), all = arr(j.notams?.notamdrec || j.notams), at = n => txt(n.icao_id || n.location_icao || n.account_id).toUpperCase(), of = i => { const l = all.filter(n => at(n) === i); return l.length ? ntm({ notam: l }) : null; };
   const ap = a => { const p = apt(a), n = p.notams.length ? p.notams : of(p.icao); return { icao: p.icao, iata: p.iata, name: p.name, rwy: p.rwy, metar: p.metar, taf: p.taf, notams: n }; }, toa = arr(j.takeoff_altn).filter(a => txt(a.icao_code) && !own.includes(txt(a.icao_code))).map(ap), era = [];
   for (const a of [...arr(j.enroute_altn), ...arr(j.etops?.suitable_airport)]) { const i = txt(a.icao_code); if (!i || own.includes(i)) continue; const p = ap(a), q = era.find(x => x.icao === i); if (!q) era.push(p); else { q.metar ||= p.metar; q.taf ||= p.taf; q.iata ||= p.iata; q.notams ??= p.notams; } }
-  const ids = [...new Set([...o.wps.flatMap(w => [w.fir, ...(w.fx || []).map(x => x[0])]), ...arr(j.atc?.fir_enroute).map(txt)].filter(x => /^[A-Z]{4}$/.test(x)))], firs = {}; let size = 0, cut = 0;
-  for (const i of ids) { const l = of(i); if (!l) continue; firs[i] = l.filter(n => (size += n.text.length + 60) < 15e4 || (cut++, false)); }
-  return { toa, era, firs, cut };
+  const ids = [...new Set([...o.wps.flatMap(w => [w.fir, ...(w.fx || []).map(x => x[0])]), ...arr(j.atc?.fir_enroute).map(txt)].filter(x => /^[A-Z]{4}$/.test(x)))], firs = {};
+  for (const i of ids) { const l = of(i); if (l) firs[i] = l; }
+  return { toa, era, ...firFit(firs, o.std, o.sta) };
 }
 // Route with SID and STAR, also when SimBrief gives them apart from the route
 const rteFull = g => { const r = txt(g.route).split(/\s+/).filter(Boolean), [a, b] = [txt(g.sid_ident), txt(g.star_ident)]; if (/\d/.test(a) && !r.some(x => x.split('.')[0] === a)) r.unshift(a); if (/\d/.test(b) && !r.some(x => x.split('.').includes(b))) r.push(b); return r.join(' '); };
