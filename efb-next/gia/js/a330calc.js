@@ -74,10 +74,21 @@ const A330 = (() => {
     const top = Math.max(...all.map(s => s.max)); for (const s of all) if (s.max >= top - MARGIN && (!best || s.v2 < best.v2 || (s.v2 === best.v2 && s.max > best.max))) best = s;
     return best || { bad: [...why].join(' and ') };
   }
-  // Weight limit of the A330-900 (user, 2026-12-27): the company OFP gives 224.7 t from 3000 m at WIPP and 242 t from 4000 m at OEJN. The model alone gives 27 t more, so its limit counts 74 % of the runway. To be replaced when FlySmart cases are there
-  const RWYK = { A339: 0.74 };
+  // Weight limits: own smooth formulas, fitted to 12 FlySmart results that the user ran (2026-12-27; vGIA/FLYSMART-TEST-CASES.md), largest difference 0.3 t.
+  // Runway limit: w0 = weight in t for 3000 m, sea level, 30 °C, dry, no wind; p = effect of the runway length, m = correction of the climb limit of the model. The A330-200 keeps the model above
+  const RUN = { A339: [236.8, 0.33], A333: [239.8, 0.278, 1.015] };
+  // What is known of single runway ends: add = metres on top of the listed length (stopway or clearway; negative = less is usable), obs = obstacle limit (t) at 30 °C without wind
+  const RWYS = { 'WARR/10': { add: 187 }, 'WARR/28': { add: 187, obs: 228 }, 'WAHQ/08': { add: -101 }, 'WAHQ/26': { add: -101 }, 'WIII/07R': { obs: 232.3 } };
   function maxWeight(c) {
-    c = { ...c, i: { ...c.i, len: c.i.len * (RWYK[c.i.type] || 1) } }; let lo = 120000, hi = 300000, lim = 'Runway'; const fits = w => { const why = new Set(); for (const conf of confs(c.i)) for (const r of RS) { const s = check(c, w, conf, r, c.i.oat); if (!s.bad) return null; why.add(s.bad); } return [...why].join(' and '); };
+    const m = model(c), R = RUN[c.i.type]; if (!R) return m; const i = c.i, x = RWYS[i.apt + '/' + i.rwy] || {}, cont = !['Dry', 'Wet'].includes(i.cond);
+    const pa = i.elev + (1013.25 - i.qnh) * 27.3, hot = Math.exp(-0.00124 * (i.oat - 30)), wind = (k, q) => 1 + (i.hw > 0 ? k : q) * i.hw, bleed = (c.loss / 0.98) ** 0.8, sig = (1 - 6.8756e-6 * pa) ** 5.2559 * 288.15 / (i.oat + 273.15);
+    const l = [[R[0] * (Math.max(1000, i.len + (x.add || 0)) / 3000) ** R[1] * hot * (1 - 0.03 * pa / 1000) * wind(0.00154, 0.005) * (i.cond === 'Dry' ? 1 : 0.988) * (1 - 0.02 * Math.max(0, i.slope)) * bleed, 'Runway'], [m.w / 1000 * (R[2] || 1), m.lim]];
+    if (i.type === 'A339') l.push([241 * (sig / 0.94) ** 0.312 * wind(0.003, 0.006), 'Brake energy']); if (x.obs) l.push([x.obs * hot * wind(0.00154, 0.005) * bleed, 'Obstacle']);
+    if (cont) { const wet = model({ ...c, ...context({ ...i, cond: 'Wet' }) }); if (wet.w) l[0][0] *= Math.min(1, m.w / wet.w); }
+    const [w, lim] = l.sort((q, r) => q[0] - r[0])[0]; return { w: Math.floor(w * 10) * 100, lim };
+  }
+  function model(c) { // limit of the model that also gives the speeds
+    let lo = 120000, hi = 300000, lim = 'Runway'; const fits = w => { const why = new Set(); for (const conf of confs(c.i)) for (const r of RS) { const s = check(c, w, conf, r, c.i.oat); if (!s.bad) return null; why.add(s.bad); } return [...why].join(' and '); };
     if (fits(lo)) return { w: 0, lim }; while (hi - lo > 200) { const m = (lo + hi) / 2, b = fits(m); if (b) { hi = m; lim = b; } else lo = m; }
     return { w: Math.floor(lo / 100) * 100, lim };
   }

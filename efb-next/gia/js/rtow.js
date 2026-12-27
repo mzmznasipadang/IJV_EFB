@@ -1,5 +1,5 @@
 // Highest take-off weight for the runway and the latest METAR (RTOW), with the take-off calculators of the performance pages (user, 2026-12-27).
-// Shared by vGIA (acceptance, load sheet) and the home page (booking: the load has to fit). An estimate for simulation, without obstacles.
+// Shared by vGIA (acceptance, load sheet) and the home page (booking: the load has to fit). An estimate for simulation; obstacles only for the runways in RWYS of a330calc.js.
 'use strict';
 function rtowMet(m) { // wind, temperature, QNH and rain of a METAR; null without a temperature
   m = String(m || '').split(/ (?:TEMPO|BECMG|NOSIG|RMK)\b/)[0]; const t = m.match(/\s(M?\d{2})\/(?:M?\d{2})?(?:\s|$)/); if (!t) return null;
@@ -20,12 +20,13 @@ function rtowNew(x) {
   for (const r of rtowRwys(x.icao)) {
     const hw = met.wd == null ? 0 : Math.round(met.ws * Math.cos((met.wd - parseInt(r.id) * 10) * Math.PI / 180)), i = { elev: r.elev, qnh: met.qnh, oat: met.oat, hw, len: r.len, slope: 0, cond: wet, w: 0, atm: 'NONE', mtow: T, ac: 'AUTO', ai: 'OFF' }, l = [];
     if (hw < -10) continue;
-    if (/^A33[23]$|^A339$/.test(x.type)) { const q = A330.calc({ ...i, type: x.type, ice: 'Off', air: 'On', conf: 'OPT', tow: 150000, thr: 'TOGA', flex: null, clb: 'CL' }); if (q.mtow) l.push([q.mtow, q.mlim]); }
+    if (/^A33[23]$|^A339$/.test(x.type)) { const q = A330.calc({ ...i, type: x.type, apt: x.icao, rwy: r.id, ice: 'Off', air: 'On', conf: 'OPT', tow: 150000, thr: 'TOGA', flex: null, clb: 'CL' }); if (q.mtow) l.push([q.mtow, q.mlim]); }
     else if (x.type === 'B77W') for (const flap of [5, 15, 20]) { const q = B777.calc({ ...i, flap, r: 0, cg: 25 }); if (!q.error) l.push([q.lim, q.code]); }
     else if (x.type === 'B738' || x.type === 'B38M') { const M = x.type === 'B738' ? B738 : B38M; for (const flap of M.FLAPS) { const q = M.calc({ ...i, flap: +flap, rating: M.rating(x.reg), sfp: M.sfp(x.reg), cg: 22 }); if (!q.error) l.push([q.lim, q.code]); } }
-    const b = l.sort((a, c) => c[0] - a[0])[0]; if (b) out.push({ w: b[0] >= T ? T : Math.floor(b[0] / 100) * 100, code: b[0] >= T ? 'STRUCTURAL' : String(b[1]).split(' ')[0].toUpperCase(), rwy: r.id, hw, met });
+    const b = l.sort((a, c) => c[0] - a[0])[0]; if (b) out.push({ w: b[0] >= T ? T : Math.floor(b[0] / 100) * 100, code: b[0] >= T ? 'STRUCTURAL' : String(b[1]).split(' and ')[0].toUpperCase(), rwy: r.id, hw, met });
   }
-  return out.find(r => r.rwy === x.rwy) || out.sort((a, b) => b.w - a.w || b.hw - a.hw)[0] || null;
+  const wind = out.filter(r => r.hw >= -2), l = wind.length ? wind : out; // into the wind, unless the plan has another runway
+  return out.find(r => r.rwy === x.rwy) || l.sort((a, b) => b.w - a.w || b.hw - a.hw)[0] || null;
 }
 // Load of a booking that keeps the aircraft below the RTOW: cargo stays behind first, then up to half of the baggage, and only then passengers (user, 2026-12-27; half by Claude). Take-off fuel = trip plus two holding hours (wide-body), as in the company OFPs. kg = weight of a passenger with baggage, 84 kg domestic or 100 kg; the answer has the new one
 function rtowFit(x) { // x: type, w (RTOW), dow, ms (block time), pax, cargo, kg

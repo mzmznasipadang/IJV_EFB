@@ -83,7 +83,7 @@ function checks(f) {
     [st.k, 'Aircraft status', st.t, 'techlog', 'overview'], ...hilRow(f), ...swapRow(f), ...acRow(f),
     [u.length ? 'warn' : 'ok', 'Critical documents', u.length ? u.length + ' unread. Read them before the flight.' : 'All read', 'library'],
     [over.length ? 'bad' : 'ok', 'Weight limits', over.length ? over.map(x => x[0] + ' above maximum').join(', ') : 'Within limits', 'loadsheet'],
-    ...(rt => rt && l.tow <= l.T.mtow ? [[l.tow > rt.w ? 'warn' : 'ok', 'Take-off weight and RTOW', `${rtowTxt(f, rt)}. ${l.tow > rt.w ? `The take-off weight is ${n0(l.tow - rt.w)} kg above it` : `Margin ${n0(rt.w - l.tow)} kg`}. Estimate without obstacles.`, 'loadsheet']] : [])(rtowF(f, true)),
+    ...(rt => rt && l.tow <= l.T.mtow ? [[l.tow > rt.w ? 'warn' : 'ok', 'Take-off weight and RTOW', `${rtowTxt(f, rt)}. ${l.tow > rt.w ? `The take-off weight is ${n0(l.tow - rt.w)} kg above it` : `Margin ${n0(rt.w - l.tow)} kg`}. Estimate, not all obstacles are known.`, 'loadsheet']] : [])(rtowF(f, true)),
     ...(num(f.fuel.req) ? [[fuelOf(f).block < planFuel(o).req + o.f.taxi - 1 ? 'bad' : 'ok', 'Block fuel requested by PIC', fuelOf(f).block < planFuel(o).req + o.f.taxi - 1 ? `Below the required ${n0(planFuel(o).req + o.f.taxi)} kg (REQ plus taxi)` : n0(fuelOf(f).block) + ' kg', 'briefing', 'prep:load']] : []),
     [Math.abs(l.zfw - o.wt.zfw) > l.T.zfwTol ? 'warn' : 'ok', 'ZFW compared with OFP', `${l.zfw >= o.wt.zfw ? '+' : ''}${n0(l.zfw - o.wt.zfw)} kg${Math.abs(l.zfw - o.wt.zfw) > l.T.zfwTol ? '. A new OFP is needed.' : ''}`, 'loadsheet'],
     [f.ls.sign ? 'ok' : 'warn', 'Load sheet', f.ls.sign ? 'Signed' : 'Not signed', 'loadsheet'],

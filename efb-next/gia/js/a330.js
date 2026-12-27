@@ -45,7 +45,7 @@ const tkMissing = f => { const x = f.tk; return [!x.rwy && 'rwy', x.ws === undef
 
 function tkCompute(f) {
   const x = f.tk, r = tkRunways(f).find(q => q.id === x.rwy), w = tkWind(x, r), len = r.len - num(x.shift), t = f.o.tlr, T = t && t.icao === x.apt && !num(x.shift) && r.sb ? t.rw.find(q => q.id === r.id) : null, tow = tkTow(f);
-  const inp = { type: f.type === 'A330' ? 'A333' : f.type, elev: r.elev, qnh: x.qnh, oat: x.oat, hw: w.tail ? -w.tail : w.h, len, slope: r.slope, cond: x.cond, ice: x.ice, air: x.air, conf: x.conf, tow, thr: x.thr, flex: x.thr === 'FLEX' ? x.flex ?? null : null, clb: x.clb };
+  const inp = { type: f.type === 'A330' ? 'A333' : f.type, apt: x.apt, rwy: num(x.shift) ? '' : r.id, elev: r.elev, qnh: x.qnh, oat: x.oat, hw: w.tail ? -w.tail : w.h, len, slope: r.slope, cond: x.cond, ice: x.ice, air: x.air, conf: x.conf, tow, thr: x.thr, flex: x.thr === 'FLEX' ? x.flex ?? null : null, clb: x.clb };
   let out, src = 'est';
   if (T && T.v1 && T.vr && T.v2) {
     const c = /^1/.test(T.conf) ? '1+F' : /[23]/.exec(T.conf)?.[0], tw = windC(r.crs, t.wd, t.ws), ti = { ...inp, qnh: t.qnh, oat: t.oat, hw: Math.round(tw.h), cond: /wet/.test(t.cond) ? 'Wet' : 'Dry', ice: /on/i.test(T.ice) ? 'Engine' : 'Off', air: /off/i.test(T.bleed) ? 'Off' : 'On', conf: c, tow: t.tow, thr: /flex/i.test(T.thr) ? 'FLEX' : 'TOGA', flex: null };
