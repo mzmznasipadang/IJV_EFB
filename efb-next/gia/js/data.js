@@ -41,7 +41,7 @@ window.B738AIR = ['PK-GUL', 'PK-GUM']; // B737-800 with the longer air distance 
 window.VREF = { B738: [[50, 137, 129, 122], [55, 144, 136, 129], [60, 150, 142, 135], [65, 156, 148, 141]] };
 
 window.FOLDERS = [
-  ['AOC', 'AOC'],
+  ['AOC', 'AOC, OpsSpecs and ACL'],
   ['AM', 'Aircraft Manuals'],
   ['OM', 'Operations Manual'],
   ['OM-A', 'Part A – General', 'OM'],
@@ -55,7 +55,10 @@ window.DOCS = [
   { id: 'OM-A', title: 'OM Part A – General', folder: 'OM-A', cat: 'Operations Manual', crit: true, must: true },
   { id: 'OM-B', title: 'OM Part B – Aircraft', folder: 'OM-B', cat: 'Operations Manual', crit: true, must: true },
   { id: 'OM-C', title: 'OM Part C – Aerodromes and Routes', folder: 'OM-C', cat: 'Operations Manual', crit: true, must: true },
-  { id: 'OM-D', title: 'OM Part D – Training', folder: 'OM-D', cat: 'Operations Manual', crit: false, must: false }
+  { id: 'OM-D', title: 'OM Part D – Training', folder: 'OM-D', cat: 'Operations Manual', crit: false, must: false },
+  { id: 'AOC', title: 'Air Operator Certificate', folder: 'AOC', cat: 'AOC', crit: false, must: false }, // these three are made by vGIA/build/certs.js
+  { id: 'OPSPEC', title: 'Operations Specifications', folder: 'AOC', cat: 'AOC', crit: false, must: false },
+  { id: 'ACL', title: 'Authorizations, Conditions and Limitations', folder: 'AOC', cat: 'AOC', crit: false, must: false }
 ];
 
 // Aerodrome categories, OM Part C 1.2 / 1.3 (everything else that is listed there as A: 'A').
