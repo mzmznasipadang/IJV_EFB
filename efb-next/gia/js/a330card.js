@@ -8,7 +8,7 @@ function a3Data(f) {
   return {
     auto, R, ls: l.tow, flt: f.callsign || f.no, apt: a.icao, date: `${z(d.getUTCDate(), 2)}/${z(d.getUTCMonth() + 1, 2)}/${d.getUTCFullYear()}`, info: c.info, rwy: x.rwy ? x.rwy + (num(x.shift) ? ` −${num(x.shift)} M` : '') : '',
     wind: x.ws === undefined ? '' : x.ws ? `${z(x.wd, 3)}/${z(x.ws, 2)}${x.wg ? 'G' + x.wg : ''}` : 'CALM', vis: c.vis || auto.vis, cloud: c.cloud || auto.cloud, temp: x.oat === undefined ? '' : x.oat + (dp && n(dp[1]) === num(x.oat) ? '/' + n(dp[2]) : ''),
-    qnh: x.qnh ? `${Math.floor(x.qnh)}/${cardQfe(x.qnh, a.elev)}` : '', ta: c.ta || (auto.ta ? n0(auto.ta) : ''), sob: l.pax ? l.pax + 2 + crewOf(f).fa.length : '', block: t(l.u.block),
+    qnh: x.qnh ? `${Math.floor(x.qnh)}/${cardQfe(x.qnh, a.elev)}` : '', ta: c.ta || (auto.ta ? n0(auto.ta) : ''), sob: l.pax ? l.pax + crewNo(f) : '', block: t(l.u.block),
     rtow: t(R?.mtow), atow: t(R ? R.in.tow : l.tow), flap: R?.conf || '', ths: f.ls.trim || '', flx: R ? R.flex != null ? R.flex + ' °C' : 'TOGA' : '', v1: R?.v1, vr: R?.vr, v2: R?.v2, o: R && num(R.gd) ? R.gd : '',
     thr: alt(1500), acc: alt(1000), max: R?.maxalt ? n0(Math.round((el + R.maxalt) / 10) * 10) : '', rem: c.rem, eo: f.to.eo || ''
   };

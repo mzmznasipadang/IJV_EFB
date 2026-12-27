@@ -55,9 +55,26 @@ const VA = {
   async key() { if (Date.now() > (VA.tok()?.exp || 0)) await VA.who(); return VA.tok()?.access || ''; }, // valid access key, for the own server
   async who() { return String((await VA.get('/profile'))?.username || '').toUpperCase(); }, // IJV ID of the pilot
   booked: null, // number of open bookings of the airline at the last look, null = not known
+  // SimBrief user of this pilot, when the EFB knows one (settings of the home page or of vGIA)
+  sbUser() { const own = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (x) { return {}; } }; return own('ijv-home-1').sb || own('vgia-efb-1').set?.sb || ''; },
+  async near(x) { // the latest plan of the pilot in SimBrief, when it is the flight of this booking: same call sign, times within a day
+    const u = VA.sbUser(); if (!u || !x) return null; const j = await fetch(`https://www.simbrief.com/api/xml.fetcher.php?json=1&${/^\d+$/.test(u) ? 'userid' : 'username'}=${encodeURIComponent(u)}`, { signal: AbortSignal.timeout(15000) }).then(r => r.json()).catch(() => null);
+    const n = v => String(v || '').toUpperCase(), std = typeof x.std === 'number' ? x.std : Date.parse(x.departure_time), t = +(j?.times?.sched_out || j?.times?.est_out) * 1000; return j?.navlog && [n(j.atc?.callsign), n(j.general?.icao_airline) + n(j.general?.flight_number)].includes(n(x.callsign || x.cs || x.flight_number)) && Math.abs(t - std) < 864e5 ? j : null;
+  },
+  // Links a SimBrief plan to a booking: by our static ID, otherwise by the number of the latest plan of the pilot
+  async attach(x) {
+    const put = id => VA.ask('/bookings/' + x.id + '/simbrief', 'PUT', { dispatch_id: id });
+    try { return await put('IJV_' + x.id); } catch (e) { const j = e.why === 'invalid_dispatch_id' && await VA.near(x); if (!j?.params?.request_id) throw e; return put(String(j.params.request_id)); }
+  },
+  bare: [], // open bookings without a flight plan at the last look
   async plans(line) { // SimBrief plans linked to the next bookings of an airline (404: not dispatched yet)
-    const b = (await VA.get('/bookings?filter[status]=current&sort=departure_time&page[size]=10')).filter(x => !x.deleted_at && !x.pirep_id && String(x.callsign || line).toUpperCase().startsWith(line)).slice(0, 5); VA.booked = b.length;
-    let bad = null; const r = await Promise.all(b.map(x => VA.get('/bookings/' + x.id + '/simbrief').catch(e => { if (!/404/.test(e.message)) bad = e; return null; }))), l = r.map(x => sbPlan(x?.ofp_data)).filter(x => x?.navlog); if (!l.length && bad) throw bad; return l;
+    const b = (await VA.get('/bookings?filter[status]=current&sort=departure_time&page[size]=10')).filter(x => !x.deleted_at && !x.pirep_id && String(x.callsign || line).toUpperCase().startsWith(line)).slice(0, 5); VA.booked = b.length; VA.bare = [];
+    let bad = null; const read = (x, link) => VA.get('/bookings/' + x.id + '/simbrief').catch(async e => {
+      if (!/404/.test(e.message)) { bad = e; return null; }
+      let why = ''; if (link && VA.more()) try { await VA.attach(x); return read(x, false); } catch (y) { why = y.why === 'navigraph_not_linked' ? 'Your Navigraph account is not linked in vAMSYS: link it there in your settings.' : y.why === 'route_mismatch' ? 'The plan in SimBrief has another route.' : y.why === 'invalid_dispatch_id' ? '' : 'vAMSYS did not take the plan: ' + (y.say || y.message); } // made in SimBrief, not linked yet
+      const j = await VA.near(x); if (j) return { own: j }; // not linked in vAMSYS, but it is the flight of the booking
+      VA.bare.push({ id: x.id, cs: String(x.callsign || x.flight_number || 'Your flight'), why }); return null;
+    }), r = await Promise.all(b.map(x => read(x, true))), l = r.map(x => x?.own || sbPlan(x?.ofp_data)).filter(x => x?.navlog); if (!l.length && bad) throw bad; return l;
   },
   async plan(id) { const x = (await VA.get('/bookings/' + id + '/simbrief').catch(e => { if (/404/.test(e.message)) return null; throw e; }))?.ofp_data; return sbPlan(x); },
   async load() { // next booking, or else the last flight

@@ -14,7 +14,7 @@ function cardData(f) {
   const cg = cgOf(f), pax = l.pax, mora = f.o.wps.find(w => w.mora)?.mora, kg = v => num(v) ? n0(v) : '', n1 = v => num(v) ? num(v).toFixed(1) : '';
   const red = hand ? num(t.flex) : R?.atm, rwy = hand ? t.rwy : R ? R.in.rwy : x.rwy, sh = R && !hand ? R.in.shift : num(x.shift);
   return {
-    auto, R, hand, tow: hand || !R ? l.tow : R.in.w, ls: l.tow, reg: f.reg, pob: pax ? pax + 2 + crewOf(f).fa.length : '', date: dmy(f.std), flt: f.callsign || f.no, apt: `${a.icao} / ${Math.round(a.elev)}`, info: c.info, rwy: (rwy || '') + (sh ? ` −${sh}` : ''),
+    auto, R, hand, tow: hand || !R ? l.tow : R.in.w, ls: l.tow, reg: f.reg, pob: pax ? pax + crewNo(f) : '', date: dmy(f.std), flt: f.callsign || f.no, apt: `${a.icao} / ${Math.round(a.elev)}`, info: c.info, rwy: (rwy || '') + (sh ? ` −${sh}` : ''),
     wind: x.ws === undefined ? '' : x.ws ? `${z(x.wd, 3)}/${z(x.ws, 2)}${x.wg ? 'G' + x.wg : ''}` : 'CALM', vis: c.vis || auto.vis, cloud: c.cloud || auto.cloud, oat: x.oat === undefined ? '' : x.oat + ' °C', qnh: x.qnh ? String(Math.floor(x.qnh)) : '', qfe: cardQfe(x.qnh, a.elev),
     ta: c.ta || (auto.ta ? n0(auto.ta) : ''), msa: c.msa, mora: mora ? n0(mora) : '', n1: hand ? red ? '' : n1(t.n1) : n1(R?.n1), at: red ? red + ' °C' : '', n1r: red ? n1(hand ? t.n1 : R.n1r) : '', lim: kg(hand ? t.rtow : R?.lim), v1: hand ? t.v1 : R?.v1, vr: hand ? t.vr : R?.vr, v2: hand ? t.v2 : R?.v2,
     flap: hand ? t.flap : R ? R.in.flap : x.flap, cg: cg ? cg.toFixed(1) : '', trim: trimOf(f), clr: c.clr, acc: '800 AGL', eo: t.eo || ''

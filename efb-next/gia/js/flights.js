@@ -29,12 +29,16 @@ const hNow = () => { try { return JSON.parse(localStorage.getItem(IJV)); } catch
 function setSrc(k) { const h = HOME && hNow(); if (!h || h.src === k) return; Object.assign(h, { src: k, ofp: null, va: null }); localStorage.setItem(IJV, JSON.stringify(h)); }
 act.importFlight = () => {
   const b = (a, t, s, off) => `<button class="doc" style="display:block;width:100%;margin-bottom:8px;text-align:left" data-a="${a}"${off ? ' disabled' : ''}><b>${t}</b><br><span class="mu sm">${s}</span></button>`, va = typeof VA !== 'undefined' && VA.linked();
-  dialog('Import flight', `<div id="imenu"><p class="mu">Where is your flight plan?</p>${b('impVa', 'vAMSYS booking', va ? 'The flight plan of your next booking' : 'Not available in test mode', !va)}${b('impSb', 'SimBrief', 'Your latest SimBrief flight plan')}${pdfMay() ? b('impPdf', 'OFP PDF', 'Your own OFP as a file') : ''}<p id="im" class="mu sm" role="status"></p></div>`, [['Cancel']]);
+  dialog('Import flight', `<div id="imenu"><p class="mu">Where is your flight plan?</p>${b('impVa', 'vAMSYS booking', va ? 'The flight plan of your next booking' : 'Not available in test mode', !va)}${va ? '' : b('impSb', 'SimBrief', 'Your latest SimBrief flight plan')}${pdfMay() ? b('impPdf', 'OFP PDF', 'Your own OFP as a file') : ''}<p id="im" class="mu sm" role="status"></p></div>`, [['Cancel']]); if (va) impBare();
 };
 act.impVa = async () => {
-  $('#im').textContent = 'Loading…'; let t = 'There is no dispatched Garuda booking in vAMSYS. Dispatch the flight there first.';
-  try { const l = await VA.plans('GIA'); if (!$('#imenu')) return; if (l.length) { setSrc('va'); return takeSb(l[0]); } } catch (e) { t = 'Not loaded: no answer from vAMSYS.'; } if ($('#im')) $('#im').textContent = t;
+  $('#im').textContent = 'Loading…'; let t = 'There is no Garuda booking in vAMSYS. Book a flight in Crew Roster first.';
+  try { const l = await VA.plans('GIA'); if (!$('#imenu')) return; if (l.length) { setSrc('va'); return takeSb(l[0]); } if (VA.bare.length) return impBare(); if (VA.booked) t = 'The flight plan of your booking could not be read. Make it again in Crew Roster.'; } catch (e) { t = 'Not loaded: no answer from vAMSYS.'; } if ($('#im')) $('#im').textContent = t;
 };
+// Booked, but no flight plan yet: the way to Generate flight plan of this booking
+function impBare() { const b = VA.bare[0], m = $('#im'); if (m && b) m.innerHTML = `<b>${esc(b.cs)} is booked, but vAMSYS has no flight plan for it yet.</b> ${esc(b.why)}<br><button class="btn p" style="margin-top:8px" data-a="impGen">Make the flight plan</button>${VA.sbUser() ? '' : `<br><label class="f" style="margin-top:12px">Already made in SimBrief? Your SimBrief username or ID<input name="sbn" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="btn" style="margin-top:8px" data-a="impFind">Find my flight plan</button>`}`; }
+act.impFind = () => { const u = $('#im [name=sbn]').value.trim(); if (!/^[\w.-]+$/.test(u)) return $('#im [name=sbn]').focus(); S.set.sb = u; save(); ijv(true); act.impVa(); };
+act.impGen = () => { sessionStorage.setItem('ijv-plan', String(VA.bare[0]?.id || '')); location.assign(HOME + '#roster'); };
 act.impPdf = () => pdfDialog();
 act.impSb = () => dialog('Import from SimBrief', `<p class="mu">Load your latest SimBrief plan.</p><div class="row" style="justify-content:start;margin:0 0 14px;align-items:end"><div style="flex:1">${field('SimBrief username or pilot ID', 'sb', S.set.sb)}</div></div><p id="im" class="mu sm"></p>`, [['Cancel'], ['Load from SimBrief', 'p', v => { fetchSb(v.sb); return false; }]]);
 async function fetchSb(u) {
@@ -73,7 +77,7 @@ const AUTO = { at: 0, ok: 0, msg: '', busy: false };
 const sbUrl = u => 'https://www.simbrief.com/api/xml.fetcher.php?json=1&' + (/^\d+$/.test(u) ? 'userid=' : 'username=') + encodeURIComponent(u);
 const typing = () => !!dlg || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
 // Source chosen at the sign-in of the home page: 'va', 'sb', 'pdf', or '' without the home page
-const source = () => { try { return HOME ? JSON.parse(localStorage.getItem(IJV))?.src || '' : ''; } catch (e) { return ''; } };
+const source = () => { try { const s = HOME ? JSON.parse(localStorage.getItem(IJV))?.src || '' : ''; return s === 'sb' && VA.linked() ? 'va' : s; } catch (e) { return ''; } }; // SimBrief alone: test mode only
 if (HOME) { let h = null; try { h = JSON.parse(localStorage.getItem(IJV)); } catch (e) { /* not signed in */ } if (!h?.src || !signedIn(h) || h.src === 'pdf' && !pdfOk(h)) location.replace(HOME); } // the sign-in is on the home page
 const hasVa = () => !['sb', 'pdf'].includes(source()) && typeof VA !== 'undefined' && VA.linked();
 const sbUser = () => ['va', 'pdf'].includes(source()) ? '' : S.set.sb;

@@ -18,11 +18,18 @@ function genCrew(f, seed) {
   // The dispatcher is drawn first, so the name does not depend on the size of the crew. FOO ID 2000 to 4500.
   return { dx: { name: name(0.4), id: String(int(2000, 4500)) }, cp: { id: id() }, fo: { name: name(0.12), id: id() }, fa: Array.from({ length: minFA(f) }, () => ({ name: name(0.7), id: id() })), type: f.type };
 }
+// Pilots (OM Part A 5.4.2 and 7.2; user, 2026-12-27): two up to 9 h of block time, three up to 12 h, four above that. Wide-body flights to and from the Middle East always have three or more. At least two Captains in an augmented crew.
+const pilNo = f => { const h = (f.sta - f.std) / 36e5; return !['B77W', 'A332', 'A333', 'A339'].includes(f.type) ? 2 : h > 12 ? 4 : h > 9 || [f.o.from.icao, f.o.to.icao].some(x => /^O[^AP]/.test(x)) ? 3 : 2; };
+const crewNo = f => 2 + crewOf(f).rp.length + crewOf(f).fa.length; // everybody on duty, for the persons on board
 // The crew is drawn once per flight and stays with it. A new aircraft type changes the number of flight attendants.
 function crewOf(f) {
   if (!f.crew) { f.crew = genCrew(f, f.id); if (f.fo) f.crew.fo.name = f.fo; if (f.fa) f.crew.fa[0].name = f.fa; delete f.fo; delete f.fa; }
   f.crew.dx ||= genCrew(f, f.id).dx;
   if (f.crew.type !== f.type) { const old = f.crew.fa; f.crew.fa = genCrew(f, f.id).fa.map((x, i) => old[i] || x); f.crew.type = f.type; }
+  if (!f.crew.rp || !f.sign && !f.ls?.sign && !f.t.out && !f.closed) { // relief pilots; no change once the load sheet or the flight is signed
+    const n = f.sign || f.ls?.sign || f.t.out || f.closed ? 0 : pilNo(f) - 2, old = f.crew.rp || [], g = genCrew({ ...f, type: 'B738' }, 'R' + f.id + f.crew.fo.id), h = genCrew({ ...f, type: 'B738' }, 'S' + f.id + f.crew.fo.id), all = [f.crew.fo, ...f.crew.fa].map(x => x.name);
+    if (old.length !== n) f.crew.rp = [g.fo, h.fo].slice(0, n).map((x, i) => old[i] || { ...x, name: all.includes(x.name) || i && x.name === g.fo.name ? NAMES.m[i] + ' ' + NAMES.l[i] : x.name, rank: i ? 'FO' : 'CPT' }); else f.crew.rp = old;
+  }
   const c = f.crew, own = [c.cp, c.fo, ...c.fa], ok = x => /^5\d{5}$/.test(x.id); // flights saved with five-digit numbers get new ones, names stay
   if (!own.every(ok)) { const g = genCrew(f, f.id), n = [g.cp, g.fo, ...g.fa]; own.forEach((x, i) => { if (!ok(x) && n[i]) x.id = n[i].id; }); }
   return f.crew;
@@ -34,7 +41,7 @@ function dhOf(f) {
   const c = crewOf(f), k = [f.o.from.icao, f.o.to.icao, c.fo.id].join('-'); if (f.closed && !c.dhk) return []; if (c.dhk === k) return c.dh;
   const p = rng(f.id + 'DHC' + f.o.from.icao + f.o.to.icao), n = [f.o.from.icao, f.o.to.icao].some(x => DHBASE.includes(x)) && p() < 0.35 ? [1, 1, 1, 2, 2, 2, 3][Math.floor(p() * 7)] : 0, l = [];
   if (n && n <= num(f.o.pax)) {
-    const g = genCrew({ ...f, type: 'B738' }, f.id + c.fo.id), own = [cptOf(f), c.fo.name, ...c.fa.map(x => x.name)].map(x => String(x).toLowerCase()), ids = [c.cp.id, c.fo.id, ...c.fa.map(x => x.id)];
+    const g = genCrew({ ...f, type: 'B738' }, f.id + c.fo.id), own = [cptOf(f), c.fo.name, ...c.rp.map(x => x.name), ...c.fa.map(x => x.name)].map(x => String(x).toLowerCase()), ids = [c.cp.id, c.fo.id, ...c.rp.map(x => x.id), ...c.fa.map(x => x.id)];
     const men = [g.fo, ...genCrew({ ...f, type: 'B738' }, 'P' + f.id + c.fo.id).fa.slice(0, 1)], ok = x => !own.includes(x.name.toLowerCase()) && !ids.includes(x.id) && !l.some(y => y.name === x.name || y.id === x.id);
     for (let i = 0; i < n; i++) { const pilot = p() < 0.4 && l.filter(x => x.rank !== 'FA').length < 2, rank = !pilot ? 'FA' : p() < 0.5 && !l.some(x => x.rank === 'CPT') ? 'CPT' : 'FO', x = (pilot ? men : g.fa).find(ok); if (x) l.push({ ...x, rank }); }
   }

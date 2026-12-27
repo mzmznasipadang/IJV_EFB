@@ -15,7 +15,7 @@ function fplLink(f, p, net) { // the same addresses as the prefile links of SimB
   const c = s => s.match(/[A-Z]\d?/g) || [], x = { callsign: p.cs, flightRules: p.rules, flightType: p.kind, aircraftNumber: +p.n || 1, aircraftId: p.type, aircraftWakeTurbulence: p.wake, aircraftEquipments: c(p.eq), aircraftTransponderTypes: c(p.xp), departureId: p.dep, departureTime: fplSec(p.time), cruisingSpeedType: p.spd[0], cruisingSpeed: +p.spd.slice(1), altitudeType: p.lvl === 'VFR' ? 'VFR' : p.lvl[0], altitude: +p.lvl.slice(1) || null, route: fplRte(p.rte), arrivalId: p.to, eet: fplSec(p.eet), alternativeId: p.a1 || null, alternative2Id: p.a2 || null, remarks: p.o18, endurance: fplSec(p.end), pob: fplPob(f) };
   return 'https://fpl.ivao.aero/flight-plans/create?' + new URLSearchParams({ flightPlan: btoa(JSON.stringify(x)) });
 }
-const fplPob = f => (['adl', 'chd', 'inf'].reduce((s, k) => s + num(f.ls?.[k]), 0) || f.o.pax || 0) + 2 + crewOf(f).fa.length;
+const fplPob = f => (['adl', 'chd', 'inf'].reduce((s, k) => s + num(f.ls?.[k]), 0) || f.o.pax || 0) + crewNo(f);
 function fplTo(p) { // addresses by the usual scheme of ICAO: the FIRs on the way, the tower of the destination and the reporting office of the departure
   const own = { WI: 'WIIF', WA: 'WAAF' }[p.dep.slice(0, 2)], fir = (p.o18.match(/EET\/((?:[A-Z]{4}\d{4} ?)+)/)?.[1] || '').match(/[A-Z]{4}(?=\d)/g) || [];
   return [...new Set([own, ...fir])].filter(Boolean).map(x => x + 'ZQZX').concat(p.to + 'ZTZX', p.dep + 'ZPZX').join(' ');
