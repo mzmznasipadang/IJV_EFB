@@ -35,8 +35,8 @@ function flight() {
   if (H.va?.next && VA.linked()) return { ...join(H.va.next), st: 'Next flight', booked: true }; // SimBrief has nothing to fly, vAMSYS has (loadOfp)
   const l = flown(); return l && { ...l, st: 'Completed' };
 }
-// Airline menu: the booked flight, or the SimBrief plan as long as vAMSYS is not linked
-const booked = () => { if (H.src === 'pdf') return AIRLINES.GIA; const f = useVa() ? H.va?.next : H.ofp; return AIRLINES[line(f)] || null; };
+// Airline menu: the booked flight, or the SimBrief plan as long as vAMSYS is not linked. Without one it stays with the open flight or the last one, so that the pilot can finish and read its AML, load sheet and report
+const booked = () => { if (H.src === 'pdf') return AIRLINES.GIA; return [useVa() ? H.va?.next : H.ofp, loaded(), H.va?.last, flown()].map(f => AIRLINES[line(f)]).find(Boolean) || null; };
 
 const packOfp = j => { // the few values of a SimBrief plan that the home page needs
   const s = x => typeof x === 'string' || typeof x === 'number' ? String(x) : '', t = j.times, n = x => (+s(x) || 0) * 1000, z = x => s(x) === '' || isNaN(+s(x)) ? null : +s(x) * 60;
