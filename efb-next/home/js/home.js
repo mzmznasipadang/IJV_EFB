@@ -130,6 +130,7 @@ function apps() { // key, name, colours, drawing or logo, link or action
   return [
     { t: 'Crew Roster', c: ['#ffffff', '#ffffff'], g: G.roster, a: 'roster' },
     ...(a ? [{ t: a.name, c: a.c, w: a.name, logo: a.logo, ...(a.ready ? { href: a.path } : { soon: a.name }) }] : []),
+    { t: 'My FOQA', n: 'Your own landings and grade', c: ['#ffffff', '#ffffff'], g: G.safety, a: 'myfoqa' },
     { t: 'Charts', c: ['#6db4ff', '#0c62dd'], g: G.charts, href: CHARTS, out: 1 }, { t: 'Settings', c: ['#66718c', '#20283f'], g: G.gear, a: 'settings' }];
 }
 // Staff icons: only pilots on the staff list see them (occ.js)
@@ -172,7 +173,7 @@ ${c === 'sb' ? `<label class="lf">SimBrief username or ID<input name="sb" value=
 }
 function askLogin(err = '') { lg = { src: H.last === 'pdf' && pdfOk(H) ? 'pdf' : VA.linked() ? 'va' : 'sb', sb: H.sb, code: H.code, err, busy: false }; }
 function setup(err) { clearTimeout(wait); wait = 0; H.last = H.src || H.last; H.src = ''; H.va = H.ofp = null; note = { sb: '', va: '' }; save(); askLogin(err); history.replaceState(null, '', location.pathname); $('#login').hidden = true; show(''); }
-function signOut(err) { if (!occLeave('')) return; H.how = H.code = ''; Object.assign(OM, { sel: 0, telex: false, text: '', to: '', l: [], at: 0 }); clearTimeout(OM.poll); OM.poll = 0; TX.length = 0; txShow(); localStorage.removeItem(TXKEY); localStorage.removeItem(VKEY); setup(err); }
+function signOut(err) { if (!occLeave('')) return; H.how = H.code = ''; Object.assign(OM, { sel: 0, telex: false, text: '', to: '', l: [], at: 0 }); clearTimeout(OM.poll); OM.poll = 0; clearTimeout(FW.bg); FW.bg = 0; if ($('#fwb')) $('#fwb').hidden = true; TX.length = 0; txShow(); localStorage.removeItem(TXKEY); localStorage.removeItem(VKEY); setup(err); }
 act.signout = () => signOut(); act.source = () => setup();
 act.vain = () => { if (lg.busy) return; lg.err = ''; lg.busy = true; login(); VA.login().catch(() => { lg.busy = false; lg.err = 'The sign-in page of vAMSYS could not be opened.'; login(); }); };
 document.addEventListener('change', ev => { if (!ev.target.closest('#lf')) return; if (ev.target.name !== 'src') return; lg.src = ev.target.value; lg.err = ''; login(); $('#lf [name=src]:checked').focus(); });
@@ -195,12 +196,12 @@ function show(p) {
   if (H.how === 'va' && signedIn(H) && (H.src === 'sb' || !H.src && !pdfOk(H) && !lg?.busy)) { H.src = 'va'; H.ofp = null; save(); } // everybody works with the vAMSYS booking (user, 2026-12-27); SimBrief alone is left for the test mode
   if (!H.src || !signedIn(H)) p = 'login'; else if (p === 'login') p = '';
   if (!occLeave(p)) return; if (['occ', 'mcc', 'safety'].includes(p.split('/')[0]) && !isStaff()) { p = ''; history.replaceState(null, '', location.pathname); }
-  const path = p; p = p.split('/')[0]; // occ has pages below it
+  const path = p; p = p.split('/')[0]; if (p === 'myfoqa') p = 'safety'; // occ has pages below it; My FOQA stands in the frame of FOQA
   stTheme(); for (const k in SHEETS) { const e = $('#' + k), on = k === p; if (on && (e.hidden || k === 'occ' || k === 'mcc' || k === 'safety')) { SHEETS[k](path); e.hidden = false; e.querySelector('.back')?.focus(); } else e.hidden = !on; }
-  $('#home').inert = p in SHEETS; if (!(p in SHEETS)) draw(); txSeen(); txListen();
+  $('#home').inert = p in SHEETS; if (!(p in SHEETS)) draw(); txSeen(); txListen(); fwListen(); if ($('#fwb')) fwAlarm();
 }
 act.roster = () => { location.hash = 'roster'; };
-for (const k of ['occ', 'mcc', 'safety']) act[k] = () => { location.hash = k; };
+for (const k of ['occ', 'mcc', 'safety', 'myfoqa']) act[k] = () => { location.hash = k; };
 act.settings = () => { location.hash = 'settings'; };
 act.back = () => { const h = location.hash.slice(1); if (h.split('/').length > 2) { location.hash = h.split('/').slice(0, -1).join('/'); return; } flush(); history.replaceState(null, '', location.pathname); show(''); };
 act.theme = e => {

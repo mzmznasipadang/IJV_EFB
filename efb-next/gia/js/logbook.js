@@ -2,7 +2,7 @@
 // The flight comes from the server (/api/logbook) and is never stored in this browser. Loaded last: it replaces functions of the other files, only when a flight of the logbook is open.
 'use strict';
 async function logView() {
-  const back = /[?&]from=safety/.test(location.search) ? '../#safety' : './#flights/closed', msg = t => { $('#main').innerHTML = `<div class="wrap"><div class="card empty">${esc(t)}</div></div>`; };
+  const back = /[?&]from=(safety|myfoqa)/.test(location.search) ? '../#' + RegExp.$1 : './#flights/closed', msg = t => { $('#main').innerHTML = `<div class="wrap"><div class="card empty">${esc(t)}</div></div>`; };
   save = () => { }; SYNC.load = AMLNET.load = () => { }; amlEdit = () => false; act.panel = () => { }; go = (p, t) => { if (p === 'briefing') { setTab(p, t); render(); } };
   S = { ...blank(), set: { ...S.set, name: '', id: '' } }; document.documentElement.dataset.theme = themeOf(); page = 'briefing'; if (/^#briefing\/(pkg|aml|rep)$/.test(location.hash)) U.mtab.briefing = location.hash.split('/')[1];
   header = () => { const f = F(); $('#header').innerHTML = `<a class="ib" href="${back}" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>${f ? `<div class="apt"><b>${esc(f.o.from.icao)}</b><span>ATD ${hm(f.t.out)}Z</span></div><div class="apt"><b>${esc(f.o.to.icao)}</b><span>ATA ${hm(f.t.in)}Z</span></div>` : ''}<span class="mu">Logbook, read only</span>`; };

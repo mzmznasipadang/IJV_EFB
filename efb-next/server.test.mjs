@@ -445,3 +445,19 @@ test('finds the flights that need attention in Flight Watch', async () => {
   assert.equal(k(fl(), { aml: [{ st: 'shop' }] }), 'ac3'); assert.equal(k(fl(), { aml: [{ st: 'hil', due: '2025-01-01' }] }), 'ac2'); assert.equal(k(fl(), { aml: [{ st: 'hil', due: '2027-01-01' }] }), 'ac1');
   assert.equal(k(fl({ gs: 0, rem: 530, ete: '' }, { std: now - 2e6, out: 0 })), 'late2'); assert.equal(k(fl({ gs: 5, rem: 2, ete: '' }, { on: 1, out: 0, fuel: 900 })), ''); // landed
 });
+
+test('keeps booked times, delay code and planned fuel, and shows a pilot the own records only', async t => {
+  const { default: w, amlTick: tick } = await import('./worker.mjs?reports'), now = Date.UTC(2026, 11, 27, 9), iso = m => new Date(now + m * 6e4).toISOString(); t.mock.timers.enable({ apis: ['Date'], now });
+  const pir = (id, by) => ({ id, pilot_id: by, aircraft_id: 1, departure_airport_id: 5, arrival_airport_id: 6, callsign: 'GIA41' + id, status: 'accepted', off_blocks_time: iso(-140), landing_time: iso(-30), on_blocks_time: iso(-25), created_at: iso(-20), fuel_used: 5200, landing_rate: -150, landing_g: 1.2, points: 100 }), l = [pir(1, 8), pir(2, 9)];
+  t.mock.method(globalThis, 'fetch', async (u, o = {}) => {
+    const p = String(u).replace(/^https:\/\/vamsys\.io(\/api\/v3\/operations)?/, ''); if (p === '/oauth/token') return Response.json({ access_token: 'k', expires_in: 86400 }); if (p.endsWith('/pilot/profile')) return Response.json({ data: { username: o.headers.Authorization.split('-')[1] } });
+    const one = /^\/pireps\/(\d+)(\/.*)?$/.exec(p); if (one) return Response.json({ data: one[2] ? [] : { ...l[one[1] - 1], booking: { departure_time: iso(-160), estimated_arrival_time: iso(-30) }, comments: [{ comment: 'staff only' }] } }); if (p.startsWith('/pireps')) return Response.json({ data: l });
+    return Response.json({ data: p.startsWith('/pilots') ? [{ id: 8, username: 'IJV0008', name: 'A' }, { id: 9, username: 'IJV0009', name: 'B' }] : p === '/airports/5' ? { icao: 'WADD' } : p.startsWith('/airports') ? { icao: 'WIII' } : p.startsWith('/fleet?') ? [{ id: 7, code: 'B738' }] : [{ id: 1, registration: 'PK-GNR' }] });
+  });
+  let file = null; const aml = { e: 'x', n: 0, seq: {}, p: {} }, book = { 1: { f: { rep: { dc: '15' } }, o: { to: { icao: 'WIII' }, perf: 5, f: { trip: 5000, taxi: 200 } } }, 2: { f: {}, o: { to: { icao: 'WARR' }, perf: 5, f: { trip: 5000, taxi: 200 } } } };
+  const env = { VAMSYS_OPS_ID: '1', VAMSYS_OPS_SECRET: 's', AML: { get: async () => aml, put: async () => { }, late() { } }, LOGBOOK: { has: async i => !!book[i], get: async i => book[i], put: async () => { }, ids: async () => [1, 2] }, SAFETY: { get: async () => file, put: async d => { file = d; } }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } };
+  const ask = async (id, q) => { const r = await w.fetch(new Request('http://efb/api/safety' + q, { headers: { Authorization: 'Bearer repkey-' + id } }), env); return [r.status, await r.json()]; };
+  await tick(env); await new Promise(f => setTimeout(f, 80)); const { std, sta, dc, pf } = file.r[1]; assert.deepEqual([std, sta, dc, pf, file.r[2].pf], [now - 160 * 6e4, now - 30 * 6e4, '15', [5000, 200, 5], undefined]); // no planned fuel after a diversion
+  file.w[1] = { hard: { by: 'IJV0001', at: 5, note: 'secret' } }; const m = (await ask('IJV0008', '?mine=1&pilot=IJV0009'))[1]; assert.deepEqual(m.rows.map(r => r.id), [1]); assert.deepEqual((await ask('IJV0008', '?mine=1&id=1'))[1].w, { hard: { at: 5 } }); assert.deepEqual((await ask('IJV0008', '?mine=1&raw=1'))[1].d.notes, []);
+  assert.deepEqual([(await ask('IJV0008', ''))[0], (await ask('IJV0008', '?mine=1&id=2'))[0], (await ask('IJV0008', '?mine=1&raw=2'))[0], (await ask('', '?mine=1'))[0]], [403, 404, 404, 403]); assert.equal((await ask('IJV0001', ''))[1].rows.length, 2);
+});

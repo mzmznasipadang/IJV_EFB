@@ -302,9 +302,13 @@ async function logMatch(env, d, id) {
   }
   return hit;
 }
+const planOf = (e, to) => { // what the reports of OCC need from a flight with the EFB: delay code; trip fuel, taxi fuel and fuel bias of the OFP, not after a diversion
+  const f = e?.o?.f, n = v => Number.isFinite(+v) ? +v : 0; return !e?.f || !f ? {} : { dc: String(e.f.rep?.dc || '').slice(0, 4), ...(n(f.trip) > 0 && (!to || !e.o.to?.icao || e.o.to.icao === to) && { pf: [n(f.trip), n(f.taxi), n(e.o.perf)] }) };
+};
 async function logKeep(env, d, id, i) { // writes the flight into the logbook, when it has a PIREP
   let f; try { f = JSON.parse(d.k['f:' + i]?.[1] || 'null'); } catch (e) { return; } const o = d.k['o:' + i]?.[1]; if (!f?.pirep || !o) return; const old = await env.LOGBOOK.get(f.pirep.id); if (old && old.id !== id) return;
-  const hold = old?.hold || await amlRead(env, p => p.reg === f.reg && p.fid !== f.id && ['hil', 'review', 'shop'].includes(p.st)); await env.LOGBOOK.put(f.pirep.id, { v: 1, id, at: Date.now(), f, o: JSON.parse(o), hold });
+  const hold = old?.hold || await amlRead(env, p => p.reg === f.reg && p.fid !== f.id && ['hil', 'review', 'shop'].includes(p.st)); const e = { v: 1, id, at: Date.now(), f, o: JSON.parse(o), hold }; await env.LOGBOOK.put(f.pirep.id, e);
+  if (env.SAFETY) await safUse(env, d => { const r = d.r[f.pirep.id], x = r && planOf(e, r.to); if (!r || Object.keys(x).every(k => JSON.stringify(x[k]) === JSON.stringify(r[k]))) return false; Object.assign(r, x); return true; }).catch(e => console.error('reports', e.message)); // the delay code can come after the PIREP
 }
 const amlRead = (env, ok) => { let l = []; if (!env.AML) return l; const r = amlJob.then(async () => { const d = await env.AML.get(); if (d) l = Object.values(d.p).map(x => x[1]).filter(ok).map(p => structuredClone(p)); await env.AML.put(d, false); return l; }); amlJob = r.catch(() => { }); return r; };
 // GET: log = one flight of the logbook, for staff and its pilot; otherwise for staff the newest PIREPs of all pilots, or those of the IJV ID in pilot. kept = briefing package and AML are there, more = ask again
@@ -325,7 +329,7 @@ async function logbook(req, env, url) {
 }
 // FOQA, first called Safety Suite (user, 2026-12-27): one record per PIREP, worked out here from the ACARS data in vAMSYS (position reports, touchdowns, events), for staff only (OM-A 25.4). vAMSYS gives the data, not the verdict.
 // env.SAFETY keeps { r: { PIREP: record }, w: { PIREP: { finding: { by, at, note } } }, done }; w = findings taken back by staff, they do not count for the grade. SAFV goes up when the rules change: all records are then worked out again.
-const SAFV = 3, SAF0 = Date.UTC(2025, 11, 1), FTM = .3048, HARDG = 1.8; // HARDG = AMLHARD in gia/js/amldb.js
+const SAFV = 4, SAF0 = Date.UTC(2025, 11, 1), FTM = .3048, HARDG = 1.8; // HARDG = AMLHARD in gia/js/amldb.js
 export const AP = { sink: 1000, tol: 100, ias: 20, spd: 25, lo: 2.2, hi: 4, trk: 5 }; // OM-A 11.6.1 as far as the data shows it. tol = accuracy of the position reports, ias = VREF to VREF + 20 as change of airspeed, spd = the same for ground speed with 5 kt for wind when there is no airspeed, lo to hi = descent angle
 const SQ = new Map(); let safJob = Promise.resolve(), safBusy = false, safBack = { c: '', end: false }, safErr = '';
 const arr = x => Array.isArray(x) ? x : x && typeof x === 'object' ? Object.values(x) : [], numOf = x => x === null || x === '' || x === undefined || !Number.isFinite(+x) ? null : +x;
@@ -416,8 +420,8 @@ export async function safStep(env, rows, n = 24) { // the newest PIREPs first, t
       let d = r, pos = []; if (!(r.no > 4)) try { d = { ...r, ...(await opsGet(env, '/pireps/' + r.id)).data }; const j = await opsGet(env, `/pireps/${r.id}/position-reports`); pos = Array.isArray(j) ? j : j.data; } catch (e) { if (/^status 5/.test(e.message)) e.one = true; if (e.message !== 'status 404') throw e; } // after five tries without the details
       try { await work(r, d, pos); } catch (e) { e.one = true; throw e; }
     }, work = async (r, d, pos) => {
-      const ap = safApproach(pos, d), plan = env.LOGBOOK && await env.LOGBOOK.has(r.id) ? (await env.LOGBOOK.get(r.id))?.o : null, a = i => P.ap.get(i)?.icao || '', ac = P.ac.get(r.aircraft_id);
-      const f = safFind(d, ap, plan); out.push({ v: SAFV, ...(now - msOf(r.created_at) < 9e5 && { e: 1 }), id: r.id, by: users.get(r.pilot_id) || '', cs: r.callsign || r.flight_number || '', reg: ac?.reg || '', ty: ac?.type || '', from: a(r.departure_airport_id), to: a(r.arrival_airport_id), out: msOf(r.off_blocks_time || r.departure_time || r.created_at), off: msOf(r.departure_time), on: msOf(r.landing_time), in: msOf(r.on_blocks_time || r.landing_time || r.created_at), air: r.flight_length || 0, fu: r.fuel_used || 0, fpm: r.landing_rate ?? null, g: r.landing_g ?? null, st: d.status || '', pts: d.points || 0, bon: d.bonus_sum || 0, net: r.network || '', ap: ap || { s: 'na', p: [], c: [] }, ...f, ev: safEvt(pos, d, ap, f) }); SQ.delete(r.id);
+      const ap = safApproach(pos, d), log = env.LOGBOOK && await env.LOGBOOK.has(r.id) ? await env.LOGBOOK.get(r.id) : null, plan = log?.o || null, bk = d.booking || {}, a = i => P.ap.get(i)?.icao || '', ac = P.ac.get(r.aircraft_id);
+      const f = safFind(d, ap, plan); out.push({ v: SAFV, ...(now - msOf(r.created_at) < 9e5 && { e: 1 }), id: r.id, by: users.get(r.pilot_id) || '', cs: r.callsign || r.flight_number || '', reg: ac?.reg || '', ty: ac?.type || '', from: a(r.departure_airport_id), to: a(r.arrival_airport_id), out: msOf(r.off_blocks_time || r.departure_time || r.created_at), off: msOf(r.departure_time), on: msOf(r.landing_time), in: msOf(r.on_blocks_time || r.landing_time || r.created_at), air: r.flight_length || 0, fu: r.fuel_used || 0, std: msOf(bk.departure_time) || log?.f?.std || 0, sta: msOf(bk.arrival_time || bk.estimated_arrival_time) || log?.f?.sta || 0, ...planOf(log, a(r.arrival_airport_id)), fpm: r.landing_rate ?? null, g: r.landing_g ?? null, st: d.status || '', pts: d.points || 0, bon: d.bonus_sum || 0, net: r.network || '', ap: ap || { s: 'na', p: [], c: [] }, ...f, ev: safEvt(pos, d, ap, f) }); SQ.delete(r.id);
     };
     let err = ''; for (let i = 0; i < l.length; i += 3) { // three at a time; a PIREP that cannot be read (one) does not hold up the others
       const x = await Promise.allSettled(l.slice(i, i + 3).map(one)); let all = null; x.forEach((q, k) => { const e = q.reason; if (!e) return; if (e.one) { const r = l[i + k]; r.no = (r.no || 0) + 1; err = e.message; console.error('safety: PIREP', r.id, e.message); } else all = e; });
@@ -427,23 +431,24 @@ export async function safStep(env, rows, n = 24) { // the newest PIREPs first, t
   } catch (e) { safErr = e.message; console.error('safety', e.message); }
   try { await keep(); } catch (e) { console.error('safety: not saved', e.message); } finally { safBusy = false; }
 }
-// GET: q = quarter such as 2026-4, or the last months such as 6m and 12m; pilot = only this IJV ID; the records without the details; id = one record; raw = what vAMSYS holds for one PIREP. POST { id, k, note }: takes a finding back or, without a note, puts it in force again
+// GET: q = quarter such as 2026-4, or the last months such as 6m and 12m; pilot = only this IJV ID; the records without the details; id = one record; raw = what vAMSYS holds for one PIREP; mine = My FOQA, for every signed-in pilot, the own PIREPs only, without the notes of staff. POST { id, k, note }: takes a finding back or, without a note, puts it in force again
 const safQ = ms => { const d = new Date(ms); return d.getUTCFullYear() + '-' + (Math.floor(d.getUTCMonth() / 3) + 1); };
 const safIn = q => { if (!/^(6|12)m$/.test(q)) return ms => safQ(ms) === q; const d = new Date(); d.setUTCMonth(d.getUTCMonth() - parseInt(q)); return ms => ms >= +d; };
 async function safety(req, env, url) {
   if (!env.SAFETY || !env.VAMSYS_OPS_ID || !env.VAMSYS_OPS_SECRET) return stop(503, 'not set up'); const send = o => json(JSON.stringify(o), 200, 'no-store'), id = url.searchParams.get('id'), raw = url.searchParams.get('raw'), num = x => /^\d{1,12}$/.test(x); let out;
   try {
-    const who = await pilot(req, env); if (!who.ok) return stop(403, 'staff only');
+    const who = await pilot(req, env), mine = req.method === 'GET' && url.searchParams.has('mine'); if (!who.id || !who.ok && !mine) return stop(403, 'staff only');
+    if (mine && (id || raw)) { let own = false; await safUse(env, d => { own = d.r[id || raw]?.by === who.id; return false; }); if (!own) return stop(404, 'unknown'); }
     if (req.method === 'POST') {
       const b = await req.json().catch(() => null), note = String(b?.note || '').replace(/\s+/g, ' ').trim().slice(0, 300); if (!num(String(b?.id))) return stop(400, 'bad request');
       await safUse(env, d => { const r = d.r[b.id]; if (!r?.fi.some(f => f.k === b.k)) return false; const w = d.w[b.id] ??= {}; if (note) w[b.k] = { by: who.id, at: Date.now(), note }; else delete w[b.k]; if (!Object.keys(w).length) delete d.w[b.id]; out = { w: d.w[b.id] || {} }; return true; }); return out ? send(out) : stop(404, 'unknown');
     }
     if (raw) { if (!num(raw)) return stop(400, 'bad request'); const [x, j] = await Promise.all([opsGet(env, '/pireps/' + raw), opsGet(env, `/pireps/${raw}/position-reports`).catch(e => { if (e.message !== 'status 404') throw e; return []; })]), d = x.data || {}, b = d.booking || {}, t = d.route || {}; return send({ pirep_data: d.pirep_data, log: arr(d.log).slice(-3000),
       pos: arr(Array.isArray(j) ? j : j.data).map(p => [Math.round(msOf(p.created_at) / 1000), +p.latitude, +p.longitude, +p.altitude || 0, +p.groundspeed || 0, +p.phase || 0]).filter(p => p[0] && Number.isFinite(p[1]) && Number.isFinite(p[2])).sort((a, c) => a[0] - c[0]),
-      d: { no: d.flight_number, net: d.network, type: d.booking_type || d.type, dist: d.flight_distance, fuel: d.fuel_used, cred: d.credited_time, sim: d.simulator_version, acars: d.acars_version, std: b.departure_time, sta: b.arrival_time || b.estimated_arrival_time, pax: b.passengers, cargo: b.cargo, ci: b.cost_index || t.cost_index, fl: b.altitude || t.altitude, route: b.user_route || t.route, notes: arr(d.comments).map(c => ({ by: c.hide_name ? '' : c.commenter_name, at: c.created_at, t: String(c.comment || '').slice(0, 2000) })) } }); }
+      d: { no: d.flight_number, net: d.network, type: d.booking_type || d.type, dist: d.flight_distance, fuel: d.fuel_used, cred: d.credited_time, sim: d.simulator_version, acars: d.acars_version, std: b.departure_time, sta: b.arrival_time || b.estimated_arrival_time, pax: b.passengers, cargo: b.cargo, ci: b.cost_index || t.cost_index, fl: b.altitude || t.altitude, route: b.user_route || t.route, notes: mine ? [] : arr(d.comments).map(c => ({ by: c.hide_name ? '' : c.commenter_name, at: c.created_at, t: String(c.comment || '').slice(0, 2000) })) } }); }
     if (!names.size) await usersNeed(env, [0]); const name = r => ({ name: names.get(r.by) || '', fi: r.fi.filter(f => !spd10(f.k)), ...(r.ev && { ev: r.ev.filter(e => e[0] !== 's10') }) }); // records from before 2026-12-27 may still hold the speed below 10,000 ft
-    if (id) { await safUse(env, d => { const r = d.r[id]; if (r) out = { ...structuredClone(r), ...name(r), w: { ...d.w[id] } }; return false; }); if (!out) return stop(404, 'unknown'); return send({ ...out, kept: !!env.LOGBOOK && await env.LOGBOOK.has(+id) }); }
-    const q = url.searchParams.get('q') || safQ(Date.now()), one = url.searchParams.get('pilot'), inQ = safIn(q), kept = new Set(await env.LOGBOOK?.ids?.() || []);
+    if (id) { await safUse(env, d => { const r = d.r[id]; if (r) out = { ...structuredClone(r), ...name(r), w: mine ? Object.fromEntries(Object.entries(d.w[id] || {}).map(([k, x]) => [k, { at: x.at }])) : { ...d.w[id] } }; return false; }); if (!out) return stop(404, 'unknown'); return send({ ...out, kept: !!env.LOGBOOK && await env.LOGBOOK.has(+id) }); }
+    const q = url.searchParams.get('q') || safQ(Date.now()), one = mine ? who.id : url.searchParams.get('pilot'), inQ = safIn(q), kept = new Set(await env.LOGBOOK?.ids?.() || []);
     await safUse(env, d => { const l = Object.values(d.r); out = { q, qs: [...new Set([safQ(Date.now()), ...l.map(r => safQ(r.in))])].filter(q => Date.UTC(q.slice(0, 4), (q.slice(5) - 1) * 3) >= SAF0).sort().reverse(), lim: EVL, left: SQ.size, end: safBack.end, err: safErr, rows: l.filter(r => inQ(r.in) && (!one || r.by === one)).sort((a, b) => b.in - a.in).map(({ ap, sc, bo, v, ...r }) => ({ ...r, ...name(r), kept: kept.has(r.id), ap: ap.s, w: Object.keys(d.w[r.id] || {}) })) }; return false; });
     return send(out);
   } catch (e) { console.error('safety', e.message); return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }

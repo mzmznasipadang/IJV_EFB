@@ -73,8 +73,7 @@ const omPilot = f => esc(f.name) + (f.rank ? ', ' + esc(f.rank) : '');
 function omPage() {
   return `<div class="omw"><div id="om" tabindex="0" role="application" aria-label="Map of the active flights. Arrow keys move, plus and minus zoom. The same flights are in the list below."><div class="omt"></div><div class="ms"></div><div class="mr"></div><svg aria-hidden="true"><g class="omx"></g><g class="oml"></g><g class="omg"></g></svg><div class="omh" hidden></div>
 <div class="ol">${OM_LAYERS.map(([k, t]) => `<button data-a="omLayer" data-k="${k}" aria-pressed="${layerOn(k)}">${t}</button>`).join('')}<button data-a="omLayer" data-k="light" aria-pressed="${omLight()}">Light</button><div class="sb2" hidden>${sigBar('now')}</div><div class="onw"><button class="ome" data-a="omEmg" role="alert" hidden></button><div class="omn" role="status"></div></div></div><div class="omk" hidden></div><div class="mx" hidden></div>
-<div class="omz"><button data-a="omZoom" data-k="1" aria-label="Zoom in">+</button><button data-a="omZoom" data-k="-1" aria-label="Zoom out">−</button><button data-a="omZoom" data-k="0" aria-label="Show all flights">⤢</button></div><div class="omc">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors<span class="ma"></span></div></div><aside id="omp" aria-label="Selected flight" hidden></aside></div>
-<div class="card" id="omf"></div>`;
+<div class="omz"><button data-a="omZoom" data-k="1" aria-label="Zoom in">+</button><button data-a="omZoom" data-k="-1" aria-label="Zoom out">−</button><button data-a="omZoom" data-k="0" aria-label="Show all flights">⤢</button></div><div class="omc">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors<span class="ma"></span></div></div><aside id="omp" aria-label="Selected flight" hidden></aside></div>`;
 }
 let omDraw = () => { };
 function omMount() {
@@ -158,7 +157,6 @@ function omMount() {
 function omShow() { // everything that follows the flights; the text being typed is left alone
   if (!omOpen()) return; const n = $('.omn'); n.hidden = !(OM.sample || OM.err || OM.at && !OM.l.length); n.className = 'omn' + (OM.sample ? ' smp' : ''); n.textContent = OM.err || (OM.sample ? 'SAMPLE FLIGHTS – NOT REAL' : 'No active flights at the moment');
   const em = OM.l.filter(omEm), et = em.map(f => `${f.cs} squawks ${f.sq} · ${omEm(f)}`).join('   '), eb = $('.ome'); if (OM.em !== et || eb.hidden !== !et || !eb.textContent) { OM.em = et; eb.hidden = !et; eb.textContent = et; }
-  $('#omf').innerHTML = `<div class="omb"><h2>${OM.l.length} ${OM.sample ? 'sample' : 'live'} flight${OM.l.length === 1 ? '' : 's'}</h2><span>${OM.at ? 'Updated ' + hm(OM.at) + ' UTC' + (OM.sqe ? ' · no squawk from ' + OM.sqe : '') : 'Loading…'}</span><button class="btn s" data-a="omLoad">Update</button></div>${OM.l.length ? `<div class="tw"><table><thead><tr><th>Callsign</th><th>Pilot</th><th>From</th><th>To</th><th>Aircraft</th><th>Time left</th><th>Distance left</th><th>Status</th><th>Squawk</th><th>Network</th></tr></thead><tbody>${[...OM.l].sort((a, b) => !!omEm(b) - !!omEm(a) || a.cs.localeCompare(b.cs)).map(f => { const k = f.dist > 0 && f.rem != null ? Math.max(0, Math.min(100, 100 - f.rem / f.dist * 100)) : 0; return `<tr data-a="omPick" data-k="${esc(f.id)}" class="${f.id === OM.sel ? 'on ' : ''}${omEm(f) ? 'em' : ''}" style="--k:${k.toFixed(0)}%"><td><button>${esc(f.cs)}</button>${txMark(txUn(f.cs))}</td><td>${omPilot(f)}</td><td>${esc(f.from.icao)}</td><td>${esc(f.to.icao)}</td><td>${esc(f.type)}<small>${esc(f.reg)}</small></td><td>${esc(f.ete) || '–'}</td><td>${f.rem == null ? '–' : omNum(f.rem) + ' NM'}</td><td>${esc(f.phase) || '–'}</td><td>${esc(f.sq) || '–'}${omEm(f) ? `<small>${omEm(f)}</small>` : ''}</td><td>${esc(f.net) || '–'}</td></tr>`; }).join('')}</tbody></table></div>` : ''}`;
   omInfo(); omDraw(); fwShow();
 }
 
@@ -201,8 +199,9 @@ async function omPoll() { // telexes of the pilots; the server decides when Hopp
   try { const j = await txApi('?st=' + encodeURIComponent(station())); if (!OM.poll) return; txMerge(j.data); OM.ls = j.ls || []; lsLog(); OM.polled = j.at; OM.perr = j.err; } catch (e) { OM.perr = e.message; }
   txState(); if (OM.poll) OM.poll = setTimeout(omPoll, 30000); // 0 = signed out while waiting for the answer
 }
+const txBeep = (l = [[880, 0], [1175, .18]]) => { try { const a = txAlert.a ??= new AudioContext(); a.resume(); l.forEach(([f, t]) => { const o = a.createOscillator(), g = a.createGain(), s = a.currentTime + t; o.frequency.value = f; g.gain.setValueAtTime(.0001, s); g.gain.exponentialRampToValueAtTime(.2, s + .02); g.gain.exponentialRampToValueAtTime(.0001, s + .3); o.connect(g).connect(a.destination); o.start(s); o.stop(s + .32); }); } catch (e) { /* no sound in this browser */ } };
 function txAlert(m) { // sound, and a notification of the computer when the page is not in front
-  try { const a = txAlert.a ??= new AudioContext(); a.resume(); [[880, 0], [1175, .18]].forEach(([f, t]) => { const o = a.createOscillator(), g = a.createGain(), s = a.currentTime + t; o.frequency.value = f; g.gain.setValueAtTime(.0001, s); g.gain.exponentialRampToValueAtTime(.2, s + .02); g.gain.exponentialRampToValueAtTime(.0001, s + .3); o.connect(g).connect(a.destination); o.start(s); o.stop(s + .32); }); } catch (e) { /* no sound in this browser */ }
+  txBeep();
   if (document.hidden && window.Notification?.permission === 'granted') try { const n = new Notification('Telex from ' + m.cs, { body: m.text, tag: 'ijv-telex-' + m.cs, icon: 'img/favicon.png' }); n.onclick = () => { window.focus(); n.close(); STAFF_ACT.txGo({ dataset: { k: m.cs } }); }; } catch (e) { /* phones allow it for installed pages only */ }
 }
 const txListen = () => { if (!OM.poll && txOn()) OM.poll = setTimeout(omPoll, 500); txHome(); };
@@ -210,21 +209,19 @@ function txHome() { // line below the staff icons
   const e = $('#txh'); if (!e) return; e.hidden = !isStaff() || !H.src; e.classList.toggle('bad', standby() && !!OM.perr);
   e.textContent = H.how !== 'va' ? 'Telex works in the online EFB only.' : !standby() ? 'Telex standby is off. Switch it on in Settings.' : OM.perr ? 'Telex is not received. ' + OM.perr : `Telex standby as ${station()}` + (OM.polled ? `, last check ${hm(OM.polled)}Z` : '');
 }
-const txSettings = () => !isStaff() ? '' : `<button class="row lk" data-a="standby" aria-pressed="${standby()}"><span>Telex standby</span><em>${standby() ? 'On' : 'Off'}</em></button>${window.Notification ? `<button class="row lk" data-a="txAsk"><span>Notifications of this computer</span><em>${{ granted: 'Allowed', denied: 'Blocked in the browser' }[Notification.permission] || 'Allow'}</em></button>` : ''}`;
+const txSettings = () => !isStaff() ? '' : `<button class="row lk" data-a="standby" aria-pressed="${standby()}"><span>Telex standby</span><em>${standby() ? 'On' : 'Off'}</em></button><button class="row lk" data-a="fwSet" aria-pressed="${fwOn()}"><span>Flight Watch alarm</span><em>${fwOn() ? 'On' : 'Off'}</em></button>${window.Notification ? `<button class="row lk" data-a="txAsk"><span>Notifications of this computer</span><em>${{ granted: 'Allowed', denied: 'Blocked in the browser' }[Notification.permission] || 'Allow'}</em></button>` : ''}`;
 
 // ---- telex page: all conversations of the last 24 hours. A new telex shows on every page: banner, number on the tab, on the OCC icon and in the title of the window
-const txUn = cs => TX.filter(m => !m.out && !m.seen && (!cs || m.cs === cs)).length, txMark = n => n ? `<span class="bdg" title="New telex">${n}</span>` : '';
-// tabs of the page: ACARS = conversations, Loadsheet = log of the load sheets that the server sends by itself (user, 2026-12-26)
-const txTabs = () => `<nav class="txn" aria-label="Telex">${[['', 'ACARS'], ['/loadsheet', 'Loadsheet']].map(([k, t]) => `<button class="${k === (OM.tab || '') ? 'on' : ''}" data-a="stGo" data-k="occ/telex${k}"${k === (OM.tab || '') ? ' aria-current="page"' : ''}>${t}</button>`).join('')}</nav>`;
+const txUn = cs => TX.filter(m => !m.out && !m.seen && (!cs || m.cs === cs)).length, txMark = (n, s = 'New telex') => n ? `<span class="bdg" title="${s}">${n}</span>` : '';
 const LSST = { wait: 'Waiting', sent: 'Sent', late: 'Not sent', err: 'Not sent', off: 'Cancelled' };
 function lsLog() {
   const e = $('#lsl'); if (!e) return; const l = [...OM.ls || []].reverse();
   e.innerHTML = l.length ? `<div class="lsw"><table><thead><tr><th>Status</th><th>Call sign</th><th>Signed</th><th>Sent</th><th>Message</th></tr></thead><tbody>${l.map(m => `<tr><td><b class="ls-${esc(m.st)}">${LSST[m.st] || ''}</b>${m.why ? `<small>${esc(m.why)}</small>` : ''}</td><td><b>${esc(m.cs)}</b><small>${esc(m.by)}</small></td><td>${hm(m.made)} UTC</td><td>${m.sent ? `${hm(m.sent)} UTC<small>${esc(m.net)}</small>` : '–'}</td><td><pre>${esc(m.text)}</pre></td></tr>`).join('')}</tbody></table></div>` : `<p>${H.how !== 'va' ? 'The log works in the online EFB only.' : OM.polled ? 'No load sheets in the last 24 hours. A load sheet appears here when a pilot has signed it in vGIA.' : 'Loading…'}</p>`;
 }
-const txPage = () => OM.tab ? txTabs() + '<section class="card"><h2>Loadsheets</h2><div id="lsl"></div><p>Load sheets of the last 24 hours. The server sends them 30 to 50 seconds after the pilot has signed.</p></section>' : txTabs() + '<div class="txw"><section class="card"><h2>Messages</h2><div id="txl"></div><p id="txs" role="status"></p></section><section class="card" id="txt"></section></div>';
+const txPage = () => OM.tab ? '<section class="card"><h2>Loadsheets</h2><div id="lsl"></div><p>Load sheets of the last 24 hours. The server sends them 30 to 50 seconds after the pilot has signed.</p></section>' : '<div class="txw"><section class="card"><h2>Messages</h2><div id="txl"></div><p id="txs" role="status"></p></section><section class="card" id="txt"></section></div>';
 function txList() {
   const e = $('#txl'); if (!e) return; const l = new Map(); for (const m of TX) l.set(m.cs, m);
-  e.innerHTML = l.size ? [...l].sort((a, b) => b[1].at - a[1].at).map(([cs, m]) => `<button data-a="txPick" data-k="${esc(cs)}"${cs === OM.to ? ' class="on" aria-current="true"' : ''}><b>${esc(cs)}${txMark(txUn(cs))}</b><small>${hm(m.at)} UTC</small><span>${m.out ? (m.by && m.by !== ijvId() ? esc(m.by) : 'You') + ': ' : ''}${esc(m.text)}</span></button>`).join('') : '<p>No messages in the last 24 hours. Use New telex, or select a flight on the Live Map.</p>';
+  e.innerHTML = l.size ? [...l].sort((a, b) => b[1].at - a[1].at).map(([cs, m]) => `<button data-a="txPick" data-k="${esc(cs)}"${cs === OM.to ? ' class="on" aria-current="true"' : ''}><b>${esc(cs)}${txMark(txUn(cs))}</b><small>${hm(m.at)} UTC</small><span>${m.out ? (m.by && m.by !== ijvId() ? esc(m.by) : 'You') + ': ' : ''}${esc(m.text)}</span></button>`).join('') : '<p>No messages in the last 24 hours. Use New telex, or press Telex on a flight in Flight Watch.</p>';
 }
 function txThread() { // the same form as in the panel of the map
   const e = $('#txt'); txList(); lsLog(); txState(); if (!e) return; const f = OM.l.find(x => x.cs === OM.to);
@@ -237,7 +234,8 @@ function txSeen() { // read = the conversation is open on the screen
 }
 function txShow() {
   const n = isStaff() ? txUn() : 0, m = n && TX.filter(x => !x.out && !x.seen).at(-1); txList();
-  document.querySelectorAll('.stb [data-k="occ/telex"],.app[data-a=occ]').forEach(e => { e.querySelector('.bdg')?.remove(); e.insertAdjacentHTML('beforeend', txMark(n)); }); document.title = (n ? `(${n}) ` : '') + 'IJV EFB';
+  const u = isStaff() ? fwUrg().length : 0, put = (q, h) => document.querySelectorAll(q).forEach(e => { e.querySelector('.bdg')?.remove(); e.insertAdjacentHTML('beforeend', h); });
+  put('.stb [data-k="occ/telex"]', txMark(n)); put('.stb [data-k="occ"]', txMark(u, 'Urgent flights')); put('.app[data-a=occ]', txMark(n + u, 'New telexes and urgent flights')); document.title = (n + u ? `(${n + u}) ` : '') + 'IJV EFB';
   let b = $('#txb'); if (!b) { b = document.createElement('div'); b.id = 'txb'; b.setAttribute('role', 'alert'); document.body.append(b); }
   b.hidden = !m || m.at <= OM.hid; b.innerHTML = b.hidden ? '' : `<div><b>Telex from ${esc(m.cs)}</b><small>${hm(m.at)} UTC${n > 1 ? ` · ${n} new` : ''}</small><p>${esc(m.text)}</p></div><button data-a="txGo" data-k="${esc(m.cs)}">Open</button><button data-a="txHide" aria-label="Close">×</button>`;
 }
