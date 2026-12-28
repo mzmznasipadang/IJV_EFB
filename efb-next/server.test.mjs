@@ -618,3 +618,34 @@ test('shows one stabiliser trim on the load sheet, the calculator and the data c
   const f = { type: 'B77W', ls: { cg: '25' }, tk: { res: { flap: 15, trim: 4.5, in: { r: 0, w: 27e4 } } } }, a = c.t(f); f.ls.cg = '31'; assert.ok(+c.t(f) < +a); f.ls.trim = '4.7'; assert.equal(c.t(f), '4.7'); f.ls = { cg: '' }; f.tk = {}; assert.equal(c.t(f), '');
   for (const n of ['b738', 'b777', 'b738card']) assert.ok(!/R\??\.trim\.toFixed/.test(src(n)), n); // never the value kept from the calculation
 });
+
+// a flight along the equator, one waypoint every 15 min at 480 kt, FL350, trip fuel 1000 kg per waypoint
+const navFlight = (h, off) => {
+  const n = h * 4, mid = 120 / 60, wps = Array.from({ length: n }, (_, i) => ({ id: i === n - 1 ? 'WADD' : i === 0 ? 'TOC' : i === n - 2 ? 'TOD' : 'P' + (i + 1), lat: 0, lon: (i + 1) * mid, ttot: (i + 1) * 900, rem: 3000 + (n - 1 - i) * 1000, fl: 350 }));
+  const pos = Array.from({ length: h * 360 + 1 }, (_, i) => { const m = i / 6, e = h * 60; return { created_at: new Date(off + m * 6e4).toISOString(), latitude: 0, longitude: m / 15 * mid, altitude: Math.round(Math.min(35020, m * 2400, (e - m) * 2400)), groundspeed: 480, phase: 6 }; });
+  return { pos, d: { departure_time: new Date(off).toISOString(), landing_time: new Date(off + h * 36e5).toISOString(), pirep_data: { takeoffs: [{ fuel: 3000 + n * 1000 + 500, fuel_unit: 'kg' }], landings: [{ fuel: 3500, fuel_unit: 'kg' }] } }, log: { o: { wps, to: { icao: 'WADD' }, f: { tkof: 3000 + n * 1000, trip: n * 1000 } }, f: { fuel: {} } } };
+};
+test('makes the automatic Nav Log from ACARS in the intervals of the user', async () => {
+  const { navAuto } = await import('./worker.mjs'), off = Date.UTC(2026, 11, 29, 1), run = h => { const x = navFlight(h, off); return navAuto(x.pos, x.d, x.log); }, gap = l => l.slice(1).map((x, i) => (x.t - l[i].t) / 6e4), m = l => l.map(x => [x.k || '', x.w || '', Math.round((x.t - off) / 6e4)]);
+  assert.deepEqual(run(.75).map(x => x.k), ['Airborne', 'TOC', 'TOD', 'Landed']); assert.ok(Math.max(...gap(run(1.5))) <= 60); assert.ok(Math.max(...gap(run(2.5))) <= 46, String(gap(run(2.5)))); assert.ok(Math.max(...gap(run(5))) <= 31);
+  const a = run(5); assert.deepEqual(m(a).filter(x => !x[0]).slice(0, 3), [['', 'P2', 30], ['', 'P4', 60], ['', 'P6', 90]]); assert.ok(a.every((x, i) => !i || x.fob < a[i - 1].fob)); const p4 = a.find(x => x.w === 'P4'); assert.deepEqual([p4.fl, p4.fob, a[0].fob, a.at(-1).fob, a.at(-1).i], [350, 19500, 23500, 3500, 19]);
+  const x = navFlight(3.5, off), y = navAuto(x.pos, { ...x.d, pirep_data: {} }, null); assert.ok(y.length > 6 && y.every(r => r.fob === null && r.fl !== null)); // without the EFB and without fuel in ACARS: nothing is made up
+  assert.equal(navAuto([], x.d, x.log), undefined);
+});
+test('gives the bonus only for a Nav Log with an entry at least every hour', async () => {
+  const { navMiss, navBonus } = (await import('./gia/js/navlog.js')).default, off = Date.UTC(2026, 11, 29, 1), { wps } = navFlight(3, off).log.o, f = (l, x) => ({ std: off, t: { off, on: off + 108e5 }, log: Object.fromEntries(l.map(i => [i, { ata: off + (i + 1) * 9e5, afob: '9 000', fl: 'FL350' }])), ...x });
+  assert.equal(navMiss(f([3, 7]), wps), ''); assert.deepEqual(navBonus(f([3, 7], { aml: { sign: { name: 'x' } } }), wps), [500, 500]); assert.match(navMiss(f([]), wps), /not filled/); assert.match(navMiss(f([3]), wps), /0200 to 0400/); assert.match(navMiss(f([4, 7]), wps), /0100 to 0215/); assert.match(navMiss(f([3, 6]), wps), /0245 to 0400/);
+  const g = f([3, 7]); delete g.log[7].fl; assert.match(navMiss(g, wps), /P8 is not complete/); assert.equal(navMiss(f([3, 7, 11]), wps), ''); assert.deepEqual(navBonus(f([]), wps), [0, 0]); assert.equal(navBonus(f([3, 7], { std: off - 864e5 }), wps), null);
+  const far = [wps[3], wps[9], wps[11]], l = { std: off, t: { off, on: off + 108e5 }, log: { 0: { ata: off + 36e5, afob: 9000, fl: 350 }, 1: { ata: off + 9e6, afob: 5000, fl: 350 } } }; assert.equal(navMiss(l, far), ''); // no waypoint in between
+});
+test('writes the automatic Nav Log to the pilot and to FOQA', async t => {
+  const { default: w, amlTick: tick } = await import('./worker.mjs?navlog'), now = Date.UTC(2026, 11, 30, 9), off = now - 4 * 36e5, x = navFlight(3.5, off), iso = m => new Date(m).toISOString(); t.mock.timers.enable({ apis: ['Date'], now });
+  const r = { id: 1, pilot_id: 8, aircraft_id: 1, departure_airport_id: 5, arrival_airport_id: 6, callsign: 'GIA415', flight_number: 'GA415', status: 'accepted', off_blocks_time: iso(off - 6e5), on_blocks_time: iso(now - 12e5), created_at: iso(now - 6e4), landing_rate: -150, landing_g: 1.2, fuel_used: 14000, ...x.d };
+  t.mock.method(globalThis, 'fetch', async (u, o = {}) => { const p = String(u).replace(/^https:\/\/vamsys\.io(\/api\/v3\/operations)?/, ''); if (p === '/oauth/token') return Response.json({ access_token: 'k', expires_in: 86400 }); if (p.endsWith('/pilot/profile')) return Response.json({ data: { username: 'IJV0001' } });
+    return Response.json({ data: p === '/pireps/1/position-reports' ? x.pos : p === '/pireps/1' ? r : p.startsWith('/pireps') ? [r] : p.startsWith('/pilots') ? [{ id: 8, username: 'IJV0008', name: 'A' }] : p === '/airports/5' ? { icao: 'WIII' } : p.startsWith('/airports') ? { icao: 'WADD' } : p.startsWith('/fleet?') ? [{ id: 7, code: 'B738' }] : [{ id: 1, registration: 'PK-GNR' }] }); });
+  const fl = { id: 'a', callsign: 'GIA415', no: 'GA415', reg: 'PK-GNR', std: off, t: {}, log: {}, fuel: { out: '', in: '' }, rep: {}, aml: { sign: { name: 'x' } } }, pil = { IJV0008: { e: 'x', k: { 'f:a': [1, JSON.stringify(fl)], 'o:a': [1, JSON.stringify({ from: { icao: 'WIII' }, ...x.log.o })] } } }, lb = new Map(), am = { e: 'x', n: 0, seq: {}, p: {} }; let sf = null;
+  const env = { VAMSYS_OPS_ID: '1', VAMSYS_OPS_SECRET: 's', AML: { get: async () => am, put: async () => { }, late() { } }, PILOTS: { get: async i => structuredClone(pil[i] || null), put: async (i, d) => { pil[i] = structuredClone(d); } }, LOGBOOK: { has: async i => lb.has(i), get: async i => structuredClone(lb.get(i) || null), put: async (i, e) => { lb.set(i, structuredClone(e)); }, ids: async () => [...lb.keys()] }, SAFETY: { get: async () => sf, put: async d => { sf = d; } }, ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } };
+  for (let i = 0; i < 2; i++) { await tick(env); await new Promise(f => setTimeout(f, 120)); t.mock.timers.setTime(now + (i + 1) * 13e4); }
+  const f = JSON.parse(pil.IJV0008.k['f:a'][1]); assert.equal(f.pirep.id, 1); assert.ok(f.auto.length >= 8); assert.deepEqual([f.auto, lb.get(1).f.auto], [sf.r[1].nl, sf.r[1].nl]); assert.deepEqual([sf.r[1].eb, sf.r[1].nv], [[0, 500], undefined]);
+  const row = (await (await w.fetch(new Request('http://efb/api/safety', { headers: { Authorization: 'Bearer navlogkey-1' } }), env)).json()).rows[0]; assert.deepEqual([row.eb, row.nl], [[0, 500], undefined]); // the list stays small
+});
