@@ -703,6 +703,13 @@ async function hopOnline(env, cs) { // the networks on which this call sign is l
   const bad = [], l = await Promise.all(hopNets(env).map(async ([net, k]) => { try { return (await hop(k, STATION, 'ping', 'SERVER', cs)).toUpperCase().split(/[^A-Z0-9_-]+/).includes(cs) ? net : ''; } catch (e) { bad.push(e.message); return ''; } }));
   const on = l.filter(Boolean); if (!on.length && bad.length) throw new Error(bad[0]); return on;
 }
+// Flight Watch: which of these call signs are logged on. One ping per network for all of them, kept for 60 s; null = Hoppie did not answer (user, 2026-12-28)
+const HOPS = new Map();
+async function hopMany(env, l) {
+  const now = Date.now(); for (const [k, v] of HOPS) if (now - v.at > 6e4) HOPS.delete(k); const ask = l.filter(c => !HOPS.has(c));
+  if (ask.length) { let bad = false; const nets = await Promise.all(hopNets(env).map(async ([net, k]) => { try { return [net, (await hop(k, STATION, 'ping', 'SERVER', ask.join(' '))).toUpperCase().split(/[^A-Z0-9_-]+/)]; } catch (e) { bad = true; return [net, []]; } })); for (const c of ask) { const on = nets.filter(([, x]) => x.includes(c)).map(x => x[0]); HOPS.set(c, { at: now, on: on.length || !bad ? on : null }); } }
+  return Object.fromEntries(l.map(c => [c, HOPS.get(c)?.on ?? null]));
+}
 async function telex(req, env, url) {
   const send = o => json(JSON.stringify(o), 200, 'no-store'), okCs = cs => /^[A-Z0-9]{3,10}$/.test(cs); if (!hopNets(env).length || !env.INBOX) return stop(503, 'not set up'); let who;
   try { who = await pilot(req, env); } catch (e) { return stop(500, 'No connection to vAMSYS'); } if (!who.ok) return stop(403, 'staff only');
@@ -715,6 +722,7 @@ async function telex(req, env, url) {
       const name = `${net} ${st}`; if (st !== STATION && !TX.names.has(name) && TX.names.size >= 10) return stop(409, 'Too many sender names are in use. Take ' + STATION);
       await hop(hopNets(env).find(n => n[0] === net)[1], st, 'telex', to, text); if (st !== STATION) TX.names.set(name, Date.now()); return send({ m: txKeep({ out: true, cs: to, text, net, st, by: who.id }) });
     }
+    const many = url.searchParams.get('on'); if (many != null) return send({ on: await hopMany(env, [...new Set(many.split(','))].filter(okCs).slice(0, 60)) });
     const cs = url.searchParams.get('ping'); if (cs != null) return okCs(cs) ? send({ nets: await hopOnline(env, cs) }) : stop(400, 'Check the call sign');
     await txPoll(env); const now = Date.now(), day = m => now - m.at < 864e5; TX.l = TX.l.filter(day); return send({ at: now, err: TX.err[url.searchParams.get('st')] || '', data: [...(await received(env)).filter(day), ...TX.l].sort((a, b) => a.at - b.at).slice(-200), ls: lsLog() });
   } catch (e) { return stop(500, e.message); } // not 502: Cloudflare replaces the text of a 502 with its own page

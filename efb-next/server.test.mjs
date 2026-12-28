@@ -649,3 +649,10 @@ test('writes the automatic Nav Log to the pilot and to FOQA', async t => {
   const f = JSON.parse(pil.IJV0008.k['f:a'][1]); assert.equal(f.pirep.id, 1); assert.ok(f.auto.length >= 8); assert.deepEqual([f.auto, lb.get(1).f.auto], [sf.r[1].nl, sf.r[1].nl]); assert.deepEqual([sf.r[1].eb, sf.r[1].nv], [[0, 500], undefined]);
   const row = (await (await w.fetch(new Request('http://efb/api/safety', { headers: { Authorization: 'Bearer navlogkey-1' } }), env)).json()).rows[0]; assert.deepEqual([row.eb, row.nl], [[0, 500], undefined]); // the list stays small
 });
+test('tells Flight Watch which call signs are logged on to Hoppie', async t => {
+  const { default: w } = await import('./worker.mjs?hops'); let n = 0, fail = false; t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 28, 9) });
+  t.mock.method(globalThis, 'fetch', async (u, o) => { if (String(u).endsWith('/pilot/profile')) return Response.json({ data: { username: o.headers.Authorization.split('-')[1] } }); const b = Object.fromEntries(o.body); assert.deepEqual([b.type, b.from], ['ping', 'IJVOPS']); n++; if (b.logon === 'v' && fail) return new Response('', { status: 500 }); return new Response(`ok {${(b.logon === 'i' ? ['GIA1', 'GIA2'] : ['GIA2']).filter(c => b.packet.split(' ').includes(c)).join(' ')}}`); });
+  const env = { HOPPIE_LOGON: 'i', HOPPIE_LOGON_VATSIM: 'v', INBOX: async () => '[]', ASSETS: { fetch: async () => new Response("const STAFF = ['IJV0001'];") } }, ask = async (id, q) => { const r = await w.fetch(new Request('http://efb/api/telex?on=' + q, { headers: { Authorization: 'Bearer hopskey-' + id } }), env); return [r.status, (await r.json()).on]; };
+  assert.deepEqual(await ask('IJV0001', 'GIA1,GIA2,GIA3,x y'), [200, { GIA1: ['IVAO'], GIA2: ['IVAO', 'VATSIM'], GIA3: [] }]); await ask('IJV0001', 'GIA1,GIA3'); assert.equal(n, 2); // one ping per network, kept for a minute
+  t.mock.timers.setTime(Date.UTC(2026, 11, 28, 9, 2)); fail = true; assert.deepEqual((await ask('IJV0001', 'GIA1,GIA3'))[1], { GIA1: ['IVAO'], GIA3: null }); assert.equal((await ask('IJV0500', 'GIA1'))[0], 403); // no answer is not "off"
+});

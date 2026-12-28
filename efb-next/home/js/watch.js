@@ -2,7 +2,7 @@
 // The server adds times, alternates and fuel of the flights that are flown with vGIA (watchOf in worker.js); the weather comes from the weather page of vGIA, hold items from the AML.
 // Nothing is made up: what is not known gives no warning and is shown as a dash.
 'use strict';
-const FW = { flt: '', wx: {}, busy: false, bg: 0, rung: new Set(), seen: JSON.parse(localStorage.getItem('ijv-fw-1') || '{}') }, FWLV = ['', 'Information', 'Check', 'Urgent'], FWMIN = 6e4;
+const FW = { flt: '', wx: {}, hop: {}, busy: false, bg: 0, rung: new Set(), seen: JSON.parse(localStorage.getItem('ijv-fw-1') || '{}') }, FWLV = ['', 'Information', 'Check', 'Urgent'], FWMIN = 6e4;
 const fwEta = f => { const m = /^(\d+):(\d\d)/.exec(f.ete || ''), t = m ? (m[1] * 60 + +m[2]) * FWMIN : f.rem != null && f.gs > 100 ? f.rem / f.gs * 36e5 : 0; return t && !omGround(f) ? OM.at + t : 0; };
 const fwIn = f => omGround(f) && (!!f.efb?.on || f.rem != null && f.dist > 0 && f.rem < Math.min(20, f.dist / 2)); // landed
 const fwXw = f => FLEET[acFind(f.reg)?.type]?.xw?.Wet || 25; // as in booking.js
@@ -32,8 +32,13 @@ async function fwLoad(hand) { // flights, then the weather of their destinations
     const l = [...new Set(OM.l.filter(f => !fwIn(f)).flatMap(f => [f.to.icao, ...(f.efb?.alt || [])]))].filter(i => /^[A-Z]{4}$/.test(i) && !(Date.now() - FW.wx[i]?.at < 6e5));
     for (let i = 0; i < l.length; i += 4) await Promise.all(l.slice(i, i + 4).map(async id => { try { const r = await fetch('gia/wxdata?k=metar&id=' + id, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('no data'); FW.wx[id] = { ...await r.json(), at: Date.now() }; } catch (e) { if (Date.now() - FW.wx[id]?.at > 36e5) delete FW.wx[id]; } })); // an old report counts for one hour
   }
-  FW.busy = false; fwShow(); fwAlarm();
+  await fwHop(); FW.busy = false; fwShow(); fwAlarm();
 }
+async function fwHop() { // who is logged on to Hoppie, only for the open page
+  if (OM.sample) { FW.hop = Object.fromEntries(OM.l.map((f, i) => [f.cs, i % 2 ? [] : ['VATSIM']])); return; } const l = [...new Set(OM.l.map(f => f.cs))].filter(c => /^[A-Z0-9]{3,10}$/.test(c)); if (!omOpen() || document.hidden || !l.length) return;
+  try { FW.hop = (await txApi('?on=' + l.join(','))).on; } catch (e) { FW.hop = {}; }
+}
+const fwHopTag = f => { const on = FW.hop[f.cs]; return !on ? '<span class="fwo" title="Not known: Hoppie has not answered">Hoppie –</span>' : on.length ? `<span class="fwo on" title="${esc(f.cs)} is logged on to Hoppie (${esc(on.join(', '))})">Hoppie On</span>` : `<span class="fwo" title="${esc(f.cs)} is not logged on to Hoppie">Hoppie Off</span>`; };
 // ---- alarm ---- a new urgent finding gives a sound, a banner on the other pages and a red number on the icon, also while OCC is not open (user, 2026-12-27). Seen = opened or closed on this device
 const fwUrg = () => OM.l.length ? fwAll().filter(x => x.n === 3) : [], fwOn = () => H.fwa !== false, fwKeys = () => fwUrg().flatMap(x => x.l.filter(q => q.n === 3).map(q => ({ key: x.f.id + '|' + q.k, f: x.f, t: q.t })));
 const fwSaw = l => { const now = Date.now(); for (const q of l) FW.seen[q.key] = now; for (const k in FW.seen) if (now - FW.seen[k] > 72e5) delete FW.seen[k]; try { localStorage.setItem('ijv-fw-1', JSON.stringify(FW.seen)); } catch (e) { /* until the page is closed */ } }; // a finding that comes back after 2 hours is new
@@ -61,7 +66,7 @@ function fwShow() {
   const a = b.contains(document.activeElement) ? document.activeElement.dataset : null; // the focus stays on the same button
   mcPut(b, `${OM.sample ? '<div class="svx" role="note"><b>Example with sample flights.</b> Flights, weather and defects on this page are made up.</div>' : ''}<div class="svk fwt">${tile('', 'All flights')}${tile('3', 'Urgent', 'r')}${tile('2', 'To check', 'a')}${tile('air', 'Airborne')}${tile('gnd', 'On the ground')}</div>
 <div class="omb"><h2>${FW.flt ? `${l.length} of ${all.length}` : all.length} ${OM.sample ? 'sample' : 'live'} flight${all.length === 1 ? '' : 's'}</h2><span>${OM.at ? 'Updated ' + hm(OM.at) + ' UTC' + (OM.sqe ? ' · no squawk from ' + OM.sqe : '') : 'Loading…'}</span><button class="btn s" data-a="omLoad">Update</button></div>
-${l.map(x => { const { f, eta, arr } = x, k = f.dist > 0 && f.rem != null ? Math.max(0, Math.min(100, 100 - f.rem / f.dist * 100)) : 0, open = OM.sel === f.id; return `<article class="fw n${x.n}"><div class="fwh" data-a="fwPick" data-k="${esc(f.id)}"><div class="fwa"><button data-a="fwPick" data-k="${esc(f.id)}" aria-expanded="${open}">${esc(f.cs)}</button><small>${esc(f.reg)} · ${esc(f.user)}</small></div><div class="fwp"><div><b>${esc(f.from.icao)}</b><i style="--k:${k.toFixed(0)}%"></i><b>${esc(f.to.icao)}</b></div><small>${arr ? 'Arrived' : esc(f.phase) || '–'}${omGround(f) ? '' : ' · ' + omLevel(f)}${eta ? ' · ETA ' + hm(eta) + 'Z' : ''}</small></div><div class="fwl">${fwChips(x.l) || '<span class="fwc ok">Nothing to report</span>'}</div><div class="fwb"><button class="btn s p" data-a="txGo" data-k="${esc(f.cs)}">Telex</button><i class="fwv" aria-hidden="true"></i></div></div>${open ? fwMore(x) : ''}</article>`; }).join('') || `<div class="card none"><b>${!OM.at ? 'Loading…' : FW.flt ? 'No flight in this group' : 'No active flights at the moment'}</b></div>`}`);
+${l.map(x => { const { f, eta, arr } = x, k = f.dist > 0 && f.rem != null ? Math.max(0, Math.min(100, 100 - f.rem / f.dist * 100)) : 0, open = OM.sel === f.id; return `<article class="fw n${x.n}"><div class="fwh" data-a="fwPick" data-k="${esc(f.id)}"><div class="fwa"><button data-a="fwPick" data-k="${esc(f.id)}" aria-expanded="${open}">${esc(f.cs)}</button><small>${esc(f.reg)} · ${esc(f.user)}</small></div><div class="fwp"><div><b>${esc(f.from.icao)}</b><i style="--k:${k.toFixed(0)}%"></i><b>${esc(f.to.icao)}</b></div><small>${arr ? 'Arrived' : esc(f.phase) || '–'}${omGround(f) ? '' : ' · ' + omLevel(f)}${eta ? ' · ETA ' + hm(eta) + 'Z' : ''}</small></div><div class="fwl">${fwChips(x.l) || '<span class="fwc ok">Nothing to report</span>'}</div><div class="fwb">${fwHopTag(f)}<button class="btn s p" data-a="txGo" data-k="${esc(f.cs)}">Telex</button><i class="fwv" aria-hidden="true"></i></div></div>${open ? fwMore(x) : ''}</article>`; }).join('') || `<div class="card none"><b>${!OM.at ? 'Loading…' : FW.flt ? 'No flight in this group' : 'No active flights at the moment'}</b></div>`}`);
   if (a) [...b.querySelectorAll('button')].find(e => e.dataset.a === a.a && e.dataset.k === a.k)?.focus({ preventScroll: true });
 }
 Object.assign(STAFF_ACT, {
