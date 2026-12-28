@@ -193,8 +193,8 @@ document.addEventListener('submit', async ev => {
   H.sb = lg.sb; await loadOfp(true); if (!signedIn(H)) return; if (note.sb === NOUSER) return fail(NOUSER + '.', 'sb');
   H.src = 'sb'; H.va = null; save(); show(location.hash.slice(1));
 });
-// EFB Manual (user, 2026-12-28): first the choice between the step-by-step guide (the same for everybody) and the manual. The server gives staff their own edition with OCC, MCC and FOQA. Read only, like the manuals in the library
-const MANUALS = { guide: ['Step-by-Step Guide', 'One flight from the booking to the closed AML, with a picture for every step. Start here if the EFB is new to you.'], book: ['EFB Manual', 'Every page and function of the EFB explained. Use it to look something up.'] };
+// EFB Manual (user, 2026-12-28): first the choice between the First Flight Guide (the same for everybody) and the manual. The server gives staff their own edition with OCC, MCC and FOQA. Read only, like the manuals in the library
+const MANUALS = { guide: ['First Flight Guide', 'One flight from the booking to the closed AML, with a picture for every step. Start here if the EFB is new to you.'], book: ['EFB Manual', 'Every page and function of the EFB explained. Use it to look something up.'] };
 async function efbManual(p) {
   const e = $('#manual'), k = p.split('/')[1], head = `<header class="mnh"><button class="back" data-a="back" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Back</button><b>${MANUALS[k]?.[0] || 'EFB Manual'}</b>`; if (!MANUALS[k]) { e.innerHTML = head + `</header><nav class="mnc" aria-label="Manuals">${Object.entries(MANUALS).map(([x, [t, d]]) => `<a href="#manual/${x}"><svg viewBox="0 0 100 100" aria-hidden="true">${x === 'guide' ? G.steps : G.book}</svg><span><b>${t}</b><small>${d}</small></span></a>`).join('')}</nav>`; return; }
   const id = k === 'guide' ? 'EFB-GUIDE' : 'EFB'; e.innerHTML = head + `<select id="mnt" aria-label="Go to" hidden></select></header><p id="mnp" role="status">Loading…</p><iframe id="mnf" title="${MANUALS[k][0]}" hidden></iframe>`;
