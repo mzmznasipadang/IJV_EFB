@@ -667,3 +667,9 @@ test('writes the bonus points of the EFB to vAMSYS and keeps all other lines', a
   d.r[1].eb = [500, 0]; await bonStep(env); assert.deepEqual(puts[2][1], [...old, { name: N, points: 500 }]); // the signature was withdrawn
   code = 403; d.r[1].eb = [500, 500]; await bonStep(env); assert.match(d.r[1].ve, /403.*insufficient_scope/); assert.deepEqual(d.r[1].vb, [500, 0]);
 });
+
+test('named runway intersections: known aerodromes and runway ends, enough runway left, none twice with rwydata.js', async () => {
+  const { readFile } = await import('node:fs/promises'), list = async f => (await readFile(new URL('./gia/js/' + f, import.meta.url), 'utf8')).match(/`([\s\S]*)`/)[1].split('\n');
+  const db = new Map((await list('rwydb.js')).map(l => l.split('|')).map(q => [q[0], new Map(q.at(-1).split(';').flatMap(r => { const [a, b, len] = r.split(','); return [[a, +len], [b, +len]]; }))])), own = (await list('rwydata.js')).filter(l => /[A-Z]\w*\/\d/.test(l)).map(l => l.slice(0, 4)), l = await list('rwyix.js');
+  assert.ok(l.length > 70); for (const q of l) { const [icao, r] = q.split('|'); assert.ok(!own.includes(icao), icao); for (const e of r.split(';')) { const [id, ix] = e.split(','); for (const v of ix.split('+')) { assert.match(v, /^[A-Z]{1,3}\d{0,2}[A-Z]?\/\d+$/); assert.ok(db.get(icao).get(id) - v.split('/')[1] >= 1300, q); } } }
+});

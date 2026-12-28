@@ -7,6 +7,10 @@ function rwyMore(icao) {
   if (RWM[icao]) return RWM[icao]; const o = RWM[icao] = {}, l = ('\n' + (window.RWYDATA || '')).split('\n' + icao + '|')[1]?.split('\n')[0], two = s => s ? s.split('+').map(q => q.split('/').map((v, i, a) => isNaN(v) ? v : +v)) : [];
   if (l) for (const q of l.split(';')) { const [id, tora, lda, slope, ix, ob] = q.split(','); o[id] = { tora: +tora, lda: +lda, slope: +slope, ix: two(ix), ob: two(ob) }; } return o;
 }
+// Named intersections of rwyix.js for aerodromes that rwydata.js has none for: { id: [[name, metres from the start]] }
+function ixMore(icao) {
+  const l = ('\n' + (window.RWYIX || '')).split('\n' + icao + '|')[1]?.split('\n')[0]; return l ? Object.fromEntries(l.split(';').map(q => { const [id, ix] = q.split(','); return [id, ix.split('+').map(v => { const [n, m] = v.split('/'); return [n, +m]; })]; })) : {};
+}
 // Obstacle limit in t of the Boeing calculators. len = runway used, f and c = field and climb limit. The climb limit is the weight with 2.4 % on one engine; the net path (0.8 % less) has to pass 35 ft above each obstacle
 function obsLim(ob, len, f, c) {
   if (!ob?.length || !(f > 0)) return Infinity; const ok = w => { const g = 0.107 * c / w - 0.083 - 0.008, run = len * Math.min(1, w / f) ** 2.2; return ob.every(([d, h]) => (len + d - run) * g >= h * 0.3048); };

@@ -37,6 +37,7 @@ function tkRunways(f) {
   for (const r of rwdb().get(x.apt)?.rw || []) out.set(r.id, { ...r, elev: el, slope: 0, crs: crs(r.id) });
   if (t && t.icao === x.apt) for (const r of t.rw) out.set(r.id, { id: r.id, len: Math.min(r.tora, r.asda || 1e5), wid: out.get(r.id)?.wid || 0, elev: r.elev || el, slope: r.slope, crs: r.crs || crs(r.id), sb: 1 });
   const ldg = page === 'landing'; for (const [id, m] of Object.entries(rwyMore(x.apt))) { const len = ldg ? m.lda : m.tora, r = out.get(id); if (!len) out.delete(id); else out.set(id, { wid: 0, elev: el, crs: crs(id), ...r, ...(r?.sb ? {} : { len, slope: m.slope }), id, ix: m.ix, ob: m.ob }); } // AIP Indonesia
+  if (!ldg) for (const [id, ix] of Object.entries(ixMore(x.apt))) { const r = out.get(id); if (r && !r.ix?.length) r.ix = ix.filter(q => r.len - q[1] >= 1200); }
   for (const [id, len] of Object.entries(x.own?.[x.apt] || {})) out.set(id, { wid: 0, elev: el, slope: 0, crs: crs(id), ...out.get(id), id, len, own: 1, sb: 0 });
   return [...out.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
