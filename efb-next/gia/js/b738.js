@@ -13,11 +13,8 @@ function opState(f) {
   return opWt(f, x);
 }
 const opX = f => page === 'landing' ? f.lk : f.tk; // the landing page of b738ldg.js shares the input code
-// INTX is a menu: a field with a list hides the names as long as it holds a text. Values are metres from the runway start, OTHER asks for them
-const opIx = f => { const r = opRwy(f), sh = num(opX(f).shift), l = r?.ix || []; return [['FULL', 'FULL'], ...[...new Set(l.map(q => q[1]))].map(m => [m, ixName(r, m)]), ...(sh && r && !ixName(r, sh) ? [[sh, ixLbl(r, sh)]] : []), ...(r ? [['OTHER', 'Other, in metres…']] : [])]; }, opIxV = f => num(opX(f).shift) || 'FULL';
-function opIxAsk(f) {
-  const max = opRwy(f).len - 1200; dialog('INTX in metres', `<p class="mu sm">Distance from the runway start to the take-off position, 0 to ${n0(max)} m.</p>${field('Metres', 'm', num(opX(f).shift) || '', 'inputmode="numeric" maxlength="4" placeholder="300"')}<p id="ixe" class="bad sm" role="alert"></p>`, [['Cancel'], ['Set', 'p', v => { const m = /^\d+$/.test(v.m.trim()) ? +v.m : -1; if (m < 0 || m > max) { $('#ixe').textContent = `Enter 0 to ${n0(max)} m.`; return false; } if (m) opX(f).shift = m; else delete opX(f).shift; opChanged(f); }]]);
-}
+// INTX is a menu: a field with a list hides the names as long as it holds a text. Values are metres from the runway start. FULL or a name only, no metres typed by the pilot (user, 2026-12-28)
+const opIx = f => { const r = opRwy(f), sh = num(opX(f).shift), l = r?.ix || []; return [['FULL', 'FULL'], ...[...new Set(l.map(q => q[1]))].map(m => [m, ixName(r, m)]), ...(sh && r && !ixName(r, sh) ? [[sh, ixLbl(r, sh)]] : [])]; }, opIxV = f => num(opX(f).shift) || 'FULL';
 const opRwy = f => tkRunways(f).find(r => r.id === opX(f).rwy);
 const opTow = f => Math.round(page === 'landing' ? lkLw(f) : load(f).tow);
 const opKg = v => String(Math.round(v)); // plain digits, as entered
@@ -86,7 +83,7 @@ act.op = e => {
     const q = u.split(/[\s/]/)[0], a = [f.o.from, f.o.to, ...f.o.altns].find(p => p.icao === q || p.iata === q), id = a?.icao || apFind(q)?.icao || (rwdb().has(q) ? q : [...rwdb().values()].find(p => p.iata === q)?.icao); if (!id) return err('This airport is not in the EFB. Enter an ICAO or IATA code.');
     if (id !== x.apt) { x.apt = id; for (const p of ['rwy', 'shift', 'wd', 'ws', 'wg', 'oat', 'qnh']) delete x[p]; }
   } else if (k === 'rwy') { x.rwy = v || undefined; delete x.shift; }
-  else if (k === 'intx') { if (v === 'OTHER') { opSync(); return opIxAsk(f); } if (num(v)) x.shift = num(v); else delete x.shift; }
+  else if (k === 'intx') { if (num(v)) x.shift = num(v); else delete x.shift; }
   else if (k === 'wind') {
     const m = u.match(/^(\d{1,3})\s*\/\s*(\d{1,2})(?:\s*G\s*(\d{1,2}))?\s*(?:KT)?$/) || u.match(/^(\d{3})(\d{2})(?:G(\d{2}))?(?:KT)?$/), cm = /^(CALM|0)$/.test(u);
     if (!v) { delete x.wd; delete x.ws; delete x.wg; } else if (cm) { x.wd = x.ws = 0; delete x.wg; } else if (!m || +m[1] > 360 || (m[3] && +m[3] <= +m[2])) return err('WIND: enter direction and speed, for example 080/10 or 080/10G18.'); else { x.wd = +m[1]; x.ws = +m[2]; if (m[3]) x.wg = +m[3]; else delete x.wg; }
