@@ -209,7 +209,7 @@ async function efbManual(p) {
     d.addEventListener('click', ev => { const a = ev.target.closest('a[href^="#"]'); if (a) { ev.preventDefault(); go(a.getAttribute('href').slice(1)); } });
     m.hidden = false; const w = pg.offsetWidth, fit = () => { if (o.clientWidth) d.body.style.zoom = Math.min(1.5, (o.clientWidth - 18) / w); }; fit(); new ResizeObserver(fit).observe(o);
   };
-  $('#mnp').hidden = true; o.hidden = false; o.srcdoc = t; // the frame must be on the screen first: the manual measures its pages while it loads
+  $('#mnp').hidden = true; o.hidden = false; o.srcdoc = t.replace('<meta charset="utf-8">', '$&<meta name="format-detection" content="telephone=no,date=no,address=no,email=no"><meta name="chrome" content="nointentdetection">'); // the frame must be on the screen first: the manual measures its pages while it loads
 }
 const SHEETS = { login, settings, roster, occ, mcc, safety, manual: efbManual };
 function show(p) {

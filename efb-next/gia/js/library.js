@@ -21,7 +21,7 @@ async function docShow(id) { // the manual builds its own pages; here it is fitt
     d.addEventListener('click', ev => { const a = ev.target.closest('a[href^="#"]'); if (a) { ev.preventDefault(); d.getElementById(decodeURIComponent(a.getAttribute('href').slice(1)))?.scrollIntoView(); } });
     const w = d.querySelector('.page').offsetWidth, fit = () => { if (o.clientWidth) d.body.style.zoom = Math.min(1.5, (o.clientWidth - 18) / w); }; fit(); new ResizeObserver(fit).observe(o); docGo();
   };
-  o.srcdoc = h;
+  o.srcdoc = h.replace('<meta charset="utf-8">', '$&<meta name="format-detection" content="telephone=no,date=no,address=no,email=no"><meta name="chrome" content="nointentdetection">'); // Safari and Chrome on the iPad take rows of figures for telephone numbers
 }
 const docGo = () => $('#pdf')?.contentDocument?.querySelectorAll('.page')[(U.pdfPage || 1) - 1]?.scrollIntoView();
 const LV = [['Dashboard', 'Dashboard'], ['Unread', 'Unread'], ['Critical', 'Op. Critical'], ['NOTAM', 'Company NOTAM'], ['Documents', 'Documents'], ['Recent', 'Recent']];
