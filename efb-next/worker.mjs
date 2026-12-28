@@ -3,7 +3,7 @@
 // and the last flights of an aircraft to signed-in pilots. MCC staff can take an aircraft out of service in vAMSYS and return it.
 // Secrets of the Pages project (never in a file): VAMSYS_OPS_ID and VAMSYS_OPS_SECRET, the client of the vAMSYS Operations API.
 // HOPPIE_LOGON and HOPPIE_LOGON_VATSIM, the Hoppie codes of the airline for the telex of OCC.
-// VAMSYS_WRITE = on allows the only change this server ever makes in vAMSYS (aircraft in or out of service; follows the hangar and AOG state of the AML by itself, see amlTick); without it everything is read only.
+// VAMSYS_WRITE = on allows the changes this server makes in vAMSYS (by itself: aircraft in or out of service after the hangar and AOG state of the AML, see amlTick, and the bonus points of the EFB, see bonStep; the others are sent by staff); without it everything is read only.
 import { learnAll, learnEnd, learnOne, learnOwn, learnPoints, learnStart } from './learn.mjs';
 import NAVLOG from './gia/js/navlog.js';
 const json = (body, status, cache) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': cache } });
@@ -505,9 +505,9 @@ export function navAuto(pos, d, log) {
 }
 async function safUse(env, fn) { const r = safJob.then(async () => { const d = await env.SAFETY.get() || { r: {}, w: {} }; let save = false; try { save = fn(d); } finally { await env.SAFETY.put(d, !!save); } return save; }); safJob = r.catch(() => { }); return r; }
 export async function safStep(env, rows, n = 24) { // the newest PIREPs first, then page by page back to SAF0. Two requests per PIREP, because vAMSYS allows 100 a minute for the whole airline
-  if (!env.SAFETY || !P.ok || safBusy) return; safBusy = true; const fill = [], out = [], keep = async () => { const x = out.splice(0); if (x.length) await safUse(env, d => { for (const q of x) d.r[q.id] = q; return true; }); }, now = Date.now(), take = l => safUse(env, d => {
+  if (!env.SAFETY || !P.ok || safBusy) return; safBusy = true; const fill = [], out = [], keep = async () => { const x = out.splice(0); if (x.length) await safUse(env, d => { for (const q of x) d.r[q.id] = d.r[q.id]?.vb ? { ...q, vb: [-1, -1] } : q; return true; }); }, now = Date.now(), take = l => safUse(env, d => {
     let ch = false; for (const r of l) {
-      const x = d.r[r.id]; if (r.type === 'claim' || msOf(r.created_at) < SAF0) continue; if (x && x.v === SAFV && !(x.e && now - msOf(r.created_at) > 9e5)) { const s = { st: r.status || '', pts: r.points || 0, bon: r.bonus_sum || 0 }; if (Object.keys(s).some(k => x[k] !== s[k])) { Object.assign(x, s); ch = true; } } else if (!SQ.has(r.id)) SQ.set(r.id, r); // e = read in the first 15 min: once more after that, because other tools of the airline still add points
+      const x = d.r[r.id]; if (r.type === 'claim' || msOf(r.created_at) < SAF0) continue; if (x && x.v === SAFV && !(x.e && now - msOf(r.created_at) > 9e5)) { const s = { st: r.status || '', pts: r.points || 0, bon: r.bonus_sum || 0 }; if (Object.keys(s).some(k => x[k] !== s[k])) { if (x.vb && x.bon !== s.bon) x.vb = [-1, -1]; Object.assign(x, s); ch = true; } /* the bonus was changed in vAMSYS: bonStep looks again */ } else if (!SQ.has(r.id)) SQ.set(r.id, r); // e = read in the first 15 min: once more after that, because other tools of the airline still add points
     } return ch;
   });
   try {
@@ -528,6 +528,21 @@ export async function safStep(env, rows, n = 24) { // the newest PIREPs first, t
     safErr = err;
   } catch (e) { safErr = e.message; console.error('safety', e.message); }
   try { await keep(); if (env.PILOTS) for (const [id, i] of fill) await stLock(id, async () => { const d = await env.PILOTS.get(id); if (d) await logKeep(env, d, id, i); }); } catch (e) { console.error('safety: not saved', e.message); } finally { safBusy = false; }
+}
+// Bonus points of the EFB to the PIREP in vAMSYS (user, 2026-12-28): r.eb = [Nav Log, AML] as earned, r.vb = as written, r.ve = why not. vAMSYS replaces the whole list, so it is read just before and every other
+// line is sent back as it was; when the lines do not add up to the bonus of the PIREP nothing is written. 20 min after the PIREP, when other tools of the airline have added theirs. A reprocess in vAMSYS drops the lines: then again (take in safStep).
+const EFBB = ['EFB: Nav Log every hour (OM-A 13.6.1)', 'EFB: AML signed'], bonNo = new Map(); let bonBusy = false;
+export async function bonStep(env) {
+  if (env.VAMSYS_WRITE !== 'on' || !env.SAFETY || bonBusy) return; bonBusy = true; const now = Date.now(), todo = [], put = (id, x) => safUse(env, d => !!d.r[id] && !!Object.assign(d.r[id], x));
+  try {
+    await safUse(env, d => { for (const r of Object.values(d.r)) if (r.eb && now - r.in > 12e5 && now - r.in < 12096e5 && !r.e && !/reject|invalid/i.test(r.st) && (bonNo.get(r.id) || 0) < now && String(r.vb || [0, 0]) !== String(r.eb)) todo.push([r.id, [...r.eb]]); return false; });
+    for (const [id, eb] of todo.slice(0, 5)) try {
+      const d = (await opsGet(env, '/pireps/' + id)).data; if (now - msOf(d.created_at) < 12e5) continue; const l = arr(d.pirep_data?.bonus_scores), sum = x => x.reduce((s, q) => s + q.points, 0);
+      if (l.some(q => !q?.name || !Number.isInteger(q.points)) || sum(l) !== (d.bonus_sum || 0)) throw new Error('the bonus lines in vAMSYS do not add up');
+      const next = [...l.filter(q => !EFBB.includes(q.name)), ...EFBB.flatMap((name, i) => eb[i] ? [{ name, points: eb[i] }] : [])]; if (JSON.stringify(next) !== JSON.stringify(l)) { await opsGet(env, `/pireps/${id}/bonus-points`, { points: next }); console.log('bonus: PIREP', id, String(eb)); }
+      await put(id, { vb: eb, ve: undefined, bon: sum(next), bo: next.slice(0, 60).map(q => [String(q.name).slice(0, 120), q.points]) });
+    } catch (e) { bonNo.set(id, now + 36e5); console.error('bonus: PIREP', id, e.message, e.why || ''); await put(id, { ve: String(e.why || e.message).slice(0, 200) }); if (/^status (401|403|429)/.test(e.message)) break; } // once more after an hour
+  } catch (e) { console.error('bonus', e.message); } finally { bonBusy = false; }
 }
 // GET: q = quarter such as 2026-4, or the last months such as 6m and 12m; pilot = only this IJV ID; the records without the details; id = one record; raw = what vAMSYS holds for one PIREP; mine = My FOQA, for every signed-in pilot, the own PIREPs only, without the notes of staff. POST { id, k, note }: takes a finding back or, without a note, puts it in force again
 const safQ = ms => { const d = new Date(ms); return d.getUTCFullYear() + '-' + (Math.floor(d.getUTCMonth() / 3) + 1); };
@@ -596,7 +611,7 @@ export async function amlTick(env) {
       hardAt = Date.now(); let rows = []; try { rows = (await opsGet(env, '/pireps?sort=-id&page[size]=100')).data || []; } catch (e) { console.error('pireps', e.message); }
       try { await hardStep(env, use, rows); } catch (e) { console.error('aml: hard landing', e.message); }
       try { await logStep(env, rows); } catch (e) { console.error('logbook', e.message); }
-      if (rows.length) safStep(env, rows); // FOQA, runs beside this
+      if (rows.length) safStep(env, rows).then(() => bonStep(env)); // FOQA, runs beside this
     }
     if (env.VAMSYS_WRITE !== 'on') return; const todo = [];
     await use(d => {
