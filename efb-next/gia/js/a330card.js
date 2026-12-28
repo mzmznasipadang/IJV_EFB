@@ -6,7 +6,7 @@ function a3Data(f) {
   const x = tkState(f), c = f.card || {}, l = load(f), a = tkAirport(f), R = x.res && !x.res.error ? x.res : null, own = a.icao === f.o.from.icao, met = own ? f.o.from.metar || '' : '', t = v => num(v) ? (num(v) / 1000).toFixed(1) + ' T' : '';
   const auto = { ...cardWx(met), ta: own && f.o.from.ta || AP[a.icao]?.ta || '' }, dp = met.match(/\s(M?\d\d)\/(M?\d\d)(?=\s|$)/), n = s => +s.replace('M', '-'), el = R ? R.in.elev : 0, alt = h => R ? n0(el + h) : '', d = new Date(f.std);
   return {
-    ac: f.type === 'A345' ? 'A340' : 'A330', auto, R, ls: l.tow, flt: f.callsign || f.no, apt: a.icao, date: `${z(d.getUTCDate(), 2)}/${z(d.getUTCMonth() + 1, 2)}/${d.getUTCFullYear()}`, info: c.info, rwy: x.rwy ? x.rwy + (num(x.shift) ? ` −${num(x.shift)} M` : '') : '',
+    ac: f.type === 'A345' ? 'A340' : 'A330', auto, R, ls: l.tow, flt: f.callsign || f.no, apt: a.icao, date: `${z(d.getUTCDate(), 2)}/${z(d.getUTCMonth() + 1, 2)}/${d.getUTCFullYear()}`, info: c.info, rwy: x.rwy ? x.rwy + (num(x.shift) ? ' ' + ixOf(f, x.rwy, x.shift) : '') : '',
     wind: x.ws === undefined ? '' : x.ws ? `${z(x.wd, 3)}/${z(x.ws, 2)}${x.wg ? 'G' + x.wg : ''}` : 'CALM', vis: c.vis || auto.vis, cloud: c.cloud || auto.cloud, temp: x.oat === undefined ? '' : x.oat + (dp && n(dp[1]) === num(x.oat) ? '/' + n(dp[2]) : ''),
     qnh: x.qnh ? `${Math.floor(x.qnh)}/${cardQfe(x.qnh, a.elev)}` : '', ta: c.ta || (auto.ta ? n0(auto.ta) : ''), sob: l.pax ? l.pax + crewNo(f) : '', block: t(l.u.block),
     rtow: t(R?.mtow), atow: t(R ? R.in.tow : l.tow), flap: R?.conf || '', ths: f.ls.trim || '', flx: R ? R.flex != null ? R.flex + ' °C' : 'TOGA' : '', v1: R?.v1, vr: R?.vr, v2: R?.v2, o: R && num(R.gd) ? R.gd : '',
