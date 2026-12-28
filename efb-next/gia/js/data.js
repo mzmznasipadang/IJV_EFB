@@ -60,6 +60,7 @@ window.DOCS = [
   { id: 'AOC', title: 'Air Operator Certificate', folder: 'AOC', cat: 'AOC', crit: false, must: false }, // these three are made by vGIA/build/certs.js
   { id: 'OPSPEC', title: 'Operations Specifications', folder: 'AOC', cat: 'AOC', crit: false, must: false },
   { id: 'ACL', title: 'Authorizations, Conditions and Limitations', folder: 'AOC', cat: 'AOC', crit: false, must: false },
+  { id: 'CL-737', title: '737-800 Normal Checklist', folder: 'AM', cat: 'Checklist', crit: false, must: false }, // made by vGIA/source/CL-737/make.mjs
   { id: 'G-OFP', title: 'How to Read the OFP', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
   { id: 'G-LS', title: 'How to Read the Load Sheet', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
   { id: 'G-CARD', title: 'How to Read the Data Cards', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
