@@ -528,6 +528,13 @@ test('sends messages of FOQA staff to the pilot of a PIREP', async t => {
   assert.equal((await ask('IJV0009', '?mine=1', { id: 1, read: now }))[0], 404); t.mock.timers.setTime(now += 6e4); assert.equal((await ask('IJV0008', '?mine=1', { id: 1, read: now - 6e4 }))[0], 200); assert.deepEqual([d.m[1][0].rd, (await ask('IJV0008', '?msg=n&mine=1'))[1]], [now, { n: 1 }]);
   assert.equal((await ask('IJV0001', '', { id: 1, undo: now - 6e4 }))[0], 409); assert.equal((await ask('IJV0001', '', { id: 1, undo: now - 6e4 + 1 }))[0], 200); assert.deepEqual([d.m[1].length, (await ask('IJV0001', '?msg=1'))[1].rows[0].m.length], [1, 1]); // a message that was read cannot be withdrawn
   assert.equal((await ask('IJV0001', '', { id: 2, undo: 5 }))[0], 409); assert.equal(d.m[2], undefined);
+  // the pilot answers: only an own PIREP that staff have written about, and what was written before counts as read
+  const say = (id, x) => ask(id, '?mine=1', x), n = async () => [(await ask('IJV0001', '?msg=n'))[1].n, (await ask('IJV0008', '?msg=n&mine=1'))[1].n]; await ask('IJV0001', '', { id: 1, s: 'fi', text: 'Why so fast?' }); assert.deepEqual(await n(), [0, 1]);
+  assert.deepEqual([(await say('IJV0009', { id: 1, text: 'hello' }))[0], (await say('IJV0009', { id: 2, text: 'hello' }))[0], (await say('IJV0008', { id: 1, text: ' ' }))[0], (await say('IJV0008', { id: 1, k: 'gate', note: 'x' }))[0], (await ask('IJV0008', '?msg=n'))[0], d.m[2]], [404, 404, 400, 404, 403, undefined]);
+  const at = (now += 6e4); t.mock.timers.setTime(now); const [, r] = await say('IJV0008', { id: 1, text: 'ATC asked for it.' }); assert.deepEqual([r.m.at(-1), r.m.some(m => 'by' in m), await n()], [{ at, p: 1, t: 'ATC asked for it.' }, false, [1, 0]]);
+  assert.deepEqual([(await say('IJV0008', { id: 1, read: at }))[0], (await ask('IJV0001', '', { id: 1, undo: at }))[0], (await ask('IJV0001', '?id=1'))[1].m.at(-1).by], [404, 409, 'IJV0008']); // each side only withdraws its own
+  assert.deepEqual([(await ask('IJV0001', '', { id: 1, read: at }))[0], await n(), (await say('IJV0008', { id: 1, undo: at }))[0]], [200, [0, 0], 409]);
+  now += 6e4; t.mock.timers.setTime(now); await say('IJV0008', { id: 1, text: 'One more' }); assert.equal((await say('IJV0008', { id: 1, undo: now }))[0], 200); assert.equal(d.m[1].at(-1).at, at);
 });
 
 test('records when a pilot has acknowledged a company NOTAM', async t => {

@@ -119,7 +119,7 @@ window.addEventListener('pageshow', ev => { if (ev.persisted && !LOGV) { S = bla
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (S.set.theme === 'auto' && !typing()) render(); });
 function noBook() { // once per visit, also when the home page has shown it (user, 2026-12-27)
   sessionStorage.setItem('ijv-nobook', '1');
-  dialog('No flight booked', '<p class="mu" id="imenu">Please book a flight. In Crew Roster you can book one of your schedule, or choose another flight under Flights.</p>', [['Import another plan', '', () => { act.importFlight(); return false; }], ['vAMSYS', '', () => { window.open('https://vamsys.io/', '_blank', 'noopener'); }], ['Crew Roster', 'p', () => location.assign(HOME + '#roster')]]);
+  dialog('No flight booked', '<p class="mu" id="imenu">Please book a flight. In Crew Roster you can book one of your schedule, or choose another flight under Flights.</p>', [['Import another plan', '', () => { act.importFlight(); return false; }], ['Crew Roster', 'p', () => location.assign(HOME + '#roster')]]);
 }
 // Until v180 a plan of vAMSYS could be imported by hand with wrong times (1970): such flights are removed
 function dropBad() { const l = Object.values(S.flights).filter(f => !f.closed && f.std < 1e12); for (const f of l) { delete S.flights[f.id]; for (const x of ['cur', 'view']) if (S[x] === f.id) S[x] = null; } if (l.length) save(); }

@@ -65,8 +65,8 @@ async function noBook() {
   if (H.src === 'sb') { if (!H.va || flight()?.st === 'Next flight') return; } else if (note.va !== 'Signed in' || H.va?.next) return;
   if ($('#home').inert || $('#nobook')) return; sessionStorage.setItem('ijv-nobook', '1');
   const d = document.createElement('dialog'); d.id = 'nobook'; d.setAttribute('aria-labelledby', 'nbt');
-  d.innerHTML = '<h2 id="nbt">No flight booked</h2><p>Please book a flight. Open Crew Roster to book one of your schedule, or to choose another flight under Flights.</p><button type="button" class="p" data-k="r">Open Crew Roster</button><a href="https://vamsys.io/" target="_blank" rel="noopener">Open vAMSYS</a><button type="button">Close</button>';
-  d.onclick = e => { const b = e.target.closest('a,button'); if (b) { d.close(); if (b.dataset.k) act.roster(); } }; d.onclose = () => d.remove(); document.body.append(d); d.showModal();
+  d.innerHTML = '<h2 id="nbt">No flight booked</h2><p>Please book a flight. Open Crew Roster to book one of your schedule, or to choose another flight under Flights.</p><button type="button" class="p" data-k="r">Open Crew Roster</button><button type="button">Close</button>';
+  d.onclick = e => { const b = e.target.closest('button'); if (b) { d.close(); if (b.dataset.k) act.roster(); } }; d.onclose = () => d.remove(); document.body.append(d); d.showModal();
 }
 async function loadVa() {
   if (!useVa()) return; note.va = 'Loading…';
@@ -112,7 +112,7 @@ function empty() { // nothing to fly: signed in, and neither a booking nor a pla
 }
 function widget() {
   const f = flight(), b = $('#flt'); if (empty()) {
-    const l = rostered(), a = x => rAp(x).c || x; b.innerHTML = `<div class="r"><span>${l ? 'Next on your roster' : 'Next flight'}</span><span>${H.va ? 'Not booked' : ''}</span></div>` + (l ? `<div class="rt"><b>${esc(a(l.from))}</b>${JETSVG}<b>${esc(a(l.to))}</b></div><div class="r nm" style="text-transform:none"><span>Please book this flight in vAMSYS</span></div><div class="r tm"><div><span>Departure · ${day(l.std)}</span><b>${zt(l.std)}</b></div><div><span>Flight</span><b>GA${esc(l.no)}</b></div><div><span>Arrival</span><b>${zt(l.sta)}</b></div></div>` : '<div class="e"><b>No flight booked</b><span>Please book a flight in vAMSYS, or tap to see your Crew Roster</span></div>'); return;
+    const l = rostered(), a = x => rAp(x).c || x; b.innerHTML = `<div class="r"><span>${l ? 'Next on your roster' : 'Next flight'}</span><span>${H.va ? 'Not booked' : ''}</span></div>` + (l ? `<div class="rt"><b>${esc(a(l.from))}</b>${JETSVG}<b>${esc(a(l.to))}</b></div><div class="r nm" style="text-transform:none"><span>Tap to book it in Crew Roster</span></div><div class="r tm"><div><span>Departure · ${day(l.std)}</span><b>${zt(l.std)}</b></div><div><span>Flight</span><b>GA${esc(l.no)}</b></div><div><span>Arrival</span><b>${zt(l.sta)}</b></div></div>` : '<div class="e"><b>No flight booked</b><span>Tap to book one in Crew Roster</span></div>'); return;
   }
   if (!f) { b.innerHTML = `<div class="r"><span>Next flight</span><span>${esc(H.code)}</span></div><div class="e"><b>No flight loaded</b><span>${useVa() ? note.va === 'Signed in' ? 'No booking in vAMSYS' : esc(note.va || 'Tap to load your booking') : H.src === 'pdf' ? 'Tap to load your OFP PDF in vGIA' : H.sb ? esc(note.sb || 'Tap to load your SimBrief plan') : 'Tap to enter your SimBrief username'}</span></div>`; return; }
   const sec = f.block || (f.std && f.sta > f.std ? (f.sta - f.std) / 1000 : 0), m = Math.round(sec / 60);
@@ -137,7 +137,7 @@ function apps() { // key, name, colours, drawing or logo, link or action
     { t: 'Charts', c: ['#6db4ff', '#0c62dd'], g: G.charts, href: CHARTS, out: 1 }, { t: 'EFB Manual', c: ['#35b59b', '#0b5c50'], g: G.book, a: 'manual' }, { t: 'Settings', c: ['#66718c', '#20283f'], g: G.gear, a: 'settings' }];
 }
 // Staff icons: only pilots on the staff list see them (occ.js)
-const staffApps = () => isStaff() ? [{ t: 'OCC', n: 'Operational Control Center', c: ['#5a72cf', '#2b3b80'], g: G.occ, a: 'occ' }, { t: 'MCC', n: 'Maintenance Control Center', c: ['#001233', '#001233'], g: G.mcc, a: 'mcc', bd: mcBy('review').length }, { t: 'FOQA', n: 'Flight Operations Quality Assurance', c: ['#ffffff', '#ffffff'], g: G.safety, a: 'safety', bd: SF.n }] : [];
+const staffApps = () => isStaff() ? [{ t: 'OCC', n: 'Operational Control Center', c: ['#5a72cf', '#2b3b80'], g: G.occ, a: 'occ' }, { t: 'MCC', n: 'Maintenance Control Center', c: ['#001233', '#001233'], g: G.mcc, a: 'mcc', bd: mcBy('review').length }, { t: 'FOQA', n: 'Flight Operations Quality Assurance', c: ['#ffffff', '#ffffff'], g: G.safety, a: 'safety', bd: (SF.n || 0) + (SF.an || 0) }] : [];
 const appBtn = x => { const s = `<i style="background:linear-gradient(160deg,${x.c[0]},${x.c[1]})">${x.logo || (x.w ? `<em>${esc(x.w)}</em>` : `<svg viewBox="0 0 100 100" aria-hidden="true">${x.g}</svg>`)}</i>${x.bd ? `<span class="bdg mcn" aria-label="${x.bd} to review">${x.bd}</span>` : ''}<span>${esc(x.t)}</span>`; return x.href ? `<a class="app" href="${x.href}"${x.out ? ' target="_blank" rel="noopener" aria-label="Charts, opens Navigraph Charts"' : ''}>${s}</a>` : `<button class="app${x.soon ? ' soon' : ''}" data-a="${x.a || 'soon'}" data-n="${esc(x.soon || '')}"${x.n ? ` title="${x.n}"` : ''}>${s}</button>`; };
 function draw() { tick(); widget(); $('#apps').innerHTML = apps().map(appBtn).join(''); const st = staffApps(); $('#staff').innerHTML = '<p class="stl">Staff only</p>' + st.map(appBtn).join(''); $('#staff').hidden = !st.length; txShow(); if (!$('#settings').hidden) state(); }
 
