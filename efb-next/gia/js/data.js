@@ -64,7 +64,7 @@ window.DOCS = [
   { id: 'G-LS', title: 'How to Read the Load Sheet', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
   { id: 'G-CARD', title: 'How to Read the Data Cards', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
   { id: 'G-AML', title: 'How to Read and Fill In the AML', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
-  { id: 'G-PERF', title: 'Take-off and Landing Calculator', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false } // also in the folder EFB Manual of the home page
+  { id: 'G-PERF', title: 'Take-off and Landing Calculator', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false }
 ];
 
 // Aerodrome categories, OM Part C 1.2 / 1.3 (everything else that is listed there as A: 'A').
