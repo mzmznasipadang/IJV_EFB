@@ -31,7 +31,9 @@ function lsCalc(f) {
   // cabin: business class, then the economy zones
   const cb = l.T.cab, c = cb ? b7 ? [cb[0], Math.round(cb[1] * 0.52), cb[1] - Math.round(cb[1] * 0.52)] : cb : cfg?.c || [0, 1], tot = c.reduce((a, v) => a + v, 0), za = filled(s.za) ? Math.min(seated, num(s.za)) : Math.min(c[0], Math.max(seated - (tot - c[0]), Math.round(seated * c[0] / tot))), y = seated - za, zb = !b7 ? y : filled(s.zb) ? Math.min(y, num(s.zb)) : Math.round(y * c[1] / (c[1] + c[2])), zone = b7 ? [za, zb, y - zb] : [za, y];
   const crew = [2 + crewOf(f).rp.length, crewOf(f).fa.length], cw = crew[0] * 85 + crew[1] * 68, lims = [l.T.mzfw - l.zfw, l.T.mtow - l.tow, l.T.mlw - l.law], under = Math.min(...lims), R = { l, adl, chd, inf, seated, wl, pw, hold, holdSum: hold.reduce((a, v) => a + v, 0), zone, crew, cw, lims, under, lim: lims.indexOf(under), cg: num(s.cg) || 0, trim: s.trim || '' };
-  if (!b7) return R;
+  if (!b7) { // B777: the trim for the CG and weight of now, with the flaps and rating of the take-off calculation
+    const q = f.type === 'B77W' && f.tk?.res, cg = R.cg || num(f.tk?.cg); if (q && !q.error && q.in?.w && cg >= 7.5 && cg <= 44) { R.autoTrim = B777.trim(q.in.r, q.flap, l.tow / 1000, cg).toFixed(2); R.trim ||= R.autoTrim; } return R;
+  }
   const B = LSB, ix = (w, arm) => w * (arm - B.ref) / B.C, mac = (li, w) => w > 0 ? ((li - B.K) * B.C / w + B.ref - B.le) / B.mac * 100 : 0, per = seated ? pw / seated : 0;
   const fuel = q => { const w = Math.min(q, B.wing), ctr = Math.max(0, q - B.wing); return ix(w, 660 + w / 7228 * 35) + ix(ctr, B.ctr); };
   R.crewIx = -2 * cw / 510; R.bw = l.dow - B.pantry[0] - cw - B.add.reduce((a, x) => a + x[1], 0); R.doi = B.bi + B.pantry[1] + R.crewIx + B.add.reduce((a, x) => a + x[2], 0);
@@ -42,6 +44,7 @@ function lsCalc(f) {
   R.flap = flap <= 5 ? '1/5' : '10/25'; R.autoTrim = Math.min(8.5, Math.max(2.75, k[0] + k[1] * a + k[2] * b + k[3] * a * b + k[4] * b * b + k[5] * a * a + (f.type === 'B738' ? 0.15 : 0))).toFixed(1); R.trim ||= R.autoTrim;
   return R;
 }
+// The one stabiliser trim of a flight: load sheet, calculator and data card all show this value, so that they agree after a change of the load sheet (user, 2026-12-28)
 const cgOf = f => lsCalc(f).cg, trimOf = f => lsCalc(f).trim;
 
 function lsText(f, R) {

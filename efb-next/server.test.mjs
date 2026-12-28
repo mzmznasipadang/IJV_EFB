@@ -612,3 +612,9 @@ test('gives every pilot an own exam, marks it and keeps the result for FOQA', as
   live = false; key = 1; d = { r: {}, w: {} }; assert.equal((await ask('IJV0500'))[0], 403); assert.equal((await ask('IJV0500', '', { start: 'dg' }))[0], 403);
   const [, v] = await ask('IJV0008'); assert.ok(v.pv && !v.all && v.due.length === 2); assert.deepEqual((await ask('IJV0008', '', { start: 'eng' })), [409, { error: 'not due' }]); for (let i = 0; i < 6; i++) assert.ok((await go('IJV0008', 'etops', i % 2 * 3))[1].pv); assert.deepEqual(learnPoints(d, '', Date.now()), {}); assert.deepEqual(d.x.y, {}); [, a] = await ask('IJV0008', '?all=1'); assert.equal(a.rows.length, 1); assert.ok(a.rows[0].pv); live = true; key = 2; [, a] = await ask('IJV0008'); assert.ok(a.due.every(x => x.n === 0));
 });
+test('shows one stabiliser trim on the load sheet, the calculator and the data card', () => {
+  const src = f => readFileSync(new URL(`gia/js/${f}.js`, import.meta.url), 'utf8').replace(/^'use strict';/m, ''), c = createContext({ localStorage: { getItem: () => null }, setInterval() { }, PAGES: {}, act: {}, num: v => Number(v) || 0, isB738: f => f.type !== 'B77W', crewOf: () => ({ rp: [], fa: [] }), load: () => ({ T: { mzfw: 3e5, mtow: 4e5, mlw: 3e5, cab: [12, 138] }, zfw: 5e4, tow: 27e4, law: 2e5, bag: 0, pw: 80, inc: 0, u: {} }) }); c.window = c;
+  runInContext(['data', 'rwydb', 'a330calc', 'b738calc', 'b38m', 'b777calc', 'loadsheet'].map(src).join('\n') + ';this.t=(f)=>trimOf(f)', c);
+  const f = { type: 'B77W', ls: { cg: '25' }, tk: { res: { flap: 15, trim: 4.5, in: { r: 0, w: 27e4 } } } }, a = c.t(f); f.ls.cg = '31'; assert.ok(+c.t(f) < +a); f.ls.trim = '4.7'; assert.equal(c.t(f), '4.7'); f.ls = { cg: '' }; f.tk = {}; assert.equal(c.t(f), '');
+  for (const n of ['b738', 'b777', 'b738card']) assert.ok(!/R\??\.trim\.toFixed/.test(src(n)), n); // never the value kept from the calculation
+});

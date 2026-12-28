@@ -96,5 +96,5 @@ const B777 = (() => {
     let a = 1360, b = i.len; if (limits({ ...q, len: a }, k, i.oat).w < w) { while (b - a > 5) { const m = (a + b) / 2; if (limits({ ...q, len: m }, k, i.oat).w >= w) b = m; else a = m; } } else b = a; out.need = Math.round(b);
     return out;
   }
-  return { calc, limits, n1Max, RT, NAME: ['TO', 'TO-1', 'TO-2'], COND: [['Dry', 'DRY'], ['Wet', 'WET'], ['Good', 'GOOD'], ['Medium', 'MEDIUM'], ['Poor', 'POOR'], ['3 mm', 'SLUSH/WATER 3 MM'], ['6 mm', 'SLUSH/WATER 6 MM'], ['13 mm', 'SLUSH/WATER 13 MM']], CONT };
+  return { calc, trim, limits, n1Max, RT, NAME: ['TO', 'TO-1', 'TO-2'], COND: [['Dry', 'DRY'], ['Wet', 'WET'], ['Good', 'GOOD'], ['Medium', 'MEDIUM'], ['Poor', 'POOR'], ['3 mm', 'SLUSH/WATER 3 MM'], ['6 mm', 'SLUSH/WATER 6 MM'], ['13 mm', 'SLUSH/WATER 13 MM']], CONT };
 })();
