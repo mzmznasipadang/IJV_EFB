@@ -3,7 +3,7 @@
 // and the last flights of an aircraft to signed-in pilots. MCC staff can take an aircraft out of service in vAMSYS and return it.
 // Secrets of the Pages project (never in a file): VAMSYS_OPS_ID and VAMSYS_OPS_SECRET, the client of the vAMSYS Operations API.
 // HOPPIE_LOGON and HOPPIE_LOGON_VATSIM, the Hoppie codes of the airline for the telex of OCC.
-// VAMSYS_WRITE = on allows the changes this server makes in vAMSYS (by itself: aircraft in or out of service after the hangar and AOG state of the AML, see amlTick, and the bonus points of the EFB, see bonStep; the others are sent by staff); without it everything is read only.
+// VAMSYS_WRITE = on allows the changes this server makes in vAMSYS (by itself: aircraft in or out of service after the AOG state of the AML, see amlTick, and the bonus points of the EFB, see bonStep; the others are sent by staff); without it everything is read only.
 import { learnAll, learnEnd, learnOne, learnOwn, learnPoints, learnStart } from './learn.mjs';
 import NAVLOG from './gia/js/navlog.js';
 const json = (body, status, cache) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': cache } });
@@ -340,7 +340,7 @@ function fleetList(d, staff) {
   const l = [...m.values()].filter(a => a.r && (staff || a.k && !a.o)).sort((a, b) => (a.o || 0) - (b.o || 0)).map(a => staff ? a : { r: a.r, k: a.k }), s = JSON.stringify(l), c = FL[staff]; if (s !== c.s) Object.assign(c, { s, v: crypto.randomUUID().slice(0, 8) }); return { v: c.v, l };
 }
 
-// vAMSYS follows the AML: an aircraft in the hangar or AOG is out of service there until MCC returns it to service. Called every minute by server.mjs and after each change.
+// vAMSYS follows the AML: an aircraft that is AOG is out of service there until MCC returns it to service. Called every minute by server.mjs and after each change.
 // Every 2 minutes it also reads the newest PIREPs, for the logbook (logStep) and for hard landings: a hard landing of an aircraft of OCC opens a page in the AML (amlHard in gia/js/amldb.js). d.hl = start of this check, older PIREPs are left alone.
 // d.va = { reg: { was } } holds the aircraft that were taken out of service here; was = already hidden before, for another reason, so it stays hidden afterwards
 let hardAt = 0;
@@ -617,7 +617,7 @@ export async function amlTick(env) {
     await use(d => {
       const save = amlAge(env, d), down = new Map(); d.va ??= {}; for (const [, p] of Object.values(d.p)) if (p.st === 'shop' && (!down.has(p.reg) || p.aog) && !(p.hl && !d.va[p.reg] && Date.now() - p.hl.at < 9e5)) down.set(p.reg, p); // a hard landing waits 15 min: the tool vamsys-tdz hides the aircraft first, otherwise it would leave it hidden afterwards
       const shown = reg => { const a = P.ac.get(vaIds(reg.replace(/[^A-Z0-9]/g, ''))[0]); return !!a && !a.hide && vaLines({ internal_remarks: a.rem }).some(l => l.startsWith(MCCTAG)); }; // another tool has shown it again, but our line is still there: not yet returned to service by MCC
-      for (const [reg, p] of down) if (!Object.hasOwn(d.va, reg) || shown(reg)) todo.push([reg, `${p.aog ? `AOG until ${new Date(p.aog.until).toISOString().slice(0, 10)}` : 'In hangar'}: ${p.ata || ''} ${p.text || ''}`]); for (const reg in d.va) if (!down.has(reg)) todo.push([reg, '', d.va[reg].was]); return save;
+      for (const [reg, p] of down) if (!Object.hasOwn(d.va, reg) || shown(reg)) todo.push([reg, `${p.aog ? `AOG until ${new Date(p.aog.until).toISOString().slice(0, 10)}` : 'AOG'}: ${p.ata || ''} ${p.text || ''}`]); for (const reg in d.va) if (!down.has(reg)) todo.push([reg, '', d.va[reg].was]); return save;
     });
     for (const [reg, note, hid] of todo) {
       if ((vaWait.get(reg + !note) || 0) > Date.now()) continue;

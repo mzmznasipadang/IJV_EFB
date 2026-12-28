@@ -124,7 +124,7 @@ export const server = createServer(async (req, res) => {
 });
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  server.listen(process.env.PORT || 8080); setInterval(amlTick, 60000, env); // hangar and AOG to vAMSYS
+  server.listen(process.env.PORT || 8080); setInterval(amlTick, 60000, env); // AOG to vAMSYS
   rwyTick(env); setInterval(rwyTick, 6e5, env); // runway data at every AIRAC cycle
   process.on('SIGTERM', () => process.exit());
 }

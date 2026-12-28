@@ -120,7 +120,7 @@ function occ(p) {
 <div class="find"><input id="acq" type="search" value="${esc(LS.q)}" placeholder="${LS.va ? 'Search registration, type or fleet' : 'Search registration, type or engine'}" aria-label="Search aircraft"><select id="act" aria-label="Type"></select></div><div id="acl"></div>
 <p id="acn"></p><p>${LS.va ? `${LS.va === 'history' ? 'Garuda aircraft of vAMSYS that are not in the current fleet, kept for heritage tours.' : 'Aircraft of the other airlines in vAMSYS.'} The list comes from vAMSYS and is read again every 10 minutes; change it there. The airline is taken from the name of the fleet, otherwise from the registration.` : 'This is the only aircraft database of the airline. OCC, MCC and vGIA use it, and a change here applies to everybody. Flights with a signed load sheet, accepted and started flights keep their values. Export makes a backup file.'}</p></div>`; acList(); acSync(); acPos();
 }
-const acState = a => amlAogOf(a.reg) ? 'AOG' : amlPages(a.reg, 'shop').length ? 'Hangar' : a.status; // the AML decides when the aircraft is in the hangar
+const acState = a => amlPages(a.reg, 'shop').length ? 'AOG' : a.status; // the AML decides when the aircraft is AOG
 // key, heading, value to sort by, cell. A click on the heading sorts from small to large, the next one from large to small; empty values always come last
 const AC_COLS = [
   ['reg', 'Registration', a => a.reg, a => `<a class="ty" data-ty="${esc(a.type)}" href="#occ/aircraft/${esc(a.id)}">${esc(a.reg)}</a>`],
@@ -129,7 +129,7 @@ const AC_COLS = [
   ['seats', 'Seats', a => seatSum(a) || '', a => seatSum(a) ? `${seatSum(a)}<small>${seatText(a)}</small>` : '–'],
   ...[['mzfw', 'MZFW'], ['mtow', 'MTOW'], ['mlw', 'MLW'], ['dow', 'DOW']].map(([k, t]) => [k, t + ' (kg)', a => a[k], a => `<span class="kg">${a[k] === '' || a[k] == null ? '–' : esc(String(a[k]).replace(/\B(?=(\d{3})+$)/g, ' '))}</span>`]),
   ['pos', 'Current position', a => posOf(a)?.icao, a => posText(posOf(a))], ['bias', 'Fuel bias', a => a.bias, a => biasText(a.bias) || '–'],
-  ['status', 'Status', a => acState(a), a => { const s = acState(a); return `<span class="pill ${s === 'Active' ? 'ok' : s === 'AOG' ? 'bad' : s === 'Maintenance' || s === 'Hangar' ? 'warn' : ''}">${esc(s)}</span>`; }]
+  ['status', 'Status', a => acState(a), a => { const s = acState(a); return `<span class="pill ${s === 'Active' ? 'ok' : s === 'AOG' ? 'bad' : s === 'Maintenance' ? 'warn' : ''}">${esc(s)}</span>`; }]
 ];
 function acSort(l) {
   const v = AC_COLS.find(c => c[0] === LS.k)[2], none = x => x === '' || x == null;
