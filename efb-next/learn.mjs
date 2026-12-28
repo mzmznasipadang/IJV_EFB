@@ -1,11 +1,11 @@
 // e-Learning (user, 2026-12-28): short exams on the recurrent training of the Crew Roster, and a theory exam on the type rating every half-year. Used by worker.mjs (/api/learn); the server keeps the questions, the pilot gets the right answers only after the exam.
-// A recurrent topic opens on the 1st of the month (WIB) in which the roster has it. 5 questions, 3 right to pass, one attempt and up to 3 repeats. Proficiency check: once from January to June and once from July to December, 8 questions on the type and 2 on OM Part A and B, 6 right to pass.
+// A recurrent topic opens on the 1st of the month (WIB) in which the roster has it, at most 2 in a month (user): the first two on the calendar. 5 questions, 3 right to pass, one attempt and up to 3 repeats. Proficiency check: once from January to June and once from July to December, 8 questions on the type and 2 on OM Part A and B, 6 right to pass.
 // Kept in the FOQA file under d.x = { n: last number, a: { number: attempt }, y: { IJV ID: { 'period topic': { u: end of the period } } } }. y = what was due, so that a missed exam is still known later. pv = preview of staff: it never counts.
 import topics from './data/learn/recurrent.mjs';
 import types from './data/learn/types.mjs';
 const NAMES = { avsec: 'Aviation Security (AVSEC)', crm: 'Crew Resource Management (CRM)', cabin: 'CRM with Cabin Crew', disp: 'CRM with Flight Dispatchers', dg: 'Dangerous Goods', eq: 'Emergency and Safety Equipment', evac: 'Emergency Evacuation and Coordination', sms: 'Safety Management System (SMS)', wx: 'Windshear and Adverse Weather', lvo: 'Low Visibility Operations (LVO) and CAT II/III', cfit: 'Terrain Awareness, CFIT and ALAR', upset: 'Upset Recovery, TCAS and Incapacitation', pbn: 'Performance Based Navigation (PBN)', etops: 'ETOPS', sys: 'Aircraft Systems and Procedures', perf: 'Aircraft Performance', route: 'Route and Aerodrome Qualification', eng: 'English Language Proficiency', prof: 'Proficiency Check' }; // as in R_COURSE of home/js/roster.js; medical examination and simulator sessions have no exam
 export const TYPES = { B738: 'Boeing 737-800', B38M: 'Boeing 737-8', A330: 'Airbus A330', B777: 'Boeing 777-300ER' }, TRIES = 4;
-const FLEET = { 737: 'B738', 330: 'A330', 777: 'B777' }, WIB = 252e5, PROF0 = '2027-H1', rule = t => t === 'prof' ? { of: 10, need: 6 } : { of: 5, need: 3 };
+const FLEET = { 737: 'B738', 330: 'A330', 777: 'B777' }, WIB = 252e5, PROF0 = '2027-H1', PER_MONTH = 2, rule = t => t === 'prof' ? { of: 10, need: 6 } : { of: 5, need: 3 };
 const hash = s => { let h = 5381; for (const c of s) h = Math.imul(h, 33) ^ c.codePointAt(0); return (h >>> 0).toString(36); }, KEYS = new Map(); // a question is known by its text, so the lists may be changed and sorted at any time
 const bank = l => l.map(q => { const k = hash(q[0] + q[1]); KEYS.set(k, q); return k; }), BANK = Object.fromEntries([...Object.entries(topics), ...Object.entries(types)].map(([k, l]) => [k, bank(l)]));
 const month = ms => new Date(ms + WIB).toISOString().slice(0, 7), half = ms => { const m = month(ms); return m.slice(0, 4) + (+m.slice(5) < 7 ? '-H1' : '-H2'); }, period = (t, now) => t === 'prof' ? half(now) : month(now);
@@ -18,7 +18,9 @@ function stand(d, id, t, p, pv, now) {
 }
 // roster = { fleet, plan } of the pilot. What is due now is written down in y; an exam that was not begun goes when the roster no longer has it. Returns true when something has to be saved
 export function learnDue(d, id, roster, now, pv) {
-  const m = month(now), h = half(now), l = (roster?.plan || []).filter(i => i.k === 'gnd' && !i.x && Number.isFinite(i.s) && month(i.s) === m).map(i => [topicOf(i.duties?.[0]?.name || i.name), i.s]).filter(x => x[0]), want = new Map(l.map(([t, s]) => [`${m} ${t}`, { s }])); if (h >= PROF0) want.set(`${h} prof`, {});
+  const m = month(now), h = half(now), l = (roster?.plan || []).filter(i => i.k === 'gnd' && !i.x && Number.isFinite(i.s) && month(i.s) === m).map(i => [topicOf(i.duties?.[0]?.name || i.name), i.s]).filter(x => x[0]).sort((a, b) => a[1] - b[1]), want = new Map(), begun = new Set(pv ? [] : Object.keys(NAMES).filter(t => t !== 'prof' && mine(d, id, t, m, false).length));
+  for (const [t, s] of l) if (!want.has(`${m} ${t}`) && (begun.has(t) || begun.size < PER_MONTH)) { begun.add(t); want.set(`${m} ${t}`, { s }); } // an exam that was begun keeps its place when the roster changes
+  if (h >= PROF0 || pv) want.set(`${h} prof`, {});
   if (pv) return { y: Object.fromEntries(want), ch: false };
   const x = d.x ??= { n: 0, a: {}, y: {} }, y = x.y[id] ??= {}, was = JSON.stringify(y);
   for (const k of Object.keys(y)) { const [p, t] = k.split(' '); if (now < until(p) && !want.has(k) && !mine(d, id, t, p, false).length) delete y[k]; }
@@ -26,12 +28,12 @@ export function learnDue(d, id, roster, now, pv) {
 }
 export function learnOwn(d, id, roster, now, pv) { // the page of the pilot
   const { y, ch } = learnDue(d, id, roster, now, pv), l = Object.entries(y).map(([k, v]) => { const [p, t] = k.split(' '); return { ...stand(d, id, t, p, pv, now), ...(v.s && { s: v.s }) }; }), open = l.filter(x => now < x.u);
-  return { ch, out: { pv, types: TYPES, tries: TRIES, n: open.filter(x => /todo|open|retry/.test(x.st)).length, due: open.sort((a, b) => (a.s || a.u) - (b.s || b.u)), old: l.filter(x => now >= x.u).sort((a, b) => b.u - a.u), ...(pv && { all: Object.entries(NAMES).map(([t, name]) => ({ ...stand(d, id, t, period(t, now), true, now), name })) }) } };
+  return { ch, out: { pv, types: TYPES, tries: TRIES, n: open.filter(x => /todo|open|retry/.test(x.st)).length, due: open.sort((a, b) => (a.s || a.u) - (b.s || b.u)), old: l.filter(x => now >= x.u).sort((a, b) => b.u - a.u) } };
 }
 const pick = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const paper = (i, a) => ({ id: i, t: a.t, name: NAMES[a.t], k: a.k, type: TYPES[a.k], p: a.p, no: a.no, need: rule(a.t).need, pv: !!a.pv, q: a.q.map((k, n) => { const q = KEYS.get(k); return { q: q[0], o: [...a.o[n]].map(j => q[1 + +j]) }; }) });
 export function learnStart(d, id, roster, t, k, now, pv) { // an exam that was begun is given again, with the same questions
-  const p = period(t, now), y = pv ? null : learnDue(d, id, roster, now, false).y; if (!Object.hasOwn(NAMES, t) || !pv && !y[`${p} ${t}`]) return { why: 'not due' };
+  const p = period(t, now), y = learnDue(d, id, roster, now, pv).y; if (!Object.hasOwn(NAMES, t) || !y[`${p} ${t}`]) return { why: 'not due' };
   const x = d.x ??= { n: 0, a: {}, y: {} }, l = mine(d, id, t, p, pv), open = l.find(a => !a.end); if (open && open.q.every(q => KEYS.has(q))) return { out: paper(open.i, open) }; if (open) { delete x.a[open.i]; l.splice(l.indexOf(open), 1); }
   if (!pv && l.some(a => a.ok >= rule(t).need)) return { why: 'passed' }; if (!pv && l.length >= TRIES) return { why: 'no attempt left' };
   if (t !== 'prof') k = t === 'sys' ? FLEET[roster?.fleet] || 'B738' : undefined; else if (!Object.hasOwn(TYPES, k)) return { why: 'type' };

@@ -271,7 +271,7 @@ async function sfMine(path) { // My FOQA: grade, landings and the page of a flig
   const page = () => { e.innerHTML = `${sfMyHead('')}<div class="mcf">${sfSel('q', 'Period', sfPer())}</div><div class="stm" id="sfb"></div>`; draw(); }; page(); e.hidden = false; const n = SF.qs.length; await Promise.all([sfFetch(), H.how === 'va' && sfAsk('?msg=1').then(j => { if (SF.me) { SF.ms = j.rows; SF.mn = j.rows.flatMap(r => r.m).filter(m => !m.rd && !m.p).length; } }).catch(() => { })]); if (!gone()) draw(); if (H.how === 'va') try { const j = await sfAsk('?q=12m'); if (SF.me) SF.own = { id: me, rows: j.rows }; } catch { } if (gone()) return; SF.qs.length !== n ? page() : draw();
 }
 async function safety(path = location.hash.slice(1)) {
-  if (path.startsWith('myfoqa')) return sfMine(path); sfMode(false);
+  if (path.split('/')[0] === 'learn') return learn(path); if (path.startsWith('myfoqa')) return sfMine(path); sfMode(false);
   const e = $('#safety'); if (!isStaff()) { e.innerHTML = stDeny('FOQA'); return; } const [, k0 = '', id = ''] = path.split('/'), no = ++sfNo, k = SF_PAGE[k0] ? k0 : '', gone = () => no !== sfNo || e.hidden;
   const old = e.dataset.p === path && e.querySelector('.stm')?.scrollTop || 0; e.dataset.p = path; if (SF.at !== k0) { SF.f.gate = ''; SF.f.key = ''; } if (k0 !== 'p') SF.back = path; SF.at = k0;
   if (k0 === 'p' && /^\d+$/.test(id)) {

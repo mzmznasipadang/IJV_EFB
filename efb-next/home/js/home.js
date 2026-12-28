@@ -211,20 +211,20 @@ async function efbManual(p) {
   };
   $('#mnp').hidden = true; o.hidden = false; o.srcdoc = t; // the frame must be on the screen first: the manual measures its pages while it loads
 }
-const SHEETS = { login, settings, roster, occ, mcc, safety, manual: efbManual, learn };
+const SHEETS = { login, settings, roster, occ, mcc, safety, manual: efbManual };
 function show(p) {
   if (H.src === 'pdf' && !pdfOk(H)) { H.src = ''; save(); askLogin(); }
   if (H.how === 'va' && signedIn(H) && (H.src === 'sb' || !H.src && !pdfOk(H) && !lg?.busy)) { H.src = 'va'; H.ofp = null; save(); } // everybody works with the vAMSYS booking (user, 2026-12-27); SimBrief alone is left for the test mode
   if (!H.src || !signedIn(H)) p = 'login'; else if (p === 'login') p = '';
   if (!occLeave(p)) return; if (['occ', 'mcc', 'safety'].includes(p.split('/')[0]) && !isStaff()) { p = ''; history.replaceState(null, '', location.pathname); }
-  const path = p; p = p.split('/')[0]; if (p === 'myfoqa') p = 'safety'; // occ has pages below it; My FOQA stands in the frame of FOQA
-  stTheme(); for (const k in SHEETS) { const e = $('#' + k), on = k === p; if (on && (e.hidden || k === 'manual' || k === 'learn' || k === 'occ' || k === 'mcc' || k === 'safety')) { SHEETS[k](path); e.hidden = false; e.querySelector('.back')?.focus(); } else e.hidden = !on; }
+  const path = p; p = p.split('/')[0]; if (p === 'myfoqa' || p === 'learn') p = 'safety'; // occ has pages below it; My FOQA and e-Learning stand in the frame of FOQA
+  stTheme(); for (const k in SHEETS) { const e = $('#' + k), on = k === p; if (on && (e.hidden || k === 'manual' || k === 'occ' || k === 'mcc' || k === 'safety')) { SHEETS[k](path); e.hidden = false; e.querySelector('.back')?.focus(); } else e.hidden = !on; }
   $('#home').inert = p in SHEETS; if (!(p in SHEETS)) draw(); txSeen(); txListen(); fwListen(); sfListen(); cnListen(); if ($('#fwb')) fwAlarm();
 }
 act.roster = () => { location.hash = 'roster'; };
 for (const k of ['occ', 'mcc', 'safety', 'myfoqa', 'manual']) act[k] = () => { location.hash = k; };
 act.settings = () => { location.hash = 'settings'; };
-act.back = () => { const h = location.hash.slice(1); if (h.split('/').length > 2 || h.startsWith('manual/') || h.startsWith('learn/')) { location.hash = h.split('/').slice(0, -1).join('/'); return; } flush(); history.replaceState(null, '', location.pathname); show(''); };
+act.back = () => { const h = location.hash.slice(1); if (h.split('/').length > 2 || h.startsWith('manual/')) { location.hash = h.split('/').slice(0, -1).join('/'); return; } flush(); history.replaceState(null, '', location.pathname); show(''); };
 act.theme = e => {
   H.theme = e.dataset.k; for (const a of Object.values(AIRLINES)) { const s = a.store && read(a.store); if (s?.set) { s.set.theme = H.theme; localStorage.setItem(a.store, JSON.stringify(s)); } } // the airline EFB gets the same theme
   if (save()) saved(); theme(); state(); };
