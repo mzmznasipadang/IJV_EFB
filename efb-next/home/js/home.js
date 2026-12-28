@@ -122,6 +122,7 @@ const G = { // icon drawings, 100 x 100
   roster: '<g transform="translate(-1 22.800) scale(.107)"><path fill="none" stroke="#2666f5" stroke-width="59" d="M328 185A117.500 117.500 0 1 0 328 333"/><path fill="#2666f5" d="M463 117h62l109 286h-61zM421 232l119 103H440l-25 68h-63zM662 117h196v56H721v59h120v53H721v59h137v59H662z"/></g>',
   steps: '<path class="l" d="M44 24h40M44 50h40M44 76h40M14 24l6 6 11-12M14 50l6 6 11-12M14 76l6 6 11-12"/>',
   book: '<path class="l" d="M50 30C40 21 26 20 14 23v52c12-3 26-2 36 7 10-9 24-10 36-7V23c-12-3-26-2-36 7zM50 30v52M24 37c6-.6 11 .3 16 3M24 50c6-.6 11 .3 16 3M76 37c-6-.6-11 .3-16 3M76 50c-6-.6-11 .3-16 3"/>',
+  learn: '<path class="l" d="M50 24L10 42l40 18 40-18zM26 50v20c8 8 16 10 24 10s16-2 24-10V50M90 42v24"/>',
   charts: '<path class="s" d="M80 20L22 46l24 7 8 25z"/>',
   occ: '<g fill="none" stroke="#fff"><circle cx="50" cy="52" r="38" stroke-width="4"/><g stroke-width="2.200" opacity=".6"><ellipse cx="50" cy="52" rx="17" ry="38"/><path d="M50 14v76M12 52h76M17 33h66M17 71h66"/></g><path d="M22 72Q34 22 74 30" stroke="#ffc43d" stroke-width="5" stroke-linecap="round"/></g><circle cx="22" cy="72" r="6" fill="#ffc43d"/><path fill="#ffc43d" stroke="#3a4d98" stroke-width=".8" transform="translate(77 31) rotate(8) scale(1.350) translate(-12 -12)" d="M22 12c0-1-1-1.700-2.200-1.700H15L10 3H8l2.300 7.300H5.500L3.800 8H2.300l1 4-1 4h1.500l1.700-2.300h4.800L8 21h2l5-7.300h4.800C21 13.700 22 13 22 12z"/>', // globe with a route, chosen by the user (2026-12-28)
   mcc: '<g transform="translate(-5 -6.300) scale(.42)">' + SKYMARK + '</g>',
@@ -133,7 +134,7 @@ function apps() { // key, name, colours, drawing or logo, link or action
   return [
     { t: 'Crew Roster', c: ['#ffffff', '#ffffff'], g: G.roster, a: 'roster' },
     ...(a ? [{ t: a.name, c: a.c, w: a.name, logo: a.logo, bd: a.name === 'vGIA' && cnOpen(NT.d).length, ...(a.ready ? { href: a.path } : { soon: a.name }) }] : []),
-    { t: 'My FOQA', n: 'Your own landings and grade', c: ['#ffffff', '#ffffff'], g: G.safety, a: 'myfoqa', bd: SF.mn },
+    { t: 'My FOQA', n: 'Your own landings and grade', c: ['#ffffff', '#ffffff'], g: G.safety, a: 'myfoqa', bd: SF.mn }, ...(lnOn() ? [{ t: 'e-Learning', n: 'Exams of your recurrent training', c: ['#a06bff', '#4b1fa8'], g: G.learn, a: 'learn', bd: LN.n }] : []),
     { t: 'Charts', c: ['#6db4ff', '#0c62dd'], g: G.charts, href: CHARTS, out: 1 }, { t: 'EFB Manual', c: ['#35b59b', '#0b5c50'], g: G.book, a: 'manual' }, { t: 'Settings', c: ['#66718c', '#20283f'], g: G.gear, a: 'settings' }];
 }
 // Staff icons: only pilots on the staff list see them (occ.js)
@@ -142,7 +143,7 @@ const appBtn = x => { const s = `<i style="background:linear-gradient(160deg,${x
 function draw() { tick(); widget(); $('#apps').innerHTML = apps().map(appBtn).join(''); const st = staffApps(); $('#staff').innerHTML = '<p class="stl">Staff only</p>' + st.map(appBtn).join(''); $('#staff').hidden = !st.length; txShow(); if (!$('#settings').hidden) state(); }
 
 // ---- settings ----
-const act = { ...STAFF_ACT, ...CDB_ACT, ...CN_ACT, ...MCC_ACT, ...SF_ACT, ...ROSTER_ACT };
+const act = { ...STAFF_ACT, ...CDB_ACT, ...CN_ACT, ...MCC_ACT, ...SF_ACT, ...LN_ACT, ...ROSTER_ACT };
 function theme() { document.documentElement.dataset.theme = H.theme === 'auto' ? matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark' : H.theme; stTheme(); }
 function settings() {
   const row = (l, k, ph, at = '') => `<label class="row"><span>${l}</span><input data-s="${k}" value="${esc(H[k])}" placeholder="${ph}" autocomplete="off" autocapitalize="off" spellcheck="false" ${at}></label>`;
@@ -210,20 +211,20 @@ async function efbManual(p) {
   };
   $('#mnp').hidden = true; o.hidden = false; o.srcdoc = t; // the frame must be on the screen first: the manual measures its pages while it loads
 }
-const SHEETS = { login, settings, roster, occ, mcc, safety, manual: efbManual };
+const SHEETS = { login, settings, roster, occ, mcc, safety, manual: efbManual, learn };
 function show(p) {
   if (H.src === 'pdf' && !pdfOk(H)) { H.src = ''; save(); askLogin(); }
   if (H.how === 'va' && signedIn(H) && (H.src === 'sb' || !H.src && !pdfOk(H) && !lg?.busy)) { H.src = 'va'; H.ofp = null; save(); } // everybody works with the vAMSYS booking (user, 2026-12-27); SimBrief alone is left for the test mode
   if (!H.src || !signedIn(H)) p = 'login'; else if (p === 'login') p = '';
   if (!occLeave(p)) return; if (['occ', 'mcc', 'safety'].includes(p.split('/')[0]) && !isStaff()) { p = ''; history.replaceState(null, '', location.pathname); }
   const path = p; p = p.split('/')[0]; if (p === 'myfoqa') p = 'safety'; // occ has pages below it; My FOQA stands in the frame of FOQA
-  stTheme(); for (const k in SHEETS) { const e = $('#' + k), on = k === p; if (on && (e.hidden || k === 'manual' || k === 'occ' || k === 'mcc' || k === 'safety')) { SHEETS[k](path); e.hidden = false; e.querySelector('.back')?.focus(); } else e.hidden = !on; }
+  stTheme(); for (const k in SHEETS) { const e = $('#' + k), on = k === p; if (on && (e.hidden || k === 'manual' || k === 'learn' || k === 'occ' || k === 'mcc' || k === 'safety')) { SHEETS[k](path); e.hidden = false; e.querySelector('.back')?.focus(); } else e.hidden = !on; }
   $('#home').inert = p in SHEETS; if (!(p in SHEETS)) draw(); txSeen(); txListen(); fwListen(); sfListen(); cnListen(); if ($('#fwb')) fwAlarm();
 }
 act.roster = () => { location.hash = 'roster'; };
 for (const k of ['occ', 'mcc', 'safety', 'myfoqa', 'manual']) act[k] = () => { location.hash = k; };
 act.settings = () => { location.hash = 'settings'; };
-act.back = () => { const h = location.hash.slice(1); if (h.split('/').length > 2 || h.startsWith('manual/')) { location.hash = h.split('/').slice(0, -1).join('/'); return; } flush(); history.replaceState(null, '', location.pathname); show(''); };
+act.back = () => { const h = location.hash.slice(1); if (h.split('/').length > 2 || h.startsWith('manual/') || h.startsWith('learn/')) { location.hash = h.split('/').slice(0, -1).join('/'); return; } flush(); history.replaceState(null, '', location.pathname); show(''); };
 act.theme = e => {
   H.theme = e.dataset.k; for (const a of Object.values(AIRLINES)) { const s = a.store && read(a.store); if (s?.set) { s.set.theme = H.theme; localStorage.setItem(a.store, JSON.stringify(s)); } } // the airline EFB gets the same theme
   if (save()) saved(); theme(); state(); };

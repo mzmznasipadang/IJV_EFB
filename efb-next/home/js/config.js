@@ -17,6 +17,8 @@ const AIRLINES = {
 // IJV IDs that may open OCC, MCC and FOQA, for example ['IJV0001', 'IJV0002']. The ID comes from the vAMSYS sign-in
 // (on localhost also from the test mode). The check runs in the browser: it hides the pages, but data kept on a server must be protected there. Empty: open with any ID on localhost, closed on the web.
 const STAFF = ['IJV0002', 'IJV0003', 'IJV0006', 'IJV0007', 'IJV0008', 'IJV0009', 'IJV0010', 'IJV0011', 'IJV0012', 'IJV0013', 'IJV0015', 'IJV0024', 'IJV0026', 'IJV0059', 'IJV0101', 'IJV0126', 'IJV0129', 'IJV0166', 'IJV0233'];
+// e-Learning: false = only the IDs of STAFF see it, as a preview that does not count; true = every pilot (user, 2026-12-28: preview first). The server reads this line too.
+const LEARN_ALL = false;
 // IJV IDs that may use their own OFP as a PDF as dispatch source (user, 2026-12-26). The others do not see this choice.
 const OFPPDF = ['IJV0008']; // the same ID may also print and save as PDF, all others only read (user, 2026-12-27; noprint.js)
 const pdfOk = h => OFPPDF.includes(String(h?.code || '').toUpperCase().replace(/\s/g, ''));

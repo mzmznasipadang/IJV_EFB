@@ -4,6 +4,7 @@
 // Secrets of the Pages project (never in a file): VAMSYS_OPS_ID and VAMSYS_OPS_SECRET, the client of the vAMSYS Operations API.
 // HOPPIE_LOGON and HOPPIE_LOGON_VATSIM, the Hoppie codes of the airline for the telex of OCC.
 // VAMSYS_WRITE = on allows the only change this server ever makes in vAMSYS (aircraft in or out of service; follows the hangar and AOG state of the AML by itself, see amlTick); without it everything is read only.
+import { learnAll, learnEnd, learnOne, learnOwn, learnPoints, learnStart } from './learn.mjs';
 const json = (body, status, cache) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': cache } });
 const stop = (status, why) => json(JSON.stringify({ error: why }), status, 'no-store');
 
@@ -52,8 +53,8 @@ async function pilot(req, env) { // the vAMSYS key of the pilot is checked at vA
   const a = req.headers.get('Authorization') || ''; if (!/^Bearer \S{10,4000}$/.test(a)) return { id: '', ok: false };
   const now = Date.now(), known = staffKeys.get(a); if (known && known.until > now) return known;
   const r = await fetch(VAMSYS + '/api/v3/pilot/profile', { headers: { Authorization: a, Accept: 'application/json' } }); if (r.status !== 401 && r.status !== 403 && !r.ok) throw new Error('profile');
-  const id = r.ok ? String((await r.json()).data?.username || '').toUpperCase() : '', list = (await (await env.ASSETS.fetch(new URL('/js/config.js', req.url))).text()).match(/^const STAFF = \[(.*)\];/m)?.[1].match(/[A-Z]{3}\d+/g) || [];
-  if (staffKeys.size > 200) staffKeys.clear(); const p = { id, ok: !!id && list.includes(id), until: now + 3e5 }; staffKeys.set(a, p); return p;
+  const id = r.ok ? String((await r.json()).data?.username || '').toUpperCase() : '', cfg = r.ok ? await (await env.ASSETS.fetch(new URL('/js/config.js', req.url))).text() : '', list = cfg.match(/^const STAFF = \[(.*)\];/m)?.[1].match(/[A-Z]{3}\d+/g) || [];
+  if (staffKeys.size > 200) staffKeys.clear(); const p = { id, ok: !!id && list.includes(id), live: /^const LEARN_ALL = true;/m.test(cfg), until: now + 3e5 }; staffKeys.set(a, p); return p;
 }
 const isStaff = async (req, env) => (await pilot(req, env)).ok;
 async function opsGet(env, path, put, how = 'PUT') {
@@ -545,9 +546,27 @@ async function safety(req, env, url) {
     if (url.searchParams.has('msg')) { await safUse(env, d => { const l = Object.entries(d.m || {}).map(([i, m]) => [d.r[i], m]).filter(([r]) => r && (!mine || r.by === who.id)); out = url.searchParams.get('msg') === 'n' ? { n: l.reduce((s, [, m]) => s + m.filter(x => !x.rd && !x.p === mine).length, 0) } : { rows: l.map(([r, m]) => ({ id: r.id, cs: r.cs, by: r.by, name: names.get(r.by) || '', from: r.from, to: r.to, reg: r.reg, ty: r.ty, in: r.in, st: r.st, m: safMsg(m, mine) })) }; return false; }); return send(out); }
     if (url.searchParams.has('gate') && !mine) { await safUse(env, d => { const l = Object.values(d.r).filter(safGate), n = l.filter(r => !d.w[r.id]?.gate).length; out = url.searchParams.get('gate') === 'n' ? { n } : { n, rows: l.sort((a, b) => b.in - a.in).map(({ ap, sc, bo, v, ev, ...r }) => ({ ...r, name: names.get(r.by) || '', c: ap.c[0], g: d.w[r.id]?.gate })) }; return false; }); return send(out); }
     const q = url.searchParams.get('q') || safQ(Date.now()), one = mine ? who.id : url.searchParams.get('pilot'), inQ = safIn(q), kept = new Set(await env.LOGBOOK?.ids?.() || []);
-    await safUse(env, d => { const l = Object.values(d.r); out = { q, qs: [...new Set([safQ(Date.now()), ...l.map(r => safQ(r.in))])].filter(q => Date.UTC(q.slice(0, 4), (q.slice(5) - 1) * 3) >= SAF0).sort().reverse(), lim: EVL, left: SQ.size, end: safBack.end, err: safErr, rows: l.filter(r => inQ(r.in) && (!one || r.by === one)).sort((a, b) => b.in - a.in).map(({ ap, sc, bo, v, ...r }) => { const { off, ...x } = safSee({ ...r, ap }, d.w[r.id]); return { ...r, ...name(r), ...x, kept: kept.has(r.id), w: off }; }) }; return false; });
+    await safUse(env, d => { const l = Object.values(d.r); out = { q, qs: [...new Set([safQ(Date.now()), ...l.map(r => safQ(r.in))])].filter(q => Date.UTC(q.slice(0, 4), (q.slice(5) - 1) * 3) >= SAF0).sort().reverse(), learn: learnPoints(d, one, Date.now()), lim: EVL, left: SQ.size, end: safBack.end, err: safErr, rows: l.filter(r => inQ(r.in) && (!one || r.by === one)).sort((a, b) => b.in - a.in).map(({ ap, sc, bo, v, ...r }) => { const { off, ...x } = safSee({ ...r, ap }, d.w[r.id]); return { ...r, ...name(r), ...x, kept: kept.has(r.id), w: off }; }) }; return false; });
     return send(out);
   } catch (e) { console.error('safety', e.message); return stop(500, e.message === 'sign-in' ? 'key' : 'no data'); }
+}
+
+// e-Learning (learn.mjs). GET: the own exams; n = only their number; all = every pilot, one = one attempt with its answers (staff). POST { start: topic, k: type } begins an exam, { id, a: [] } hands it in. Until LEARN_ALL in js/config.js is true, only staff get an answer, and everything they do is a preview (pv)
+async function learn(req, env, url) {
+  if (!env.SAFETY) return stop(503, 'not set up'); const send = o => json(JSON.stringify(o), 200, 'no-store'), now = Date.now(), has = k => url.searchParams.has(k); let out, why;
+  try {
+    const who = await pilot(req, env), post = req.method === 'POST', b = post ? await req.json().catch(() => null) : null; if (!who.id || !who.ok && (!who.live || has('all') || has('one'))) return stop(403, 'staff only');
+    if (post && !b) return stop(400, 'bad request'); if (has('all') && !names.size && env.VAMSYS_OPS_ID) await usersNeed(env, [0]).catch(() => { });
+    let roster = null; if (!has('all') && !has('one')) try { roster = JSON.parse((await env.PILOTS?.get(who.id))?.k?.r?.[1] || 'null'); } catch (e) { return stop(500, 'no data'); }
+    await safUse(env, d => {
+      const pv = !who.live; let r;
+      if (post) { r = b.start !== undefined ? learnStart(d, who.id, roster, String(b.start), String(b.k), now, pv) : learnEnd(d, who.id, +b.id, b.a, now); ({ out, why } = r); return !!r.ch; }
+      if (has('all')) { out = { live: who.live, rows: learnAll(d, id => names.get(id) || '', now) }; return false; }
+      if (has('one')) { out = learnOne(d, +url.searchParams.get('one'), now); return false; }
+      r = learnOwn(d, who.id, roster, now, pv); out = has('n') ? { n: r.out.n } : r.out; return r.ch;
+    });
+    return out ? send(out) : stop(why === 'bad request' || why === 'type' ? 400 : why && why !== 'unknown' ? 409 : 404, why || 'unknown');
+  } catch (e) { console.error('learn', e.message); return stop(500, 'no data'); }
 }
 
 let vaBusy = false; const vaWait = new Map();
@@ -893,6 +912,7 @@ export default {
     if (url.pathname === '/api/loadsheet') return req.method === 'GET' || req.method === 'POST' ? loadsheet(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/logbook') return req.method === 'GET' ? logbook(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/safety') return req.method === 'GET' || req.method === 'POST' ? safety(req, env, url) : stop(405, 'bad request');
+    if (url.pathname === '/api/learn') return req.method === 'GET' || req.method === 'POST' ? learn(req, env, url) : stop(405, 'bad request');
     if (url.pathname === '/api/routes') return req.method === 'GET' || req.method === 'POST' ? companyRoutes(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/route-values') return req.method === 'GET' || req.method === 'POST' ? routeVals(req, env) : stop(405, 'bad request');
     if (url.pathname === '/api/notams') return req.method === 'GET' || req.method === 'POST' ? coNotams(req, env, url) : stop(405, 'bad request');
