@@ -48,6 +48,7 @@ window.FOLDERS = [
   ['OM-B', 'Part B – Aircraft', 'OM'],
   ['OM-C', 'Part C – Aerodromes and Routes', 'OM'],
   ['OM-D', 'Part D – Training', 'OM'],
+  ['UG', 'EFB User Guides'],
   ['SI', 'Supplementary Information']
 ];
 
@@ -58,7 +59,12 @@ window.DOCS = [
   { id: 'OM-D', title: 'OM Part D – Training', folder: 'OM-D', cat: 'Operations Manual', crit: false, must: false },
   { id: 'AOC', title: 'Air Operator Certificate', folder: 'AOC', cat: 'AOC', crit: false, must: false }, // these three are made by vGIA/build/certs.js
   { id: 'OPSPEC', title: 'Operations Specifications', folder: 'AOC', cat: 'AOC', crit: false, must: false },
-  { id: 'ACL', title: 'Authorizations, Conditions and Limitations', folder: 'AOC', cat: 'AOC', crit: false, must: false }
+  { id: 'ACL', title: 'Authorizations, Conditions and Limitations', folder: 'AOC', cat: 'AOC', crit: false, must: false },
+  { id: 'G-OFP', title: 'How to Read the OFP', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
+  { id: 'G-LS', title: 'How to Read the Load Sheet', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
+  { id: 'G-CARD', title: 'How to Read the Data Cards', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
+  { id: 'G-AML', title: 'How to Read and Fill In the AML', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
+  { id: 'G-PERF', title: 'Take-off and Landing Calculator', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false } // also in the folder EFB Manual of the home page
 ];
 
 // Aerodrome categories, OM Part C 1.2 / 1.3 (everything else that is listed there as A: 'A').

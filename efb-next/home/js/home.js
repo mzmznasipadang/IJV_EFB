@@ -121,6 +121,11 @@ function widget() {
 const G = { // icon drawings, 100 x 100
   roster: '<g transform="translate(-1 22.800) scale(.107)"><path fill="none" stroke="#2666f5" stroke-width="59" d="M328 185A117.500 117.500 0 1 0 328 333"/><path fill="#2666f5" d="M463 117h62l109 286h-61zM421 232l119 103H440l-25 68h-63zM662 117h196v56H721v59h120v53H721v59h137v59H662z"/></g>',
   steps: '<path class="l" d="M44 24h40M44 50h40M44 76h40M14 24l6 6 11-12M14 50l6 6 11-12M14 76l6 6 11-12"/>',
+  ofp: '<path class="l" d="M26 14h34l16 16v56H26zM60 14v16h16M36 46h28M36 60h28M36 74h16"/>',
+  scale: '<path class="l" d="M50 18v62M30 82h40M20 30h60M20 30L9 56h22zM80 30L69 56h22z"/>',
+  card: '<path class="l" d="M20 14h60v72H20zM32 28h36v14H56v32H44V42H32z"/>',
+  wrench: '<path class="l" d="M80 28a19 19 0 01-26 23L29 78a8 8 0 01-11-11l27-25a19 19 0 0123-26L57 28l3 12 12 2z"/>',
+  calc: '<path class="l" d="M12 84h76M16 62l58-24c8-3 13 4 6 8L30 68zM36 53L24 34l8-3 20 16"/>',
   book: '<path class="l" d="M50 30C40 21 26 20 14 23v52c12-3 26-2 36 7 10-9 24-10 36-7V23c-12-3-26-2-36 7zM50 30v52M24 37c6-.6 11 .3 16 3M24 50c6-.6 11 .3 16 3M76 37c-6-.6-11 .3-16 3M76 50c-6-.6-11 .3-16 3"/>',
   charts: '<path class="s" d="M80 20L22 46l24 7 8 25z"/>',
   occ: '<g fill="none" stroke="#fff"><circle cx="50" cy="52" r="38" stroke-width="4"/><g stroke-width="2.200" opacity=".6"><ellipse cx="50" cy="52" rx="17" ry="38"/><path d="M50 14v76M12 52h76M17 33h66M17 71h66"/></g><path d="M22 72Q34 22 74 30" stroke="#ffc43d" stroke-width="5" stroke-linecap="round"/></g><circle cx="22" cy="72" r="6" fill="#ffc43d"/><path fill="#ffc43d" stroke="#3a4d98" stroke-width=".8" transform="translate(77 31) rotate(8) scale(1.350) translate(-12 -12)" d="M22 12c0-1-1-1.700-2.200-1.700H15L10 3H8l2.300 7.300H5.500L3.800 8H2.300l1 4-1 4h1.500l1.700-2.300h4.800L8 21h2l5-7.300h4.800C21 13.700 22 13 22 12z"/>', // globe with a route, chosen by the user (2026-12-28)
@@ -193,11 +198,15 @@ document.addEventListener('submit', async ev => {
   H.sb = lg.sb; await loadOfp(true); if (!signedIn(H)) return; if (note.sb === NOUSER) return fail(NOUSER + '.', 'sb');
   H.src = 'sb'; H.va = null; save(); show(location.hash.slice(1));
 });
-// EFB Manual (user, 2026-12-28): first the choice between the First Flight Guide (the same for everybody) and the manual. The server gives staff their own edition with OCC, MCC and FOQA. Read only, like the manuals in the library
-const MANUALS = { guide: ['First Flight Guide', 'One flight from the booking to the closed AML, with a picture for every step. Start here if the EFB is new to you.'], book: ['EFB Manual', 'Every page and function of the EFB explained. Use it to look something up.'] };
+// EFB Manual (user, 2026-12-28): opens like a folder of iOS with one icon for each manual. The First Flight Guide and the guides G-… are the same for everybody. The server gives staff their own edition with OCC, MCC and FOQA. Read only, like the manuals in the library
+const MANUALS = { // title, document, icon, colours, short name under the icon
+  guide: ['First Flight Guide', 'EFB-GUIDE', 'steps', ['#ffb14a', '#e06a00']], book: ['EFB Manual', 'EFB', 'book', ['#35b59b', '#0b5c50']],
+  ofp: ['How to Read the OFP', 'G-OFP', 'ofp', ['#6db4ff', '#0c62dd'], 'OFP'], loadsheet: ['How to Read the Load Sheet', 'G-LS', 'scale', ['#b58cff', '#6a35c9'], 'Load Sheet'], cards: ['How to Read the Data Cards', 'G-CARD', 'card', ['#ff8f86', '#c8322c'], 'Data Cards'],
+  aml: ['How to Read and Fill In the AML', 'G-AML', 'wrench', ['#8d9bb8', '#3a4663'], 'AML'], perf: ['Take-off and Landing Calculator', 'G-PERF', 'calc', ['#4fd0e6', '#0a7391'], 'T/O & Landing'] };
 async function efbManual(p) {
-  const e = $('#manual'), k = p.split('/')[1], head = `<header class="mnh"><button class="back" data-a="back" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Back</button><b>${MANUALS[k]?.[0] || 'EFB Manual'}</b>`; if (!MANUALS[k]) { e.innerHTML = head + `</header><nav class="mnc" aria-label="Manuals">${Object.entries(MANUALS).map(([x, [t, d]]) => `<a href="#manual/${x}"><svg viewBox="0 0 100 100" aria-hidden="true">${x === 'guide' ? G.steps : G.book}</svg><span><b>${t}</b><small>${d}</small></span></a>`).join('')}</nav>`; return; }
-  const id = k === 'guide' ? 'EFB-GUIDE' : 'EFB'; e.innerHTML = head + `<select id="mnt" aria-label="Go to" hidden></select></header><p id="mnp" role="status">Loading…</p><iframe id="mnf" title="${MANUALS[k][0]}" hidden></iframe>`;
+  const e = $('#manual'), k = p.split('/')[1], head = `<header class="mnh"><button class="back" data-a="back" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Back</button><b>${MANUALS[k]?.[0] || 'EFB Manual'}</b>`; e.classList.toggle('fold', !MANUALS[k]);
+  if (!MANUALS[k]) { e.innerHTML = `<button class="fdb" data-a="back" aria-label="Back to home"></button><h1>EFB Manual</h1><nav class="fdp" aria-label="Manuals">${Object.entries(MANUALS).map(([x, [t, , g, c, n]]) => `<a class="app" href="#manual/${x}" aria-label="${t}"><i style="background:linear-gradient(160deg,${c[0]},${c[1]})"><svg viewBox="0 0 100 100" aria-hidden="true">${G[g]}</svg></i><span>${n || t}</span></a>`).join('')}</nav><button class="back" data-a="back">Close</button>`; return; }
+  const id = MANUALS[k][1]; e.innerHTML = head + `<select id="mnt" aria-label="Go to" hidden></select></header><p id="mnp" role="status">Loading…</p><iframe id="mnf" title="${MANUALS[k][0]}" hidden></iframe>`;
   const o = $('#mnf'), say = t => { if (o.isConnected) $('#mnp').textContent = t; }; let r;
   try { r = H.how === 'va' ? await fetch('api/doc?id=' + id, { headers: { Authorization: 'Bearer ' + await VA.key() } }) : await fetch(`gia/docs/${id}${k === 'book' && isStaff() ? '-STAFF' : ''}.html`); } catch (x) { return say('No connection. Open the manual again later.'); }
   if (!r.ok) return say(r.status === 403 ? 'Sign in with vAMSYS to read the manual.' : 'The manual cannot be loaded at the moment. Open it again later.'); const t = await r.text(); if (!o.isConnected) return;
