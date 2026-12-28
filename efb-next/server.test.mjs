@@ -45,6 +45,7 @@ test('gives staff their own edition of the EFB manual', async t => {
   const real = globalThis.fetch, id = { 'member-key-2': 'IJV0100', 'staff-key-2': 'IJV0008' }; t.mock.method(globalThis, 'fetch', (u, o) => { if (String(u).startsWith(at)) return real(u, o); const k = o.headers.Authorization.slice(7); return Promise.resolve(id[k] ? Response.json({ data: { username: id[k] } }) : new Response('', { status: 401 })); });
   const get = (x, key) => fetch(at + '/api/doc?id=' + x, { headers: key ? { Authorization: 'Bearer ' + key } : {} });
   assert.equal((await get('EFB')).status, 403); assert.equal((await get('EFB', 'stranger-key')).status, 403); assert.equal((await get('EFB-STAFF', 'member-key-2')).status, 400);
+  const g = await get('EFB-GUIDE', 'member-key-2'); assert.equal(g.status, 200); assert.ok((await g.text()).includes('Step-by-Step Guide')); assert.equal((await get('EFB-GUIDE')).status, 403);
   const m = await (await get('EFB', 'member-key-2')).text(), s = await (await get('EFB', 'staff-key-2')).text(); assert.ok(m.includes('My FOQA') && !m.includes('Staff Edition') && !m.includes('Staff Functions')); assert.ok(s.includes('Staff Edition') && s.includes('Staff Functions') && s.includes('My FOQA'));
   assert.ok(!(await (await get('index', 'member-key-2')).text()).includes('Staff Edition')); assert.equal((await fetch(at + '/gia/docs/EFB-STAFF.html')).status, 404);
 });

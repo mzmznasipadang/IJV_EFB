@@ -120,6 +120,7 @@ function widget() {
 }
 const G = { // icon drawings, 100 x 100
   roster: '<g transform="translate(-1 22.800) scale(.107)"><path fill="none" stroke="#2666f5" stroke-width="59" d="M328 185A117.500 117.500 0 1 0 328 333"/><path fill="#2666f5" d="M463 117h62l109 286h-61zM421 232l119 103H440l-25 68h-63zM662 117h196v56H721v59h120v53H721v59h137v59H662z"/></g>',
+  steps: '<path class="l" d="M44 24h40M44 50h40M44 76h40M14 24l6 6 11-12M14 50l6 6 11-12M14 76l6 6 11-12"/>',
   book: '<path class="l" d="M50 30C40 21 26 20 14 23v52c12-3 26-2 36 7 10-9 24-10 36-7V23c-12-3-26-2-36 7zM50 30v52M24 37c6-.6 11 .3 16 3M24 50c6-.6 11 .3 16 3M76 37c-6-.6-11 .3-16 3M76 50c-6-.6-11 .3-16 3"/>',
   charts: '<path class="s" d="M80 20L22 46l24 7 8 25z"/>',
   occ: '<g fill="none" stroke="#fff"><circle cx="50" cy="52" r="38" stroke-width="4"/><g stroke-width="2.200" opacity=".6"><ellipse cx="50" cy="52" rx="17" ry="38"/><path d="M50 14v76M12 52h76M17 33h66M17 71h66"/></g><path d="M22 72Q34 22 74 30" stroke="#ffc43d" stroke-width="5" stroke-linecap="round"/></g><circle cx="22" cy="72" r="6" fill="#ffc43d"/><path fill="#ffc43d" stroke="#3a4d98" stroke-width=".8" transform="translate(77 31) rotate(8) scale(1.350) translate(-12 -12)" d="M22 12c0-1-1-1.700-2.200-1.700H15L10 3H8l2.300 7.300H5.500L3.800 8H2.300l1 4-1 4h1.500l1.700-2.300h4.800L8 21h2l5-7.300h4.800C21 13.700 22 13 22 12z"/>', // globe with a route, chosen by the user (2026-12-28)
@@ -192,11 +193,13 @@ document.addEventListener('submit', async ev => {
   H.sb = lg.sb; await loadOfp(true); if (!signedIn(H)) return; if (note.sb === NOUSER) return fail(NOUSER + '.', 'sb');
   H.src = 'sb'; H.va = null; save(); show(location.hash.slice(1));
 });
-// EFB Manual (user, 2026-12-28): the server gives staff their own edition with OCC, MCC and FOQA. Read only, like the manuals in the library
-async function efbManual() {
-  const e = $('#manual'); e.innerHTML = `<header class="mnh"><button class="back" data-a="back" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Back</button><b>EFB Manual</b><select id="mnt" aria-label="Go to" hidden></select></header><p id="mnp" role="status">Loading the manual…</p><iframe id="mnf" title="EFB Manual" hidden></iframe>`;
+// EFB Manual (user, 2026-12-28): first the choice between the step-by-step guide (the same for everybody) and the manual. The server gives staff their own edition with OCC, MCC and FOQA. Read only, like the manuals in the library
+const MANUALS = { guide: ['Step-by-Step Guide', 'One flight from the booking to the closed AML, with a picture for every step. Start here if the EFB is new to you.'], book: ['EFB Manual', 'Every page and function of the EFB explained. Use it to look something up.'] };
+async function efbManual(p) {
+  const e = $('#manual'), k = p.split('/')[1], head = `<header class="mnh"><button class="back" data-a="back" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Back</button><b>${MANUALS[k]?.[0] || 'EFB Manual'}</b>`; if (!MANUALS[k]) { e.innerHTML = head + `</header><nav class="mnc" aria-label="Manuals">${Object.entries(MANUALS).map(([x, [t, d]]) => `<a href="#manual/${x}"><svg viewBox="0 0 100 100" aria-hidden="true">${x === 'guide' ? G.steps : G.book}</svg><span><b>${t}</b><small>${d}</small></span></a>`).join('')}</nav>`; return; }
+  const id = k === 'guide' ? 'EFB-GUIDE' : 'EFB'; e.innerHTML = head + `<select id="mnt" aria-label="Go to" hidden></select></header><p id="mnp" role="status">Loading…</p><iframe id="mnf" title="${MANUALS[k][0]}" hidden></iframe>`;
   const o = $('#mnf'), say = t => { if (o.isConnected) $('#mnp').textContent = t; }; let r;
-  try { r = H.how === 'va' ? await fetch('api/doc?id=EFB', { headers: { Authorization: 'Bearer ' + await VA.key() } }) : await fetch(`gia/docs/EFB${isStaff() ? '-STAFF' : ''}.html`); } catch (x) { return say('No connection. Open the manual again later.'); }
+  try { r = H.how === 'va' ? await fetch('api/doc?id=' + id, { headers: { Authorization: 'Bearer ' + await VA.key() } }) : await fetch(`gia/docs/${id}${k === 'book' && isStaff() ? '-STAFF' : ''}.html`); } catch (x) { return say('No connection. Open the manual again later.'); }
   if (!r.ok) return say(r.status === 403 ? 'Sign in with vAMSYS to read the manual.' : 'The manual cannot be loaded at the moment. Open it again later.'); const t = await r.text(); if (!o.isConnected) return;
   o.onload = () => {
     const d = o.contentDocument, pg = d?.querySelector('.page'); if (!pg) return; const s = d.createElement('style'), go = k => d.getElementById(k)?.scrollIntoView(); s.textContent = '@media screen{body{background:#5c6670}.bd{overflow:visible}.page{margin:0 auto 10px;background:#fff}}@media print{body{zoom:1!important}}'; d.head.append(s); noPrint(d);
@@ -213,13 +216,13 @@ function show(p) {
   if (!H.src || !signedIn(H)) p = 'login'; else if (p === 'login') p = '';
   if (!occLeave(p)) return; if (['occ', 'mcc', 'safety'].includes(p.split('/')[0]) && !isStaff()) { p = ''; history.replaceState(null, '', location.pathname); }
   const path = p; p = p.split('/')[0]; if (p === 'myfoqa') p = 'safety'; // occ has pages below it; My FOQA stands in the frame of FOQA
-  stTheme(); for (const k in SHEETS) { const e = $('#' + k), on = k === p; if (on && (e.hidden || k === 'occ' || k === 'mcc' || k === 'safety')) { SHEETS[k](path); e.hidden = false; e.querySelector('.back')?.focus(); } else e.hidden = !on; }
+  stTheme(); for (const k in SHEETS) { const e = $('#' + k), on = k === p; if (on && (e.hidden || k === 'manual' || k === 'occ' || k === 'mcc' || k === 'safety')) { SHEETS[k](path); e.hidden = false; e.querySelector('.back')?.focus(); } else e.hidden = !on; }
   $('#home').inert = p in SHEETS; if (!(p in SHEETS)) draw(); txSeen(); txListen(); fwListen(); sfListen(); cnListen(); if ($('#fwb')) fwAlarm();
 }
 act.roster = () => { location.hash = 'roster'; };
 for (const k of ['occ', 'mcc', 'safety', 'myfoqa', 'manual']) act[k] = () => { location.hash = k; };
 act.settings = () => { location.hash = 'settings'; };
-act.back = () => { const h = location.hash.slice(1); if (h.split('/').length > 2) { location.hash = h.split('/').slice(0, -1).join('/'); return; } flush(); history.replaceState(null, '', location.pathname); show(''); };
+act.back = () => { const h = location.hash.slice(1); if (h.split('/').length > 2 || h.startsWith('manual/')) { location.hash = h.split('/').slice(0, -1).join('/'); return; } flush(); history.replaceState(null, '', location.pathname); show(''); };
 act.theme = e => {
   H.theme = e.dataset.k; for (const a of Object.values(AIRLINES)) { const s = a.store && read(a.store); if (s?.set) { s.set.theme = H.theme; localStorage.setItem(a.store, JSON.stringify(s)); } } // the airline EFB gets the same theme
   if (save()) saved(); theme(); state(); };

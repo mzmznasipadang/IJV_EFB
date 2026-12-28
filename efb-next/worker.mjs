@@ -865,7 +865,7 @@ async function dispatch(req, env, url) {
 }
 // Manuals of the library: only for members who are signed in with vAMSYS, never as a file with an own address (user, 2026-12-27)
 async function manual(req, env, url) {
-  const id = url.searchParams.get('id') || ''; if (!/^(index|EFB|OM-[A-Z]|AOC|OPSPEC|ACL)$/.test(id)) return stop(400, 'bad request');
+  const id = url.searchParams.get('id') || ''; if (!/^(index|EFB|EFB-GUIDE|OM-[A-Z]|AOC|OPSPEC|ACL)$/.test(id)) return stop(400, 'bad request');
   try {
     const who = await pilot(req, env), f = id === 'index' ? 'index.js' : (id === 'EFB' && who.ok ? 'EFB-STAFF' : id) + '.html'; if (!who.id) return stop(403, 'sign in'); // staff get their own edition of the EFB manual
     const h = {}; for (const k of ['Accept-Encoding', 'If-None-Match']) if (req.headers.get(k)) h[k] = req.headers.get(k);
