@@ -11,7 +11,7 @@ async function docIndex() { // contents and search text of all manuals
   try { const t = await docGet('index'); IDX = Object.fromEntries(JSON.parse(t.slice(t.indexOf('=') + 1).trim().replace(/;$/, '')).map(d => [d.id, d])); docIndex.ok = true; docIndex.err = ''; } catch (e) { docIndex.err = /^(Sign|The man)/.test(e.message) ? e.message : 'No connection.'; }
   docIndex.on = false; if (page === 'library') render(); else header();
 }
-const docs = () => DOCS.map(d => ({ ...d, rev: IDX[d.id]?.ed ? `${IDX[d.id].ed}.${IDX[d.id].rev}` : IDX[d.id]?.rev ?? '–', rl: IDX[d.id]?.ed ? `Ed ${IDX[d.id].ed} Rev ${IDX[d.id].rev}` : `Rev ${IDX[d.id]?.rev ?? '–'}`, // manuals with editions: read is kept as edition.revision
+const docs = () => DOCS.filter(d => !d.staff || IDX[d.id]).map(d => ({ ...d, rev: IDX[d.id]?.ed ? `${IDX[d.id].ed}.${IDX[d.id].rev}` : IDX[d.id]?.rev ?? '–', rl: IDX[d.id]?.ed ? `Ed ${IDX[d.id].ed} Rev ${IDX[d.id].rev}` : `Rev ${IDX[d.id]?.rev ?? '–'}`, // manuals with editions: read is kept as edition.revision
   date: IDX[d.id]?.date ?? '', ok: !!IDX[d.id] }));
 const unread = () => docs().filter(d => d.ok && d.must && S.lib.read[d.id] !== String(d.rev));
 async function docShow(id) { // the manual builds its own pages; here it is fitted to the width and opened at the page

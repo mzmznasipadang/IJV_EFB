@@ -69,7 +69,7 @@ window.DOCS = [
   { id: 'FCTM-777', title: '777-300ER FCTM', folder: 'AM', cat: 'FCTM', crit: false, must: false },
   { id: 'FCOM-330', title: 'A330 FCOM', folder: 'AM', cat: 'FCOM', crit: false, must: false },
   { id: 'FCTM-330', title: 'A330 FCTM', folder: 'AM', cat: 'FCTM', crit: false, must: false },
-  { id: 'FCOM-345', title: 'A340-500 General Description', folder: 'AM', cat: 'FCOM', crit: false, must: false },
+  { id: 'FCOM-345', staff: true, /* listed only when the server gives it: staff */ title: 'A340-500 General Description', folder: 'AM', cat: 'FCOM', crit: false, must: false },
   { id: 'G-OFP', title: 'How to Read the OFP', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
   { id: 'G-LS', title: 'How to Read the Load Sheet', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
   { id: 'G-CARD', title: 'How to Read the Data Cards', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },

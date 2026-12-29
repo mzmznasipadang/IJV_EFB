@@ -927,7 +927,7 @@ async function dispatch(req, env, url) {
 async function manual(req, env, url) {
   const id = url.searchParams.get('id') || ''; if (!/^(index|EFB|EFB-GUIDE|EFB-FAQ|G-(OFP|LS|CARD|AML|PERF)|OM-[A-Z]|AOC|OPSPEC|ACL|CL-737|FCOM-(737|38M|777|330|345)|FCTM-(737|38M|777|330))$/.test(id)) return stop(400, 'bad request');
   try {
-    const who = await pilot(req, env), f = id === 'index' ? 'index.js' : (id === 'EFB' && who.ok ? 'EFB-STAFF' : id) + '.html'; if (!who.id) return stop(403, 'sign in'); // staff get their own edition of the EFB manual
+    const who = await pilot(req, env), f = id + (who.ok && /^(index|EFB|AOC|OPSPEC|ACL)$/.test(id) ? '-STAFF' : '') + (id === 'index' ? '.js' : '.html'); if (!who.id) return stop(403, 'sign in'); if (id === 'FCOM-345' && !who.ok) return stop(403, 'staff only'); // staff get their own editions; the A340-500 of the government is for staff only (user, 2026-12-29)
     const h = {}; for (const k of ['Accept-Encoding', 'If-None-Match']) if (req.headers.get(k)) h[k] = req.headers.get(k);
     const r = await env.ASSETS.fetch(new Request(new URL('/gia/docs/' + f, req.url), { headers: h })); if (r.status === 404) return stop(404, 'unknown');
     const x = new Headers(r.headers); x.set('Content-Type', 'text/plain; charset=utf-8'); x.set('Cache-Control', 'private, no-cache'); x.set('Vary', 'Authorization, Accept-Encoding'); return new Response(r.body, { status: r.status, headers: x });
