@@ -51,7 +51,7 @@ async function fetchSb(u) {
   } catch (e) { if ($('#im')) $('#im').textContent = 'Not loaded: ' + e.message + (navigator.onLine ? '' : ' You are offline.'); }
 }
 // Is this the same flight? Same call sign and route within 12 hours. Anything else is another flight.
-const sameSb = f => Object.values(S.flights).filter(x => !x.closed && x.callsign === f.callsign && x.o.from.icao === f.o.from.icao && x.o.to.icao === f.o.to.icao && Math.abs(x.std - f.std) < 432e5).sort((a, b) => Math.abs(a.std - f.std) - Math.abs(b.std - f.std))[0];
+const sameSb = f => Object.values(S.flights).filter(x => !x.closed && x.callsign === f.callsign && x.o.from.icao === f.o.from.icao && x.o.to.icao === f.o.to.icao && Math.min(Math.abs(x.std - f.std), Math.abs((x.std0 || x.std) - f.std)) < 432e5).sort((a, b) => Math.abs(a.std - f.std) - Math.abs(b.std - f.std))[0];
 const sbKey = o => o.rid + '/' + o.gen;
 // Stores a plan and returns what happened: 'new', 'rev' (new edition of a flight), 'same' or '' (left out, automatic loading only)
 function putSb(j, auto) { // j: answer of SimBrief, or a plan already read from a PDF
@@ -65,8 +65,8 @@ function putSb(j, auto) { // j: answer of SimBrief, or a plan already read from 
   const again = old && o.gen === old.gen, ed = j.o ? num(o.release) : Math.max(old ? (num(old.release) || 1) + (again ? 0 : 1) : 1, num(o.release)); o.release = String(ed);
   if (!seen.includes(sbKey(o))) { seen.push(sbKey(o)); if (seen.length > 30) seen.shift(); }
   if (same) { // new edition: keep times and logs, ask for a new acceptance
-    if (same.swap && same.type === f.type && f.reg === same.swap.from) f.reg = same.reg; else { delete same.swap; if (f.reg !== same.reg) acLeave(same); }
-    Object.assign(same, { type: f.type, reg: f.reg, std: f.std, sta: f.sta, o, sign: null, ...([f, same].some(q => isA330(q) || isB738(q) || isB777(q)) ? { tk: undefined, to: {}, lk: undefined, ld: {} } : {}) }); if (!same.t.off) { same.log = {}; if (!same.ls.sign) same.ls = f.ls; } ac(f.reg, f.type); lsActual(same); if (!auto) S.view = same.id; save(); U.put = same; standLoad(same, !auto); enrLoad(same); return again ? 'same' : 'rev';
+    const etd = same.std; if (same.swap && same.type === f.type && f.reg === same.swap.from) f.reg = same.reg; else { delete same.swap; if (f.reg !== same.reg) acLeave(same); }
+    Object.assign(same, { type: f.type, reg: f.reg, std: f.std, sta: f.sta, o, sign: null, ...([f, same].some(q => isA330(q) || isB738(q) || isB777(q)) ? { tk: undefined, to: {}, lk: undefined, ld: {} } : {}) }); if (!same.t.off) { same.log = {}; if (!same.ls.sign) same.ls = f.ls; } if (same.std0) { const e = etd; if (same.std0 === f.std && !same.t.out) etdMove(same, e); else delete same.std0; } /* the new OFP still has the old STD: the ETD of the pilot stays */ ac(f.reg, f.type); lsActual(same); if (!auto) S.view = same.id; save(); U.put = same; standLoad(same, !auto); enrLoad(same); return again ? 'same' : 'rev';
   }
   const v = S.view; addFlight(f); lsActual(f); save(); if (auto && S.cur !== f.id) { S.view = v; save(); } U.put = f; standLoad(f); enrLoad(f); return 'new';
 }

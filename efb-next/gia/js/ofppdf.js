@@ -168,7 +168,7 @@ function parseOfp(pages) {
 }
 function ofpDate(o, day) { // the same flight on another date; clock times stay
   const d = day - Math.floor(o.std / 864e5) * 864e5, x = new Date(day); if (!d) return; o.std += d; o.sta += d; o.eta += d;
-  o.fpl = o.fpl.replace(/DOF\/\d{6}/, 'DOF/' + String(x.getUTCFullYear()).slice(2) + p2(x.getUTCMonth() + 1) + p2(x.getUTCDate()));
+  o.fpl = (o.fpl || '').replace(/DOF\/\d{6}/, 'DOF/' + String(x.getUTCFullYear()).slice(2) + p2(x.getUTCMonth() + 1) + p2(x.getUTCDate()));
 }
 async function pdfLive(o) { // METAR and TAF that the PDF does not have: latest real reports (BMKG, NOAA) as on the weather page
   if (Math.abs(o.std - Date.now()) > 1296e5) return;
@@ -205,14 +205,18 @@ async function pdfBook(h, bk, std) { // the flight and the aircraft of the OFP i
 }
 act.pdfAllow = () => { const back = VA.back; VA.back = () => new URL(HOME, location.href).href.replace(/index\.html$/, ''); VA.login('write').catch(() => { VA.back = back; toast('The page of vAMSYS could not be opened'); }); };
 function ofpTime(o, t) { // another ETD on the same day: the whole flight moves
-  const s = t - o.std % 864e5; if (!s) return; o.etd0 ||= hm(o.std).replace(':', ''); if (o.etops?.given) for (const a of o.etops.alts) for (const k of ['from', 'to']) { const w = BK.time(a[k]); if (w != null) a[k] = hm(((w + s) % 864e5 + 864e5) % 864e5); } /* printed windows move with the flight */ o.std += s; o.sta += s; o.eta += s; o.fpl = o.fpl.replace(new RegExp('-' + o.from.icao + '\\d{4}'), '-' + o.from.icao + hm(o.std).replace(':', ''));
+  const s = t - o.std % 864e5; if (!s) return; o.etd0 ||= hm(o.std).replace(':', ''); if (o.etops?.given) for (const a of o.etops.alts) for (const k of ['from', 'to']) { const w = BK.time(a[k]); if (w != null) a[k] = hm(((w + s) % 864e5 + 864e5) % 864e5); } /* printed windows move with the flight */ o.std += s; o.sta += s; o.eta += s; o.fpl = (o.fpl || '').replace(new RegExp('-' + o.from.icao + '\\d{4}'), '-' + o.from.icao + hm(o.std).replace(':', ''));
 }
-// Own OFP PDF: box on the dashboard for another ETD, until off block (user, 2026-12-28). Only for the IDs that may import a PDF
-const etdBox = f => f.o.src !== 'OFP PDF' || !pdfMay() || f.closed || f.t.out ? '' : `<div class="dt etb"><div><b>Update ETD</b><span>Own OFP PDF${f.o.etd0 && f.o.etd0 !== hm(f.std).replace(':', '') ? ` · in the OFP ${esc(f.o.etd0)}Z` : ''} · now ${dmy(f.std)} ${hm(f.std)}Z</span></div><label class="f">Date (UTC)<input type="date" id="etbD" value="${iso(f.std)}"></label><label class="f">New ETD (UTC)<input id="etbT" inputmode="numeric" maxlength="5" placeholder="HHMM"></label><button class="btn p" data-a="etdSet">Update ETD</button><p id="etbM" class="bad sm" role="alert"></p></div>`;
+// Another ETD, until off block: press STD on the dashboard (user, 2026-12-29: for all members when the aircraft is delayed, no box any more)
+const etdMay = f => !!f && !f.closed && !f.t.out, etdUp = f => f.o.src === 'OFP PDF' ? !!f.o.etd0 && f.o.etd0 !== hm(f.std).replace(':', '') : !!f.std0 && f.std0 !== f.std;
 function etdMove(f, std) { // the whole flight moves: plan, STA, ATC flight plan, ETOPS windows; the acceptance is open again
   const o = f.o, s = std - f.std; if (!s) return false; ofpTime(o, std % 864e5); ofpDate(o, Math.floor(std / 864e5) * 864e5); f.std = std; f.sta += s; f.sign = null; return true;
 }
-act.etdSet = () => {
-  const f = F(), bad = t => { $('#etbM').textContent = t; }; if (!etdBox(f)) return; const d = Date.parse($('#etbD').value + 'T00:00Z'), t = BK.time($('#etbT').value); if (t == null) { bad('Enter the ETD as HHMM.'); return $('#etbT').focus(); } if (isNaN(d)) return bad('Enter the date.');
-  if (d + t < Date.now() - 36e5) return bad('This time is in the past. Check the date.'); const was = !!f.sign; if (!etdMove(f, d + t)) return bad('This is already the ETD.'); save(); document.activeElement?.blur(); render(); toast(`ETD ${hm(f.std)}Z, ${dmy(f.std)}${was ? '. A new acceptance is needed.' : ''}`); pdfLive(f.o).then(() => { save(); if (page === 'briefing' && !typing()) render(); });
+act.etd = () => {
+  const f = F(); if (!etdMay(f)) return; const own = f.o.src === 'OFP PDF', up = etdUp(f);
+  dialog('Update ETD', `<p>${esc(f.callsign)} · ${up ? `${own ? 'in the OFP ' + esc(f.o.etd0) + 'Z' : `STD ${dmy(f.std0)} ${hm(f.std0)}Z`} · ETD` : 'STD'} ${dmy(f.std)} ${hm(f.std)}Z</p><div class="form">${field('Date (UTC)', 'd', iso(f.std), 'type="date"')}${field('New ETD (UTC)', 't', '', 'inputmode="numeric" maxlength="5" placeholder="HHMM"')}</div><p class="sm mu">The whole plan moves with the ETD.${f.sign ? ' You have to accept the flight again.' : ''} The booking in vAMSYS keeps its time.</p><p id="etbM" class="bad sm" role="alert"></p>`, [['Cancel'], ['Update ETD', 'p', v => {
+    const bad = t => { $('#etbM').textContent = t; return false; }, d = Date.parse(v.d + 'T00:00Z'), t = BK.time(v.t); if (!etdMay(f)) return; if (t == null) { $('#modal [name=t]').focus(); return bad('Enter the ETD as HHMM.'); } if (isNaN(d)) return bad('Enter the date.');
+    if (d + t < Date.now() - 36e5) return bad('This time is in the past. Check the date.'); const was = !!f.sign, std = f.std; if (!etdMove(f, d + t)) return bad('This is already the ETD.'); if (!own) { f.std0 ||= std; if (f.std0 === f.std) delete f.std0; }
+    save(); toast(`ETD ${hm(f.std)}Z, ${dmy(f.std)}${was ? '. A new acceptance is needed.' : ''}`); if (own) pdfLive(f.o).then(() => { save(); if (page === 'briefing' && !typing()) render(); });
+  }]]); $('#modal [name=t]').focus();
 };

@@ -122,11 +122,11 @@ function setTab(p, t) { const [a, d] = t.split(':'); U.mtab[p] = a; if (d) U.sub
 const sub = k => { const l = docsOf(k).map(x => x[0]); return l.includes(U.sub[k]) ? U.sub[k] : l[0]; };
 function go(p, tab) {
   if (!PAGES[p]) p = 'flights';
-  page = p; if (tab) setTab(p, tab); $('#panel').classList.remove('on');
+  U.ap = ''; page = p; if (tab) setTab(p, tab); $('#panel').classList.remove('on');
   const h = '#' + p + (U.mtab[p] ? '/' + U.mtab[p] + (p === 'briefing' && DOCS_OF[U.mtab[p]] ? ':' + sub(U.mtab[p]) : '') : ''); if (location.hash !== h) history.pushState(null, '', h);
   render(); $('#main').scrollTop = 0;
 }
-function fromHash() { const [p, t] = (location.hash === '#charts' ? '#map/charts' : location.hash).slice(1).split('/'); page = PAGES[p] ? p : 'flights'; if (t) setTab(page, t); render(); }
+function fromHash() { const [p, t] = (location.hash === '#charts' ? '#map/charts' : location.hash).slice(1).split('/'); page = PAGES[p] ? p : 'flights'; if (t) setTab(page, page === 'techlog' && t === 'pages' ? 'log' : t); render(); }
 
 function status() {
   const f = F(), cur = f && f.id === S.cur, d = new Date();
@@ -196,6 +196,7 @@ document.addEventListener('input', ev => { const e = ev.target; clearTimeout(typ
 const typedAll = () => { const e = document.activeElement; if (/^(INPUT|TEXTAREA)$/.test(e?.tagName || '') && (e.dataset.b || e.dataset.c)) e.blur(); }; // leaving the field gives the change event
 document.addEventListener('visibilitychange', () => { if (document.hidden) typedAll(); }); window.addEventListener('pagehide', typedAll);
 document.addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && ev.target.matches?.('div[role=button][data-a]')) ev.target.click();
   if (ev.key === 'Escape') { if (dlg) closeDialog(); act.closepanel(); }
   if (ev.key === 'Enter' && dlg && ev.target.tagName === 'INPUT') { ev.preventDefault(); const i = dlg.findIndex(b => /p/.test(b[1] || '')); if (i >= 0) act.dlg({ dataset: { i } }); }
 });

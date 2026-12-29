@@ -34,7 +34,8 @@ A330.land = (() => {
   function limit(i, w, conf) { const r = one(i, w, conf); return r.fld > i.lda ? 'Runway' : r.ga < i.min ? 'Go-around gradient' : ''; }
   // i: type, mode, elev, qnh, oat, hw (tailwind negative), head (steady headwind), lda, slope, rcc 6-1, ice, air, conf FULL | 3 | AUTO, lw, vp, tech MAN | ATHR | AUTO, brk, rev, min (%)
   return i => {
-    const confs = i.conf === 'AUTO' ? ['FULL', '3'] : [i.conf], conf = confs.find(k => !limit(i, i.lw, k)) || confs[0], r = one(i, i.lw, conf);
+    // Auto on the A330: CONF 3 when the landing performance permits, less time and fuel on the approach (FCTM, green operating procedures; user, 2026-12-29). A340: FULL first
+    const confs = i.conf === 'AUTO' ? i.type === 'A345' ? ['FULL', '3'] : ['3', 'FULL'] : [i.conf], conf = confs.find(k => !limit(i, i.lw, k)) || (confs.length > 1 && limit(i, i.lw, '3') === 'Runway' ? 'FULL' : confs[0]), r = one(i, i.lw, conf);
     const any = w => confs.some(k => !limit(i, w, k)) ? '' : limit(i, w, confs[confs.length - 1]); // highest weight with any CONF the crew allows
     let lo = 120000, hi = i.type === 'A345' ? 330000 : 276000, lim = any(hi) || 'Maximum weight'; if (any(lo)) lo = 0; else if (lim === 'Maximum weight') lo = hi; else while (hi - lo > 100) { const m = (lo + hi) / 2, b = any(m); if (b) { hi = m; lim = b; } else lo = m; }
     return { ...r, mlw: Math.floor(lo / 100) * 100, lim, over: limit(i, i.lw, conf) };
@@ -53,7 +54,8 @@ const LKL = {
   conf: [['3', 'CONF 3'], ['FULL', 'CONF FULL'], ['AUTO', 'Auto (standard)']], air: [['Off', 'Off'], ['On', 'On (standard)']], appr: [['Normal', 'Normal (standard)'], ['CAT II', 'CAT II']],
   tech: [['MAN', 'Manual, A/THR off'], ['ATHR', 'Manual, A/THR on'], ['AUTO', 'Autoland']], brk: [['Manual', 'Manual (standard)'], ['LOW', 'Autobrake LOW'], ['MED', 'Autobrake MED']], rev: [['Yes', 'Yes'], ['No', 'No']]
 };
-const LKH = { oat: TKH.oat, qnh: TKH.qnh, cond: 'Runway condition code.', ice: 'Anti-ice during approach and go-around.', lw: 'Tonnes or kilograms. LOAD takes the planned landing weight.', conf: 'With Auto CONF the EFB takes CONF FULL, or CONF 3 when the go-around needs it.', air: 'Packs during a go-around.', appr: 'CAT II raises the minimum go-around gradient to 2.5 % (A340: always 2.7 %).', ga: 'Gradient on the approach chart, 2.1 to 10.0 %. MIN uses the regulatory minimum.', vp: 'Speed added by the crew, 0 to 15 kt.', tech: 'Landing technique.', brk: 'Braking used for the computation.', rev: 'Credit for reverse thrust.' };
+const lkLists = f => f?.type === 'A345' ? LKL : { ...LKL, conf: [LKL.conf[0], LKL.conf[1], ['AUTO', 'Auto, CONF 3 first']] };
+const LKH = { oat: TKH.oat, qnh: TKH.qnh, cond: 'Runway condition code.', ice: 'Anti-ice during approach and go-around.', lw: 'Tonnes or kilograms. LOAD takes the planned landing weight.', conf: 'Auto on the A330: CONF 3 when the landing performance permits, otherwise CONF FULL. A340: CONF FULL, or CONF 3 when the go-around needs it.', air: 'Packs during a go-around.', appr: 'CAT II raises the minimum go-around gradient to 2.5 % (A340: always 2.7 %).', ga: 'Gradient on the approach chart, 2.1 to 10.0 %. MIN uses the regulatory minimum.', vp: 'Speed added by the crew, 0 to 15 kt.', tech: 'Landing technique.', brk: 'Braking used for the computation.', rev: 'Credit for reverse thrust.' };
 const lkFields = f => LKF.filter(q => !q || f.lk.mode !== 'Dispatch' || !LKDISP.includes(q[0]));
 const lkLw = f => f.lk.lw || Math.round((load(f).zfw + Math.max(0, nav(f).dest)) / 100) * 100;
 const lkMin = (x, f = F()) => x.ga ?? (f?.type === 'A345' ? 2.7 : x.appr === 'CAT II' ? 2.5 : 2.1); // four engines: 2.7 % (CS 25.121)
@@ -69,7 +71,7 @@ const lkMissing = f => { const x = f.lk, d = x.mode === 'Dispatch'; return [!x.r
 function lkShow(f, k) {
   const x = f.lk; if (['apt', 'rwy', 'wind', 'oat', 'qnh'].includes(k)) return tkShow(f, k);
   if (k === 'lw') return (lkLw(f) / 1000).toFixed(1); if (k === 'ga') return x.ga == null ? 'Min (standard)' : x.ga.toFixed(1); if (k === 'vp') return String(x.vp);
-  return LKL[k].find(o => o[0] === x[k])?.[1] || null;
+  return lkLists(f)[k].find(o => o[0] === x[k])?.[1] || null;
 }
 const lkIn = (f, r, w) => ({ rwy: r.id, len: r.len, elev: Math.round(r.elev), lw: lkLw(f), hw: w.h, xw: w.x, gx: w.gx, tail: w.tail });
 function lkCompute(f) {
@@ -111,6 +113,6 @@ PAGES.landing = f => isA330(f) ? tkPage(f) : landingOther(f);
 const TKP = {
   takeoff: { key: 'tk', fields: () => TKF, lists: TKL, help: TKH, state: tkState, missing: tkMissing, show: tkShow, std: (x, k) => (k === 'tow' && !x.tow) || (k === 'conf' && x.conf === 'OPT') || (k === 'air' && x.air === 'On'), result: tkResult, manual: tkManual, manSave: tkManSave, compute: tkCompute, apply: tkApply, drop: tkDrop, reset: { conf: 'OPT', air: 'On' },
     note: f => f.o.tlr ? `SimBrief runway analysis available for ${esc(f.o.tlr.icao)}, ${f.o.tlr.rw.length} runway directions.` : 'This plan has no SimBrief runway analysis. Switch on Runway Analysis in SimBrief and import the plan again for better figures. Without it the EFB uses its own estimate.' },
-  landing: { key: 'lk', fields: lkFields, lists: LKL, help: LKH, state: lkState, missing: lkMissing, show: lkShow, std: (x, k) => (k === 'lw' && !x.lw) || (k === 'ga' && x.ga == null) || (k === 'vp' && !x.vp) || { conf: 'AUTO', air: 'On', appr: 'Normal', brk: 'Manual' }[k] === (x[k] ?? 0), result: lkResult, manual: lkManual, manSave: lkManSave, compute: lkCompute, apply: lkApply, drop: lkDrop, reset: LKSTD,
+  landing: { key: 'lk', fields: lkFields, get lists() { return lkLists(F()); }, help: LKH, state: lkState, missing: lkMissing, show: lkShow, std: (x, k) => (k === 'lw' && !x.lw) || (k === 'ga' && x.ga == null) || (k === 'vp' && !x.vp) || { conf: 'AUTO', air: 'On', appr: 'Normal', brk: 'Manual' }[k] === (x[k] ?? 0), result: lkResult, manual: lkManual, manSave: lkManSave, compute: lkCompute, apply: lkApply, drop: lkDrop, reset: LKSTD,
     note: () => 'Landing figures are an EFB estimate for simulation.' }
 };
