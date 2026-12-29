@@ -11,7 +11,8 @@ async function docIndex() { // contents and search text of all manuals
   try { const t = await docGet('index'); IDX = Object.fromEntries(JSON.parse(t.slice(t.indexOf('=') + 1).trim().replace(/;$/, '')).map(d => [d.id, d])); docIndex.ok = true; docIndex.err = ''; } catch (e) { docIndex.err = /^(Sign|The man)/.test(e.message) ? e.message : 'No connection.'; }
   docIndex.on = false; if (page === 'library') render(); else header();
 }
-const docs = () => DOCS.map(d => ({ ...d, rev: IDX[d.id]?.rev ?? '–', date: IDX[d.id]?.date ?? '', ok: !!IDX[d.id] }));
+const docs = () => DOCS.map(d => ({ ...d, rev: IDX[d.id]?.ed ? `${IDX[d.id].ed}.${IDX[d.id].rev}` : IDX[d.id]?.rev ?? '–', rl: IDX[d.id]?.ed ? `Ed ${IDX[d.id].ed} Rev ${IDX[d.id].rev}` : `Rev ${IDX[d.id]?.rev ?? '–'}`, // manuals with editions: read is kept as edition.revision
+  date: IDX[d.id]?.date ?? '', ok: !!IDX[d.id] }));
 const unread = () => docs().filter(d => d.ok && d.must && S.lib.read[d.id] !== String(d.rev));
 async function docShow(id) { // the manual builds its own pages; here it is fitted to the width and opened at the page
   const o = $('#pdf'); if (!o) return; let h; try { h = DOCH[id] ??= await docGet(id); } catch (e) { if (o.isConnected) o.outerHTML = `<p class="bad" style="padding:16px">${esc(/^(Sign|The man)/.test(e.message) ? e.message : 'No connection.')}</p>`; return; }
@@ -25,7 +26,7 @@ async function docShow(id) { // the manual builds its own pages; here it is fitt
 }
 const docGo = () => $('#pdf')?.contentDocument?.querySelectorAll('.page')[(U.pdfPage || 1) - 1]?.scrollIntoView();
 const LV = [['Dashboard', 'Dashboard'], ['Unread', 'Unread'], ['Critical', 'Op. Critical'], ['NOTAM', 'Company NOTAM'], ['Documents', 'Documents'], ['Recent', 'Recent']];
-function docTile(d) { const un = unread().some(x => x.id === d.id); return `<button class="doc" data-a="docOpen" data-id="${esc(d.id)}"><div class="row sb"><b>${esc(d.title)}</b><span>${d.crit ? '<span class="pill warn">Critical</span> ' : ''}${un ? '<span class="bdg">New</span>' : ''}</span></div><div class="sm mu">Rev ${esc(d.rev)} · ${esc(d.date)} · ${esc(d.cat)}</div></button>`; }
+function docTile(d) { const un = unread().some(x => x.id === d.id); return `<button class="doc" data-a="docOpen" data-id="${esc(d.id)}"><div class="row sb"><b>${esc(d.title)}</b><span>${d.crit ? '<span class="pill warn">Critical</span> ' : ''}${un ? '<span class="bdg">New</span>' : ''}</span></div><div class="sm mu">${esc(d.rl)} · ${esc(d.date)} · ${esc(d.cat)}</div></button>`; }
 const docList = (l, e) => l.length ? `<div style="display:grid;gap:8px">${l.map(docTile).join('')}</div>` : `<p class="mu">${e}</p>`;
 // ---- Company NOTAM (user, 2026-12-28): all NOTAMs of the staff, each one to be confirmed. The button works when the end of the text has been on the screen ----
 const ntDay = ms => ms ? dmy(ms) : 'further notice', ntSeen = {};
@@ -62,7 +63,7 @@ PAGES.library = () => {
   U.lib ||= 'Dashboard'; const all = docs(), un = unread(), crit = all.filter(d => d.crit), tabs = S.lib.tabs.map(i => all.find(d => d.id === i)).filter(Boolean), cur = U.libTab && tabs.find(d => d.id === U.libTab); let b = '', cls = ''; docIndex();
   if (cur) {
     const ix = IDX[cur.id]; cls = ix ? ' v' : ' v no';
-    b = (ix ? `<div class="ol">${un.some(d => d.id === cur.id) ? `<button class="btn p s" style="text-align:center;margin-bottom:8px" data-a="docRead" data-id="${esc(cur.id)}">Mark as read</button>` : '<div class="sm ok" style="padding:4px 8px 8px">Read, revision ' + esc(cur.rev) + '</div>'}${pdfMine() ? '<button data-a="docPdf">PDF</button>' : ''}<button data-a="docPin" data-id="${esc(cur.id)}">${S.lib.pin.includes(cur.id) ? '★ Pinned' : '☆ Pin to dashboard'}</button><hr style="border:0;border-top:1px solid var(--line)">${ix.toc.filter(t => t[0] < 2).map(t => `<button class="l${t[0]}" data-a="docPage" data-n="${t[3]}">${esc(t[1])} ${esc(t[2])}</button>`).join('')}</div>` : '') + `<iframe id="pdf" title="${esc(cur.title)}"></iframe>`; setTimeout(docShow, 0, cur.id);
+    b = (ix ? `<div class="ol">${un.some(d => d.id === cur.id) ? `<button class="btn p s" style="text-align:center;margin-bottom:8px" data-a="docRead" data-id="${esc(cur.id)}">Mark as read</button>` : '<div class="sm ok" style="padding:4px 8px 8px">Read, ' + esc(cur.rl) + '</div>'}${pdfMine() ? '<button data-a="docPdf">PDF</button>' : ''}<button data-a="docPin" data-id="${esc(cur.id)}">${S.lib.pin.includes(cur.id) ? '★ Pinned' : '☆ Pin to dashboard'}</button><hr style="border:0;border-top:1px solid var(--line)">${ix.toc.filter(t => t[0] < 2).map(t => `<button class="l${t[0]}" data-a="docPage" data-n="${t[3]}">${esc(t[1])} ${esc(t[2])}</button>`).join('')}</div>` : '') + `<iframe id="pdf" title="${esc(cur.title)}"></iframe>`; setTimeout(docShow, 0, cur.id);
   } else if (U.lib === 'NOTAM' && !U.libQ) { const n = U.nt && NT.d?.l.find(x => x.id === U.nt); b = n ? ntOne(n) : ntList(); if (!n) ntLoad(Date.now() - NT.at > 6e4);
   } else if (U.libQ) {
     const q = U.libQ.toLowerCase(), hits = []; Object.values(IDX).forEach(d => d.text.forEach((t, i) => { const p = t.toLowerCase().indexOf(q); if (p >= 0) hits.push([d, i + 1, t, p]); }));
@@ -86,7 +87,7 @@ act.docOpen = e => openDoc(e.dataset.id, +e.dataset.n || 1);
 act.docPdf = () => $('#pdf')?.contentWindow?.print(); // the manual alone, not the EFB around it
 act.docPage = e => { U.pdfPage = +e.dataset.n; docGo(); };
 act.docClose = e => { S.lib.tabs = S.lib.tabs.filter(x => x !== e.dataset.id); if (U.libTab === e.dataset.id) U.libTab = null; save(); render(); };
-act.docRead = e => { const d = docs().find(x => x.id === e.dataset.id); S.lib.read[d.id] = String(d.rev); save(); e.replaceWith(Object.assign(document.createElement('div'), { className: 'sm ok', textContent: 'Read, revision ' + d.rev })); header(); };
+act.docRead = e => { const d = docs().find(x => x.id === e.dataset.id); S.lib.read[d.id] = String(d.rev); save(); e.replaceWith(Object.assign(document.createElement('div'), { className: 'sm ok', textContent: 'Read, ' + d.rl })); header(); };
 act.docPin = e => { const p = S.lib.pin, i = p.indexOf(e.dataset.id); i < 0 ? p.push(e.dataset.id) : p.splice(i, 1); e.textContent = i < 0 ? '★ Pinned' : '☆ Pin to dashboard'; save(); };
 act.readAll = () => dialog('Mark all as read?', '<p>You confirm that you have read the current revision of every document in the list.</p>', [['Cancel'], ['Mark all read', 'p', () => unread().forEach(d => S.lib.read[d.id] = String(d.rev))]]);
 act.docFind = e => { U.libQ = e.dataset.q; U.libTab = null; go('library'); };
