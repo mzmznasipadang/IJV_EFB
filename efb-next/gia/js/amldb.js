@@ -81,11 +81,11 @@ const amlStep = (p, k, at) => { (p.log ??= []).push([k, at]); }; // when the pag
 function amlHil(p, at, by, note = '') { p.st = 'hil'; amlStep(p, 'hil', at); p.due = amlDueOf(p); amlAct(p, `TRANSFERRED TO HIL. ${p.mel || p.cat ? `REF MEL ${p.mel || ''} CAT ${p.cat}.`.replace('  ', ' ') : 'NON-AIRWORTHINESS ITEM, NEXT MAINTENANCE.'}${p.due ? ` DUE ${amlDay(p.due)}.` : ''}${p.lim && !/^\d+d$/.test(p.lim) ? ` LIMIT ${limTxt(p.lim).toUpperCase()}.` : ''}${note ? ' ' + note : ''}`, at, by); }
 function amlShop(p, at, by, note = '') { p.st = 'shop'; p.inAt = at; delete p.aog; amlStep(p, 'shop', at); amlAct(p, `${note ? note + ' ' : ''}TROUBLESHOOTING, AIRCRAFT AOG.`, at, by); }
 function amlAog(p, at, by, days, part) { if (p.st !== 'shop') p.inAt = at; p.st = 'shop'; p.aog = { days, until: at + days * 864e5, part }; amlStep(p, 'aog', at); amlAct(p, `AIRCRAFT ON GROUND, SPARE PART NOT AVAILABLE${part ? ': ' + part : ''}. EXPECTED BACK ${amlDay(amlIso(p.aog.until))}.`, at, by); }
-// Hard landing (user, 2026-12-26): from 1.8 g, the landing rate does not count; the inspection takes about 24 hours. The server (hardStep in worker.js) opens a page for each PIREP beyond the limit;
+// Hard landing (user, 2026-12-26 and 29): from 2.1 g on the 737-800 and 1.8 g on the other types (hardG in worker.js holds the same limits), the landing rate does not count; the inspection takes about 24 hours. The server (hardStep in worker.js) opens a page for each PIREP beyond the limit;
 // the aircraft is AOG until MCC returns it to service
-const AMLHARD = 1.8;
+const amlHardG = type => type === 'B738' ? 2.1 : 1.8;
 function amlHard(p) { // p: page with hl { fpm, g }; false = within the limits
-  if (!(p.hl.g >= AMLHARD)) return false; const v = [p.hl.g + ' G', p.hl.fpm != null && p.hl.fpm + ' FPM'].filter(Boolean).join(' / ');
+  if (!(p.hl.g >= amlHardG(p.type))) return false; const v = [p.hl.g + ' G', p.hl.fpm != null && p.hl.fpm + ' FPM'].filter(Boolean).join(' / ');
   Object.assign(p, { ata: '05', text: `HARD LANDING${p.arr ? ' AT ' + p.arr : ''}, ${v}.`, sub: 'HARD LANDING', src: 'mcc', by: 'ACARS', ...amlMel() }); amlShop(p, p.at, 'AUTO', 'INSPECTION REQUIRED, ABOUT 24 HOURS.'); return true;
 }
 function amlAdd(d, p) { // gives the next number of the aircraft and sends the page on its way
