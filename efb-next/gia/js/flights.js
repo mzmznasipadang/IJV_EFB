@@ -8,7 +8,7 @@ function flightCard(f, big) {
 PAGES.flights = (_, tab) => {
   const all = Object.values(S.flights).sort((a, b) => a.std - b.std), cur = S.flights[S.cur], rest = all.filter(f => tab === 'closed' ? f.closed : !f.closed && f.id !== S.cur), next = tab === 'open' && cur ? rest.filter(f => f.std >= cur.std) : [], list = rest.filter(f => !next.includes(f)), grid = l => `<div class="grid">${l.map(f => flightCard(f)).join('')}</div>`;
   return `<div class="wrap"><div class="row sb" style="margin-bottom:12px"><div class="mu sm">${esc(S.set.name || 'Pilot name not set')}${S.set.id ? ' · ' + esc(S.set.id) : ''} · <span id="auto">${esc(autoText())}</span></div><div class="row"><button class="btn p" data-a="importFlight">IMPORT FLIGHT</button></div></div>
-${tab === 'open' ? `<h3>Current flight</h3>${cur ? flightCard(cur, 1) : `<div class="card empty">No current flight set${all.length ? '' : '. Import your flight plan first.'}</div>`}<h3>Next flight${next.length > 1 ? 's' : ''}</h3>${next.length ? grid(next) : '<div class="card empty">No next flight. A new flight plan for another route is stored here.</div>'}${list.length ? '<h3>Other open flights</h3>' : ''}` : '<p class="mu sm">A flight closes by itself when its PIREP is in vAMSYS. Closed flights stay here for 10 days and can be reopened; flights with a PIREP stay in your logbook.</p>'}
+${tab === 'open' ? `<h3>Current flight</h3>${cur ? flightCard(cur, 1) : `<div class="card empty">No current flight set${all.length ? '' : '. Import your flight plan first.'}</div>`}<h3>Next flight${next.length > 1 ? 's' : ''}</h3>${next.length ? grid(next) : '<div class="card empty">No next flight. A new flight plan for another route is stored here.</div>'}${list.length ? '<h3>Other open flights</h3>' : ''}` : '<p class="mu sm">A flight closes by itself 15 minutes after its PIREP. Closed flights stay here for 10 days and can be reopened; flights with a PIREP stay in your logbook.</p>'}
 ${list.length ? grid(list) : tab === 'closed' ? '<div class="card empty">No closed flights</div>' : ''}${tab === 'closed' ? flownCard() : ''}</div>`;
 };
 act.viewFlight = (e, ev) => { if (ev.target.closest('button') && ev.target.closest('button') !== e) return; S.view = e.dataset.id; save(); go('briefing', 'dash'); };
@@ -109,11 +109,13 @@ SYNC.load = () => {
   for (const f of l) { const k = [f.callsign, f.std, sbKey(f.o)].join(); if (!seen.has(k)) { seen.add(k); continue; } delete S.flights[f.id]; for (const x of ['cur', 'view']) if (S[x] === f.id) S[x] = l.find(q => S.flights[q.id] && [q.callsign, q.std, sbKey(q.o)].join() === k)?.id || null; save(); }
   pirClose(); if ($('#imenu') && anyOpen()) closeDialog(); render();
 };
-// The server has found the PIREP of a flight (f.pirep, logStep in worker.js): the flight is closed, unless the pilot has opened it again
+// The server has found the PIREP of a flight (f.pirep, logStep in worker.js): Nav Log and AML stay open for 15 minutes from the PIREP, then the flight is closed (user, 2026-12-29), unless the pilot has opened it again. Never while the pilot types
 function pirClose() {
-  const l = Object.values(S.flights).filter(f => f.pirep && !f.pirep.re && !f.closed); for (const f of l) { f.closed = f.pirep.at; addLeg(f); }
-  if (!l.length) return; if (l.some(f => f.id === S.cur)) { const n = pickCur(); S.cur = n?.id || null; } save(); toast(`${l.map(f => f.callsign).join(', ')}: PIREP received, flight closed.${l.some(f => !f.aml?.sign) ? ' The AML is not signed yet.' : ''}`);
+  if (LOGV) return; const p = Object.values(S.flights).filter(f => pirEnd(f)), l = typing() ? [] : p.filter(f => pirEnd(f) <= Date.now()); for (const f of p) if (!l.includes(f) && !pirClose.told.has(f.id)) { pirClose.told.add(f.id); toast(`${f.callsign}: PIREP received. Complete the Nav Log and sign the AML before ${hm(pirEnd(f))} UTC.`); }
+  for (const f of l) { f.closed = f.pirep.at; addLeg(f); }
+  if (!l.length) return; if (l.some(f => f.id === S.cur)) { const n = pickCur(); S.cur = n?.id || null; } save(); toast(`${l.map(f => f.callsign).join(', ')}: flight closed after the PIREP.${l.some(f => !f.aml?.sign) ? ' The AML is not signed yet.' : ''}`);
 }
+pirClose.told = new Set(); setInterval(() => { if (!Object.values(S.flights).some(f => pirEnd(f) && pirEnd(f) <= Date.now()) || typing()) return; pirClose(); render(); }, 15e3);
 window.addEventListener('storage', ev => { if (LOGV) return; if (ev.key === AMLKEY) AMLNET.load(); if (ev.key === KEY && ev.newValue && !typing()) { S = blank(); readS(); render(); } }); // another window of this browser
 window.addEventListener('pageshow', ev => { if (ev.persisted && !LOGV) { S = blank(); readS(); render(); } }); // Safari brings the page back as it was left: read the stored data again
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (S.set.theme === 'auto' && !typing()) render(); });
@@ -138,6 +140,7 @@ function editFlight(f) {
       if (reg !== f.reg) { acLeave(f); delete f.swap; } Object.assign(f, { callsign: v.no.toUpperCase(), reg, std, sta: f.sta + sh, sign: null });
     }]]);
 }
+function reopen(f) { f.closed = 0; f.rep.sign = null; if (f.pirep) f.pirep.re = 1; removeLeg(f); }
 act.flMenu = e => {
   const f = S.flights[e.dataset.id], b = (t, a, c = '') => `<button class="btn ${c}" style="width:100%;margin-bottom:7px" data-a="flDo" data-id="${f.id}" data-k="${a}">${t}</button>`;
   dialog(f.callsign, b('Open map', 'map') + b('Open briefing', 'briefing') + (f.closed ? (postOk(f) ? b('AML and report', 'report') : '') + b('Reopen flight', 'reopen') : (f.id === S.cur ? '' : b('Set as current', 'cur')) + b('Close flight', 'report') + b('Edit', 'edit')) + b('Duplicate', 'dup') + b('Export as file', 'exp') + b('Remove', 'del', 'd'), [['Cancel']]);
@@ -148,7 +151,7 @@ act.flDo = e => {
   if (k === 'cur') makeCurrent(f.id);
   if (k === 'report') { S.view = f.id; go('techlog', 'log'); }
   if (k === 'edit') editFlight(f);
-  if (k === 'reopen') { f.closed = 0; f.rep.sign = null; if (f.pirep) f.pirep.re = 1; removeLeg(f); toast('Flight reopened. Its entry in the flight history was withdrawn, the signed AML page stays.'); }
+  if (k === 'reopen') { reopen(f); toast('Flight reopened. Its entry in the flight history was withdrawn, the signed AML page stays.'); }
   if (k === 'dup') { const n = newFlight(f, structuredClone(f.o)); n.std += 864e5; n.sta += 864e5; S.flights[n.id] = n; toast('Copied to the next day'); }
   if (k === 'exp') download(`${f.callsign}-${iso(f.std)}.json`, JSON.stringify(f, null, 1));
   if (k === 'del') return dialog('Remove this flight?', `<p>${esc(f.callsign)}, ${dmy(f.std)}, is deleted on all your devices. This cannot be undone.${f.closed ? ' Its AML page and the entry in the flight history stay.' : ''}</p>`, [['Cancel'], ['Remove', 'd', () => { if (f.ls?.tx?.st === 'wait') lsAsk('', { id: f.id, off: true }); delete S.flights[f.id]; if (S.cur === f.id) S.cur = null; if (S.view === f.id) S.view = null; }]]);

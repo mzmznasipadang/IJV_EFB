@@ -128,7 +128,7 @@ function navPage(f) {
   const o = f.o, n = nav(f), next = o.wps.findIndex((_, i) => !f.log[i]?.ata && i > n.last), U1 = U.wp ?? -1, ro = f.closed ? 'disabled' : '', fp = f.closed ? {} : fuelPts(f, n), au = new Map(navAuto(f).filter(r => r.i != null).map(r => [r.i, r])), av = (v, k, i) => (v ?? '') === '' && au.get(i)?.[k] != null ? `value="${k === 't' ? hm(au.get(i).t) : k === 'fl' ? z(au.get(i).fl, 3) : n0(au.get(i).fob)}" class="aut" title="Filled in from ACARS"` : `value="${esc(v ?? '')}"`;
   setTimeout(() => page === 'briefing' && U.mtab.briefing === 'nav' && sub('nav') === 'log' && fuelBar(f));
   const tm = (k, t) => `<div><label class="f">${t}<input data-c="oooi" data-k="${k}" value="${f.t[k] ? hm(f.t[k]) : ''}" placeholder="HHMM" inputmode="numeric" ${ro}></label><button class="btn" data-a="now" data-k="${k}" aria-label="${t}: now" ${ro}>Now</button></div>`;
-  return `<div class="wrap"><div class="card"><div class="oog">${tm('out', 'Off blocks')}${tm('off', 'Airborne')}${tm('on', 'Landing')}${tm('in', 'On blocks')}</div></div>
+  return `<div class="wrap">${pirNote(f)}<div class="card"><div class="oog">${tm('out', 'Off blocks')}${tm('off', 'Airborne')}${tm('on', 'Landing')}${tm('in', 'On blocks')}</div></div>
 ${navRec(f)}
 <div class="leg num">${esc(o.from.icao)} · take-off fuel ${n0(fuelOf(f).tkof)} kg</div>
 <p class="mu sm fph">Record the fuel (AFOB) at least once every hour. The hour starts at airborne and again at each entry, at any waypoint${etopsOf(f)?.etp.length ? '. Also at the ETOPS critical point' : ''} (OM Part A 13.6.1).${f.std >= NAVBON0 ? ` ATA, AFOB and AFL at least every hour until landing give ${NAVBON} bonus points.` : ''}</p>
@@ -188,7 +188,7 @@ function flownCard() { // all flights closed in this browser, shown under CLOSED
 const delay = f => f.t.out ? Math.round((f.t.out - f.std) / 6e4) : 0;
 function discrepancies(f) {
   const t = f.t, a = [], used = num(f.fuel.out) - num(f.fuel.in), plan = f.o.f.trip + f.o.f.taxi; if (!postOk(f)) return a;
-  if (!f.sign) a.push(f.closed ? ['warn', 'The flight was flown without a flight acceptance.'] : ['bad', 'The flight was not accepted. Sign it in Flight Prep.']);
+  if (!f.sign) a.push(f.closed || f.pirep ? ['warn', 'The flight was flown without a flight acceptance.'] : ['bad', 'The flight was not accepted. Sign it in Flight Prep.']);
   if (!t.out || !t.off || !t.on || !t.in) a.push(['bad', 'Enter all four times.']); else if (!(t.out <= t.off && t.off < t.on && t.on <= t.in)) a.push(['bad', 'The times are not in order.']); else if (amlOdd(amlTimes(f))) a.push(['warn', amlOdd(amlTimes(f))]);
   if (!f.aml?.sign && f.aml?.def.some(x => !x.text)) a.push(['bad', 'Write the entry of each defect found before the flight.']);
   if (!num(f.fuel.out) || !num(f.fuel.in)) a.push(['bad', 'Enter fuel off and on blocks.']); else { if (used <= 0) a.push(['bad', 'Fuel on blocks is not less than fuel off blocks.']); else if (Math.abs(used - plan) > plan * 0.1) a.push(['warn', `Fuel used differs ${Math.round((used - plan) / plan * 100)}% from the plan. Explain it in the remarks.`]); if (num(f.fuel.in) < f.o.f.res) a.push(['warn', 'Landed with less than final reserve. An Air Safety Report is needed (OM Part A 23.2).']); }

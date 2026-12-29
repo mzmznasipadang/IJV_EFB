@@ -61,6 +61,9 @@ function parseHM(t, ref) {
 }
 // Flight of the logbook that is shown read only (logbook.js), address gia/?log=PIREP
 const LOGV = new URLSearchParams(location.search).get('log') || '';
+// Time at which the PIREP closes an open flight, 0 = no PIREP, closed already or opened again by the pilot
+const PIRMIN = 15, pirEnd = f => f?.pirep && !f.pirep.re && !f.closed ? f.pirep.at + PIRMIN * 6e4 : 0;
+const pirNote = f => pirEnd(f) ? `<div class="note" id="pirn"><b>PIREP received.</b> Complete the Nav Log and sign the AML before ${hm(pirEnd(f))} UTC. Then the flight closes by itself.</div>` : '';
 // After the PIREP the flight is closed by itself; times, AML and report stay open until the pilot has signed the report
 const postOk = f => !LOGV && (!f.closed || !!f.pirep && !f.rep?.sign);
 const F = () => S.flights[S.view] || S.flights[S.cur] || null;
