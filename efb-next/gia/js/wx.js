@@ -52,7 +52,7 @@ function scallop(p) {
 // All areas at a point of the screen, for a tap
 const sigAt = (ar, x, y) => ar.filter(a => a.P.reduce((s, p) => { for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > y !== p[j][1] > y && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) s = !s; return s; }, false));
 // Shapes and label positions of the SIGWX forecast for the area on screen
-function sigShapes(ref, px, w, h, Y0 = 105) { // no labels above Y0 (under the buttons of the map)
+function sigShapes(ref, px, w, h, Y0 = 105, cut = G => [G.map(px)]) { // no labels above Y0 (under the buttons of the map); cut = parts in view on the 3D globe (globe.js)
   const d = WX.sig[WX.v]?.f, out = { g: '', lb: [], ar: [] };
   if (!d) return out; const open = c => { let l = ref; return c.map(q => { l = near180(q[0], l); return { lon: l, lat: q[1] }; }); }, fl = v => /^\d+$/.test(v) ? 'FL' + v : v === 'XXX' ? 'below FL250' : v || '–', lv = p => `${p.top}/${p.base}`;
   const seen = p => p.some(q => q[0] > 0 && q[0] < w) && p.some(q => q[1] > 0 && q[1] < h) || Math.min(...p.map(q => q[0])) < w && Math.max(...p.map(q => q[0])) > 0 && Math.min(...p.map(q => q[1])) < h && Math.max(...p.map(q => q[1])) > 0;
@@ -60,18 +60,18 @@ function sigShapes(ref, px, w, h, Y0 = 105) { // no labels above Y0 (under the b
   const spots = (G, p) => { const v = G.filter((_, i) => p[i][0] > 30 && p[i][0] < w - 30 && p[i][1] > Y0 && p[i][1] < h - 40); if (!v.length) return []; const m = { lat: v.reduce((s, q) => s + q.lat, 0) / v.length, lon: v.reduce((s, q) => s + q.lon, 0) / v.length }; return [m, ...[0, .25, .5, .75].map(k => v[Math.floor(k * v.length)])]; };
   const area = (k, c, name, short) => (d[k] || []).forEach(f => {
     const rings = f.geometry?.type === 'Polygon' ? f.geometry.coordinates : f.geometry?.type === 'LineString' ? [f.geometry.coordinates] : []; if (!rings.length) return;
-    const G = rings.map(open), P = G.map(r => r.map(px)), q = f.properties || {}, sev = q.severity === 'severe'; if (!seen(P[0])) return;
+    const G = rings.map(open), P = G.flatMap(r => cut(r, 1)), q = f.properties || {}, sev = q.severity === 'severe'; if (!P.length || !seen(P[0])) return;
     out.g += `<path class="sg ${c}${sev ? ' sv1' : ''}" d="${k === 'CB' ? scallop(P[0]) : P.map(r => str(r) + 'Z').join('')}"/>`;
     out.ar.push({ P, t: short(q), v: `FL${q.top} / ${q.base === 'XXX' ? 'below FL250' : 'FL' + q.base}` });
-    out.lb.push({ at: spots(G[0], P[0]), t: `${short(q)} ${lv(q)}`, c, i: { h: name, s: k === 'CB' ? ({ OCNL: 'Occasional', FRQ: 'Frequent', ISOL: 'Isolated' }[q.extent] || q.extent || '') : sev ? 'Severe' : 'Moderate', r: [['Top', fl(q.top)], ['Base', fl(q.base)]] } });
+    out.lb.push({ at: spots(G[0], G[0].map(px)), t: `${short(q)} ${lv(q)}`, c, i: { h: name, s: k === 'CB' ? ({ OCNL: 'Occasional', FRQ: 'Frequent', ISOL: 'Isolated' }[q.extent] || q.extent || '') : sev ? 'Severe' : 'Moderate', r: [['Top', fl(q.top)], ['Base', fl(q.base)]] } });
   });
   if (sigOn('ICING')) area('ICING', 'ic', 'Icing', q => q.severity === 'severe' ? 'SEV ICE' : 'MOD ICE');
   if (sigOn('TURB')) area('TURB', 'tu', 'Turbulence', q => q.severity === 'severe' ? 'SEV TURB' : 'MOD TURB');
   if (sigOn('CB')) area('CB', 'cb', 'Cumulonimbus', q => `${q.extent || ''} CB`.trim());
   const lines = f => f.geometry?.type === 'LineString' ? [f.geometry.coordinates] : f.geometry?.type === 'MultiLineString' ? f.geometry.coordinates : [];
-  if (sigOn('TROP')) (d.TROP || []).forEach(f => lines(f).forEach(c => { const G = open(c), P = G.map(px); if (!seen(P)) return; const v = f.properties?.height; out.g += `<path class="sg tr" d="${str(P)}"/>`; out.lb.push({ at: spots(G, P).slice(1), t: 'TROP ' + v, c: 'tr', i: { h: 'Tropopause', s: 'Height', r: [['Level', fl(v)]] } }); }));
+  if (sigOn('TROP')) (d.TROP || []).forEach(f => lines(f).forEach(c => { const G = open(c), P = cut(G).filter(seen); if (!P.length) return; const v = f.properties?.height; out.g += `<path class="sg tr" d="${P.map(str).join('')}"/>`; out.lb.push({ at: spots(G, G.map(px)).slice(1), t: 'TROP ' + v, c: 'tr', i: { h: 'Tropopause', s: 'Height', r: [['Level', fl(v)]] } }); }));
   if (sigOn('JET')) (d.JET || []).forEach(f => {
-    lines(f).forEach(c => { const P = open(c).map(px), n = P.length; if (n < 2 || !seen(P)) return; const [a, b] = [P[n - 2], P[n - 1]], u = Math.atan2(b[1] - a[1], b[0] - a[0]), t = (r, o) => `${(b[0] + r * Math.cos(u + o)).toFixed(1)} ${(b[1] + r * Math.sin(u + o)).toFixed(1)}`; out.g += `<path class="sg jt" d="${str(P)}"/><path class="sg ja" d="M${t(9, 0)}L${t(9, 2.4)}L${t(9, -2.4)}Z"/>`; });
+    lines(f).forEach(c => cut(open(c)).forEach((P, i, all) => { const n = P.length; if (n < 2 || !seen(P)) return; const [a, b] = [P[n - 2], P[n - 1]], u = Math.atan2(b[1] - a[1], b[0] - a[0]), t = (r, o) => `${(b[0] + r * Math.cos(u + o)).toFixed(1)} ${(b[1] + r * Math.sin(u + o)).toFixed(1)}`; out.g += `<path class="sg jt" d="${str(P)}"/>${i === all.length - 1 && !(b[2] <= 0) ? `<path class="sg ja" d="M${t(9, 0)}L${t(9, 2.4)}L${t(9, -2.4)}Z"/>` : ''}`; }));
     (f.properties?.fleche || []).forEach(q => { const G = { lat: q.lat, lon: near180(q.lon, ref) }, p = px(G); if (p[0] > 0 && p[0] < w && p[1] > Y0 && p[1] < h) out.lb.push({ at: [G], t: `${q.speed}KT ${q.height}`, c: 'jt', i: { h: 'Jet stream', s: 'Core of the jet', r: [['Speed', q.speed + ' kt'], ['Level', fl(String(q.height))]] } }); });
   });
   [['TC', 'Tropical cyclone', '§'], ['VOLC', 'Volcanic eruption', '▲'], ['RAD', 'Radioactive release', '☢']].forEach(([k, n, s]) => (d[k] || []).forEach(f => { const c = f.geometry?.coordinates; if (f.geometry?.type !== 'Point') return; const G = { lat: c[1], lon: near180(c[0], ref) }, p = px(G); if (p[0] < 0 || p[1] < 0 || p[0] > w || p[1] > h) return; out.g += `<circle class="sg vo" cx="${p[0]}" cy="${p[1]}" r="5"/>`; out.lb.push({ at: [G], t: `${s} ${f.properties?.name || n}`, c: 'vo', i: { h: f.properties?.name || n, s: n, r: [] } }); }));
