@@ -1,7 +1,7 @@
 // OFP document in the Garuda company layout. 75 columns, Courier 11.05 pt, line pitch 12.05 pt,
 // left margin 30 pt, first line 30 pt from the top (measured on a company OFP). A4 holds 66 lines.
 'use strict';
-const W = 75, LINES = 66, L = (s, n) => String(s).slice(0, n).padEnd(n), z = (v, n) => String(Math.max(0, Math.round(v || 0))).padStart(n, '0'), RULE = '-'.repeat(W);
+const W = 75, LINES = 66, L = (s, n) => String(s).slice(0, n).padEnd(n), z = (v, n) => String(Math.max(0, Math.round(v || 0))).padStart(n, '0'), zE = v => v < 0 ? '-' + z(-v, 4) : z(v, 5), RULE = '-'.repeat(W);
 const KEEP = '\u0001'; // line stays on the same page as the line before
 const ctr = s => ' '.repeat(Math.max(0, Math.floor((W - s.length) / 2))) + s;
 const hh = s => dur(s), hhmm = s => dur(s).replace(':', '');
@@ -209,10 +209,10 @@ function ofpSections(f) {
     `FBURN ADJUSTMENT FOR 1000KGS INCR/DECR IN TOW ${corr[0]}KGS/${corr[1]}KGS`, '', 'FL SUMMARIES', 'CRZ          TOW      TRF         TIM      FL', sumRow(crz, u.trip, o.ete, top), ...[1, 2].filter(i => o.lvls?.[i]).map(i => sumRow(crz, o.lvls[i].burn, o.lvls[i].time, top + o.lvls[i].fl - o.fl)), '',
     `FLT NBR ${f.callsign}   DTE ${d6}`, '', ' EZF       PLD        ELW       ETW     CRZ', `${z(o.wt.zfw, 6)}    ${z(o.payload, 6)}     ${z(o.wt.zfw + u.land, 6)}    ${z(o.wt.zfw + u.tkof, 6)}   ${crz}`, '', ...(sb ? [] : ['ESTIMATE WITHOUT WIND - NOT A SIMBRIEF OFP', '']),
     ...(E ? etopsPart(oe) : []),
-    ...NAVHEAD, KEEP, KEEP + `${L('        ' + o.from.icao, 61)}${z(u.taxi, 5)}  ${z(u.tkof, 6)}`, KEEP + `        ELEV ${z(o.from.elev, 5)} FT`, KEEP + `        ${pos(o.from.lat, o.from.lon)}`, ...navRows(o.wps, u.taxi, E ? etopsMarks(oe) : [], penLog(f)), KEEP + `        ELEV ${z(o.to.elev, 5)} FT`, '', '',
+    ...NAVHEAD, KEEP, KEEP + `${L('        ' + o.from.icao, 61)}${z(u.taxi, 5)}  ${z(u.tkof, 6)}`, KEEP + `        ELEV ${zE(o.from.elev)} FT`, KEEP + `        ${pos(o.from.lat, o.from.lon)}`, ...navRows(o.wps, u.taxi, E ? etopsMarks(oe) : [], penLog(f)), KEEP + `        ELEV ${zE(o.to.elev)} FT`, '', '',
     ...(firs.length ? [...Array.from({ length: Math.ceil(firs.length / 5) }, (_, i) => 'FIRS  ' + firs.slice(i * 5, i * 5 + 5).join('  ')), ''] : []), ...(sb ? ['TRACK USED = ' + trackOf(f), ''] : []), `G/C DIST ${o.from.icao}/${o.to.icao}  ${z(o.gc, 4)} NM`, '', `ROUTE DIST ${z(o.dist, 4)}NM`, '', `MAX FL / AVG.TAS  ${z(top, 3)} / ${z(atas, 3)}`, '', `AVG COMP ${wc}`, '',
     ...(a.length ? ['         GMA  DIST  TTK  W/C   FL   TIME   FUEL BOF', ...a.flatMap(x => [`${L(x.icao, 9)}     ${z(x.dist, 4)}  ${z(x.ttk ?? gc(o.to, x).t, 3)}  ${wcT(x.wc)}  ${x.fl ? z(x.fl, 3) : '...'}  ${hh(x.time).replace(':', '.')}  ${z(x.burn, 6)}`, ...wrapT(`${o.to.icao} ${x.route || 'DCT'} ${x.icao}`, W, '         ').map(l => KEEP + l)]), '', ''] : []),
-    ...(a[0]?.wps.length ? [' '.repeat(29) + 'ALTERNATE DATA', KEEP, KEEP + NAVHEAD[0], NAVHEAD[1], KEEP, ...navRows(a[0].wps, 0).map((x, i) => i < 2 ? KEEP + x : x), KEEP + `        ELEV ${z(a[0].elev, 5)} FT`, ''] : []),
+    ...(a[0]?.wps.length ? [' '.repeat(29) + 'ALTERNATE DATA', KEEP, KEEP + NAVHEAD[0], NAVHEAD[1], KEEP, ...navRows(a[0].wps, 0).map((x, i) => i < 2 ? KEEP + x : x), KEEP + `        ELEV ${zE(a[0].elev)} FT`, ''] : []),
     ...windTable(o.wps, o.from.icao),
     'I CERTIFY THAT HAVE SATISFIED MYSELF THAT ALL FACTORS WHICH FORM THE BASIS OF', KEEP + 'FLIGHT PREPARATION ARE IN ACCORDANCE WITH THE PERTINENT REGULATIONS LAID DOWN', KEEP + `BY THE INDONESIAN CIVIL AVIATION${cap ? ', CAPTAIN ' + cap : ''}`, '', `PIC            : ${cap ? 'CAPTAIN ' + cap : dots}`, '', `SIGN           : ${sg ? signed : '.. .. .. .. .. ..'}`, '', `PREPARED BY    : ${foo}`, '', 'CAPTAINS SIGNATURE FOR COMPLETION OF JOURNAL AFTER FLIGHT', '', ' '.repeat(39) + '.. .. .. .. ..', '', ...cont, '', ...(E ? etpDetail(oe, f.type) : []), 'END OF NAVTECH DATAPLAN', KEEP + `REQUEST NO. ${plan} / REV NBR ${o.release}`];
   return [release, cfp]; // weather and NOTAMs have their own pages in the EFB

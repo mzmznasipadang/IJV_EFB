@@ -132,7 +132,7 @@ function parseOfp(pages) {
   const lim = k => num(g(new RegExp(`${k} +\\d{6} +MAX (\\d{6})`))), ezf = num(g(/EZF +(\d{6})/)), pax = num(g(/EST PAX .*TOTAL : (\d+)/)), pld = num(g(/EST PLD (\d+)/)), cargo = num(g(/EST CGO (\d+)/)) || (pax ? 0 : pld); // GIA1 and GIA3791 print the payload only
   const px = (T.match(/ADL(\d+)\/CHD(\d+)\/INF(\d+)/) || [0, pax, 0, 0]).slice(1).map(Number), seats = px[0] + px[1]; // standard weights as in load() of perf.js, the rest of the payload is baggage
   let pw = paxStd(rt[1], rt[2])[0], bag = pld - cargo - px[0] * pw - px[1] * 35 - px[2] * 10; if (bag < 0 && px[0]) { pw = Math.max(0, pw + bag / px[0]); bag = 0; }
-  const bw = seats ? Math.max(0, bag) / seats : 0, rows = lines.flatMap((l, i) => /^ {8}ELEV +\d+/.test(l) ? [i] : []), elev = rows.map(i => num(lines[i].match(/ELEV +(-?\d+)/)[1]));
+  const bw = seats ? Math.max(0, bag) / seats : 0, rows = lines.flatMap((l, i) => /^ {8}ELEV +-?\d+/.test(l) ? [i] : []), elev = rows.map(i => num(lines[i].match(/ELEV +(-?\d+)/)[1]));
   const wind = [], lv = { l: [] }; for (const l of lines) { if (/^ +(FL\d{3} +){3}/.test(l)) lv.l = l.match(/FL\d{3}/g).map(x => +x.slice(2)); const m = l.match(/^(\S+) +((?:\d{6}[PM]\d\d ?){3,})$/); if (m) wind.push([m[1], m[2].trim().split(/ +/).map((q, i) => [lv.l[i], +q.slice(0, 3), +q.slice(3, 6), pm(q.slice(6))])]); }
   wind.shift(); // the first row is the departure aerodrome
   const wps = pdfLog(lines.slice(rows[0], rows[1]), taxi, elev, wind), last = wps[wps.length - 1]; if (wps.length < 3 || last.id !== rt[2]) no('The navigation log in this PDF could not be read.');
