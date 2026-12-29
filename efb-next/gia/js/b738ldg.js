@@ -47,11 +47,11 @@ function ldState(f) {
   const x = lkState(f); if (!x.op) { const c = x.cond; Object.assign(x, { op: 1, flap: '30', brk: '2', rev: '2', ac: 'AUTO', ai: 'OFF', at: 'ON', cond: c === '5' ? 'Good' : 'Dry' }); delete x.res; }
   return x;
 }
-const ldAdd = (f, x, w) => x.at === 'ON' ? 5 : Math.min(f.type === 'B38M' ? 15 : 20, Math.max(5, Math.round(Math.max(0, w.h) / 2 + Math.max(0, num(x.wg) - num(x.ws))))); // half the headwind plus the gust when the autothrottle is off
+const ldAdd = (f, x, w) => x.at === 'ON' ? 5 : Math.min(15, Math.max(5, Math.round(Math.max(0, w.h) / 2 + Math.max(0, num(x.wg) - num(x.ws))))); // half the headwind plus the gust when the autothrottle is off, at most 15 kt (user, 2026-12-29)
 function ldResult(f) {
   if (isB777(f)) return l7Result(f);
-  const x = f.lk, R = x.res, i = R?.in, T = typeOf(f), dis = U.ldg === 'dis', cell = (l, v, u = '') => `<div><span>${l}</span><b>${v}${u ? ` <small>${u}</small>` : ''}</b></div>`;
-  const head = `<div class="oph"><b>${P38(f).model}/${P38(f).RATE[P38(f).rating(f.reg)].eng}</b><button data-a="ldCalc" ${f.closed ? 'disabled' : ''}>Calculate</button></div>`;
+  const x = f.lk, R = x.res, i = R?.in, T = opT(f), dis = U.ldg === 'dis', cell = (l, v, u = '') => `<div><span>${l}</span><b>${v}${u ? ` <small>${u}</small>` : ''}</b></div>`;
+  const head = `<div class="oph"><b id="op-eng">${opEng(f)}</b><button data-a="ldCalc" ${f.closed ? 'disabled' : ''}>Calculate</button></div>`;
   if (!R) { const m = opMiss(f); return { head, body: `<p class="opm">${U.opm && m.length ? `Enter ${m.join(', ')} first.` : 'Leave the landing weight empty for the highest allowed weight, or enter a weight for speeds and distances.'}</p>` }; }
   if (R.error) return { head, body: `<p class="opm x">${esc(R.error)}</p>` };
   const L = dis ? R.dis : R.enr, need = dis ? R.rld : R.req, left = i.len - need, warn = [], xl = T.xw[ldXw(x.cond)], neg = v => (v < 0 ? '−' : '') + n0(Math.abs(v));
@@ -63,13 +63,13 @@ function ldResult(f) {
     + `<p class="opf">${dis ? 'Planning distance: dry distance divided by 0.6, plus 15 % on a wet runway. Autobrake and reverse are not used.' : i.w ? 'Distances with 15 % margin for each brake setting.' : 'Highest weight for the selected brake setting, with 15 % margin.'} Runway length ${n0(i.len)} m.${x.sent ? ' <b>Sent to the flight.</b>' : ''}</p>`;
   return { head, body: (warn.length ? `<p class="opm x">${warn.join(' ')}</p>` : '') + (warn.length ? body.replace(/<p class="opf">.*?<\/p>/, '') : body) };
 }
-const ldSend = f => !f.closed && f.lk.res && !f.lk.res.error && f.lk.res.in.w;
+const ldSend = f => !f.closed && f.lk.res && !f.lk.res.error && f.lk.res.in.w && opMine(f, f.lk.res);
 function ldPage(f) {
   const x = ldState(f), ro = f.closed ? 'disabled' : '', dis = U.ldg === 'dis', q = ldResult(f), sub = k => `<small id="ops-${k}">${opSub(f, k)}</small>`;
   const inp = (k, l, at = '') => `<label for="op-${k}">${l}</label><div><input id="op-${k}" data-c="op" data-k="${k}" value="${esc(opVal(f, k))}" autocomplete="off" ${at} ${ro}>${sub(k)}</div>`, sel = (k, l, o, v) => `<label for="op-${k}">${l}</label><div><select id="op-${k}" data-c="op" data-k="${k}" ${ro}>${options(o, v)}</select>${sub(k)}</div>`;
   const rsel = (k, l, o) => `<div><select id="op-${k}" data-c="op" data-k="${k}" ${ro}>${options(o, x[k])}</select></div><label for="op-${k}">${l}</label>`, tab = (t, a, on) => `<button data-a="${a}" data-p="takeoff" aria-pressed="${!!on}" data-k="${t}">${t}</button>`;
   return `<div class="op"><h2>BOEING OPT - LANDING</h2><div class="ops">
-<div class="opp"><span>PROFILE</span> ${P38(f).name(f.reg)} <span>TAIL</span> ${esc(f.reg)}</div>
+<div class="opp ac">${opAc(f, ro)}</div><p id="op-nt" class="opm x">${opAcNote(f)}</p>
 <div class="opb"><button data-a="opInfo">ARPT Info</button><button data-a="go" data-p="briefing" data-t="notam">NOTAM</button><button data-a="go" data-p="techlog" data-t="mel">MEL</button><button disabled title="No CDL in the EFB yet">CDL</button><button id="op-send" data-a="ldSend" ${ldSend(f) ? '' : 'disabled'}>Release</button></div>
 <div class="opi"><div class="opl">${inp('apt', 'ARPT', 'list="op-al" maxlength="12"')}${sel('rwy', 'RWY', [['', ''], ...tkRunways(f).map(r => r.id)], x.rwy)}${sel('cond', 'COND', LDC, x.cond)}${inp('wind', 'WIND', 'placeholder="080/10"')}${inp('oat', 'OAT', 'placeholder="C"')}${inp('qnh', 'QNH', 'placeholder="HPa or inHg"')}</div>
 <div class="opr">${rsel('flap', 'FLAP', ['15', '30', '40'])}${rsel('brk', 'BRK', LDB)}${rsel('rev', 'REV', [['2', 'BOTH'], ['1', 'ONE'], ['0', 'NONE']])}${rsel('at', 'A/T', ['ON', 'OFF'])}${rsel('ac', 'A/C', ['AUTO', 'OFF'])}${rsel('ai', 'A/I', ['OFF', 'ENG', ['ENG+WING', 'ENG + WING']])}</div></div>
@@ -83,16 +83,16 @@ function ldSync() {
   const f = F(), x = f.lk, q = ldResult(f), set = (id, h) => { const e = $(id); if (e) e.innerHTML = h; };
   for (const k of ['apt', 'wind', 'oat', 'qnh', 'w']) { const e = $('#op-' + k); if (e) e.value = opVal(f, k); }
   for (const k of ['rwy', 'wind', 'oat', 'qnh', 'w']) set('#ops-' + k, opSub(f, k));
-  set('#op-rwy', options([['', ''], ...tkRunways(f).map(r => r.id)], x.rwy)); $('#op-send').disabled = !ldSend(f); set('#op-res', q.body); cardSync(f);
+  set('#op-rwy', options([['', ''], ...tkRunways(f).map(r => r.id)], x.rwy)); $('#op-send').disabled = !ldSend(f); set('#op-res', q.body); if (isB738(f)) opAcSync(f); cardSync(f);
 }
 const LDOUT = ['flap', 'vref', 'vapp', 'law', 'ab', 'n1', 'req'];
 function ldChanged(f) { const x = f.lk; if (x.sent) LDOUT.forEach(k => delete f.ld[k]); x.res = null; x.sent = 0; U.opm = 0; $('#ope').textContent = ''; save(); ldSync(); }
 act.ldCalc = () => {
   if (isB777(F())) return l7Calc(F());
   const f = F(), x = f.lk, r = opRwy(f); if (opMiss(f).length) { U.opm = 1; x.res = null; return ldSync(); }
-  const w = tkWind(x, r), T = typeOf(f), M = P38(f), R = M.land({ rating: M.rating(f.reg), sfp: M.sfp(f.reg), air: M.air(f.reg), flap: +x.flap, elev: r.elev, qnh: x.qnh, oat: x.oat, hw: w.tail ? -w.tail : w.h, len: r.len, slope: r.slope || 0, cond: x.cond, brk: x.brk, rev: +x.rev, ac: x.ac, ai: x.ai, w: x.w || 0, add: ldAdd(f, x, w), mlw: T.mlw });
+  const w = tkWind(x, r), T = opT(f), M = P38(f), ac = opReg(f), R = M.land({ rating: M.rating(ac), sfp: M.sfp(ac), air: M.air(ac), flap: +x.flap, elev: r.elev, qnh: x.qnh, oat: x.oat, hw: w.tail ? -w.tail : w.h, len: r.len, slope: r.slope || 0, cond: x.cond, brk: x.brk, rev: +x.rev, ac: x.ac, ai: x.ai, w: x.w || 0, add: ldAdd(f, x, w), mlw: T.mlw });
   if (x.sent) { LDOUT.forEach(k => delete f.ld[k]); x.sent = 0; }
-  x.res = { ...R, at: Date.now(), in: { flap: x.flap, rwy: r.id, len: r.len, w: x.w || 0, tail: w.tail, gx: w.gx, brk: x.brk, cond: x.cond } }; save(); ldSync(); ldAuto(f);
+  x.res = { ...R, at: Date.now(), in: { flap: x.flap, rwy: r.id, len: r.len, w: x.w || 0, tail: w.tail, gx: w.gx, brk: x.brk, cond: x.cond, reg: ac } }; save(); ldSync(); ldAuto(f);
 };
 const ldAuto = f => { if (f.lk.apt === f.o.to.icao) act.ldSend(); }; // like opAuto of the take-off page
 act.ldSend = e => {
@@ -106,11 +106,11 @@ act.ldHand = () => {
 };
 
 function ldCard(f) {
-  const x = ldState(f), c = f.lcard || {}, a = tkAirport(f), R = x.res && !x.res.error && x.res.in.w ? x.res : null, t = f.ld, hand = t.vref && t.hand && !x.sent && (!R || num(t.hand) > num(R.at)), l = load(f), o = f.o, u = fuelOf(f), dest = a.icao === o.to.icao;
+  const x = ldState(f), c = f.lcard || {}, a = tkAirport(f), R = x.res && !x.res.error && x.res.in.w && opMine(f, x.res) ? x.res : null, t = f.ld, hand = t.vref && t.hand && !x.sent && (!R || num(t.hand) > num(R.at)), l = load(f), o = f.o, u = fuelOf(f), dest = a.icao === o.to.icao;
   const ap = [o.to, ...o.altns, o.from].find(p => p.icao === a.icao), ta = ap?.ta || AP[a.icao]?.ta, tl = ap?.tl || (ta === 11000 && /^W[AIR]/.test(a.icao) ? 13000 : 0), auto = { ...cardWx(ap?.metar), tl: tl ? 'FL' + z(Math.round(tl / 100), 3) : '' };
   const mora = o.wps.filter(w => w.mora).pop()?.mora, n1 = v => num(v) ? num(v).toFixed(1) : '', spare = Math.max(0, nav(f).dest - u.min), alt = o.altns[0], lw = hand ? num(t.law) || lkLw(f) : R ? R.in.w : x.w || lkLw(f), hold = Math.round(spare / (typeOf(f).hold || 2240) * 60);
   return {
-    auto, R, hand, lw, plan: lkLw(f), pob: l.pax ? l.pax + crewNo(f) : '', flt: f.callsign || f.no, apt: `${a.icao} / ${Math.round(a.elev)}`, info: c.info, rwy: hand ? t.rwy : x.rwy, wind: x.ws === undefined ? '' : x.ws ? `${z(x.wd, 3)}/${z(x.ws, 2)}${x.wg ? 'G' + x.wg : ''}` : 'CALM', vis: c.vis || auto.vis, cloud: c.cloud || auto.cloud,
+    auto, R, hand, oth: opMine(f, x.res) ? '' : x.res.in.reg, reg: f.reg, lw, plan: lkLw(f), pob: l.pax ? l.pax + crewNo(f) : '', flt: f.callsign || f.no, apt: `${a.icao} / ${Math.round(a.elev)}`, info: c.info, rwy: hand ? t.rwy : x.rwy, wind: x.ws === undefined ? '' : x.ws ? `${z(x.wd, 3)}/${z(x.ws, 2)}${x.wg ? 'G' + x.wg : ''}` : 'CALM', vis: c.vis || auto.vis, cloud: c.cloud || auto.cloud,
     oat: x.oat === undefined ? '' : x.oat + ' °C', qnh: x.qnh ? String(Math.floor(x.qnh)) : '', qfe: cardQfe(x.qnh, a.elev), tl: c.tl || auto.tl, msa: c.msa, mora: dest && mora ? n0(mora) : '', flap: hand ? t.flap : x.flap, vref: hand ? t.vref : R?.vref, vapp: hand ? t.vapp : R?.vapp, n1: n1(hand ? t.n1 : R?.n1), clr: c.clr, gate: c.gate, next: c.next,
     alt: alt?.icao || '', fuel: dest && alt ? n0(u.min) : '', hold: dest ? `${z(Math.floor(hold / 60), 2)}:${z(hold % 60, 2)}` : '', brk: hand ? t.ab : x.brk, cond: x.cond, req: hand ? num(t.req) : R?.req
   };
@@ -132,7 +132,7 @@ ${lab('N1 GA', 447, 409, 'm')}<rect x="366" y="${Y(419)}" width="161" height="${
 ${on('ALTN', 638, 752, 698, 860, d.alt)}${on('FUEL', 638, 799, 698, 860, d.fuel)}${on('HOLD TIME DEST', 583, 843, 752, 870, d.hold)}
 <text class="b2" x="22" y="${Y(978)}">REQ. LANDING DISTANCE</text>${pickT(bk, d.brk, 962)}${pickT(cd, d.cond, 996)}${ln(548, 760, 981)}${val(d.req ? n0(d.req) : '', 654, 975, 200, 32)}<text class="b2" x="766" y="${Y(978)}">METERS</text></svg>`;
 }
-const ldNote = d => !d.R && !d.hand ? '<div class="note">N1, speeds and distance are empty. Enter a landing weight in Boeing OPT and press Calculate.</div>' : d.R && !d.hand && Math.abs(d.R.in.w - d.plan) > 1000 ? `<div class="note x">Boeing OPT was calculated for ${n0(d.R.in.w)} kg, but the planned landing weight is ${n0(d.plan)} kg. Calculate again.</div>` : '';
+const ldNote = d => d.oth && !d.hand ? cardOth(d) : !d.R && !d.hand ? '<div class="note">N1, speeds and distance are empty. Enter a landing weight in Boeing OPT and press Calculate.</div>' : d.R && !d.hand && Math.abs(d.R.in.w - d.plan) > 1000 ? `<div class="note x">Boeing OPT was calculated for ${n0(d.R.in.w)} kg, but the planned landing weight is ${n0(d.plan)} kg. Calculate again.</div>` : '';
 const ldCardPage = f => { const d = ldCard(f); return `<div class="tdw"><div class="tdb"><h2>LANDING DATA CARD</h2><div id="tdc">${ldSvg(d)}</div></div><div class="row"><button class="btn s" data-a="ldEdit" ${f.closed ? 'disabled' : ''}>Edit ATIS and chart data</button></div><div id="tdn">${ldNote(d)}</div></div>`; };
 act.ldEdit = () => {
   const f = F(), a = ldCard(f).auto, c = f.lcard || {}, k = 'autocomplete="off" ', q = (l, n, m, p = '') => field(l, n, c[n], `${k}maxlength="${m}" placeholder="${esc(p)}"`);

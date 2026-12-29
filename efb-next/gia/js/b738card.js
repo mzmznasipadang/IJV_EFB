@@ -8,13 +8,13 @@ function cardWx(metar) { // visibility and the two lowest cloud layers, always w
 }
 const cardQfe = (q, elev) => q ? String(Math.floor(q * (1 - 0.0065 * elev * 0.3048 / 288.15) ** 5.2559)) : '';
 function cardData(f) {
-  const x = opState(f), c = f.card || {}, l = load(f), a = tkAirport(f), R = x.res && !x.res.error && x.res.in.w ? x.res : null, t = f.to;
+  const x = opState(f), c = f.card || {}, l = load(f), a = tkAirport(f), R = x.res && !x.res.error && x.res.in.w && opMine(f, x.res) ? x.res : null, t = f.to;
   const hand = t.v1 && !x.sent && (!R || num(t.hand) > num(R.at)), wx = cardWx(a.icao === f.o.from.icao ? f.o.from.metar : '');
   const auto = { ...wx, ta: f.o.from.icao === a.icao && f.o.from.ta || AP[a.icao]?.ta || '' };
   const cg = cgOf(f), pax = l.pax, mora = f.o.wps.find(w => w.mora)?.mora, kg = v => num(v) ? n0(v) : '', n1 = v => num(v) ? num(v).toFixed(1) : '';
   const red = hand ? num(t.flex) : R?.atm, rwy = hand ? t.rwy : R ? R.in.rwy : x.rwy, sh = R && !hand ? R.in.shift : num(x.shift);
   return {
-    auto, R, hand, tow: hand || !R ? l.tow : R.in.w, ls: l.tow, reg: f.reg, pob: pax ? pax + crewNo(f) : '', date: dmy(f.std), flt: f.callsign || f.no, apt: `${a.icao} / ${Math.round(a.elev)}`, info: c.info, rwy: (rwy || '') + (sh ? ' ' + ixOf(f, rwy, sh) : ''),
+    auto, R, hand, oth: opMine(f, x.res) ? '' : x.res.in.reg, tow: hand || !R ? l.tow : R.in.w, ls: l.tow, reg: f.reg, pob: pax ? pax + crewNo(f) : '', date: dmy(f.std), flt: f.callsign || f.no, apt: `${a.icao} / ${Math.round(a.elev)}`, info: c.info, rwy: (rwy || '') + (sh ? ' ' + ixOf(f, rwy, sh) : ''),
     wind: x.ws === undefined ? '' : x.ws ? `${z(x.wd, 3)}/${z(x.ws, 2)}${x.wg ? 'G' + x.wg : ''}` : 'CALM', vis: c.vis || auto.vis, cloud: c.cloud || auto.cloud, oat: x.oat === undefined ? '' : x.oat + ' °C', qnh: x.qnh ? String(Math.floor(x.qnh)) : '', qfe: cardQfe(x.qnh, a.elev),
     ta: c.ta || (auto.ta ? n0(auto.ta) : ''), msa: c.msa, mora: mora ? n0(mora) : '', n1: hand ? red ? '' : n1(t.n1) : n1(R?.n1), at: red ? red + ' °C' : '', n1r: red ? n1(hand ? t.n1 : R.n1r) : '', lim: kg(hand ? t.rtow : R?.lim), v1: hand ? t.v1 : R?.v1, vr: hand ? t.vr : R?.vr, v2: hand ? t.v2 : R?.v2,
     flap: hand ? t.flap : R ? R.in.flap : x.flap, cg: cg ? cg.toFixed(1) : '', trim: trimOf(f), clr: c.clr, acc: '800 AGL', eo: t.eo || ''
@@ -51,7 +51,8 @@ ${ln(604, 852, 836)}${val(d.acc, 728, 830, 240, 28)}${lab('ACCEL ALT', 728, 858,
 ${lab('*Minimum wet V1 must not be less than Vmcg', 442, 856, 'm n')}
 <g data-a="opEo" class="eo"><rect class="w" x="11" y="${Y(870)}" width="869" height="${Y(103)}"/><text class="m b" x="445" y="${Y(870) + 21}">ENG FAILURE PROCEDURE</text>${rows.map((r, i) => `<text class="p" x="24" y="${Y(870) + 41 + i * 18}">${esc(r)}</text>`).join('')}</g></svg>`;
 }
-const cardNote = d => !d.R && !d.hand ? '<div class="note">N1, limit weight and speeds are empty. Enter a take-off weight in Boeing OPT and press Calculate.</div>' : d.R && !d.hand && Math.abs(d.R.in.w - d.ls) > 500 ? `<div class="note x">Boeing OPT was calculated for ${n0(d.R.in.w)} kg, but the load sheet gives ${n0(d.ls)} kg. Calculate again.</div>` : '';
+const cardOth = d => `<div class="note">This card is for ${esc(d.reg)}, the aircraft of your flight. The calculation is for ${esc(d.oth)}, so N1, weights and speeds stay empty.</div>`;
+const cardNote = d => d.oth && !d.hand ? cardOth(d) : !d.R && !d.hand ? '<div class="note">N1, limit weight and speeds are empty. Enter a take-off weight in Boeing OPT and press Calculate.</div>' : d.R && !d.hand && Math.abs(d.R.in.w - d.ls) > 500 ? `<div class="note x">Boeing OPT was calculated for ${n0(d.R.in.w)} kg, but the load sheet gives ${n0(d.ls)} kg. Calculate again.</div>` : '';
 const cardPage = f => { const d = cardData(f); return `<div class="tdw"><div class="tdb"><h2>TAKEOFF DATA CARD</h2><div id="tdc">${cardSvg(d)}</div></div><div class="row"><button class="btn s" data-a="cardEdit" ${f.closed ? 'disabled' : ''}>Edit ATIS and chart data</button><button class="btn s" data-a="opEo">Engine failure procedure</button></div><div id="tdn">${cardNote(d)}</div></div>`; };
 const cardNow = () => isB777(F()) ? page === 'landing' ? { data: l7Data, svg: c7Land, note: l7Note } : { data: c7Data, svg: c7Take, note: c7Note } : page === 'landing' ? { data: ldCard, svg: ldSvg, note: ldNote } : { data: cardData, svg: cardSvg, note: cardNote };
 const cardDraw = f => { const n = cardNow(), d = n.data(f); $('#tdc').innerHTML = n.svg(d); return n.note(d); };
