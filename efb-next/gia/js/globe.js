@@ -1,7 +1,7 @@
-// 3D globe for the weather charts (user, 2026-12-29): the same tiles, pictures and overlays as the flat map, seen as a sphere from far away (orthographic view, north up).
+// 3D globe for the Map and the Weather page (user, 2026-12-29): the same tiles, pictures and overlays as the flat map, seen as a sphere from far away (orthographic view, north up).
 // Tiles and pictures are drawn in small pieces on a 2D canvas. WebGL is not used: it may not read the pictures of NOAA and BMKG, which are sent without permission for other sites.
 'use strict';
-function globeNew() {
+function globeNew(zmax = 9) { // zmax: closest zoom
   const V = { lat: 0, lon: 0, z: 2, w: 0, h: 0, R: 1 }; let sp = 0, cp = 1; const PI2 = 2 * Math.PI, lonU = u => u * 360 - 180;
   const zOf = R => Math.log2(R * PI2 / 256), size = (w, h) => { V.w = w; V.h = h; V.R = 256 * 2 ** V.z / PI2; sp = Math.sin(rad(V.lat)); cp = Math.cos(rad(V.lat)); };
   function pr(lat, lon) { // screen x, y and depth: above 0 = on the side we see
@@ -36,10 +36,10 @@ function globeNew() {
       c.setTransform(k * ax, k * ay, k * bx, k * by, k * (mx0 - (ax + bx) / 2), k * (my0 - (ay + by) / 2)); c.drawImage(img, s[0], s[1], s[2], s[3], -e, -f, 1 + 2 * e, 1 + 2 * f);
     }
   }
-  function tiles(cv, M, { url, key, max, base, draw }) { // M = pictures already asked for
+  function tiles(cv, M, { url, key, max, base, draw, ok, bad }) { // M = pictures already asked for
     const [c, k] = open(cv), l = want(max), use = new Set(), id = t => key + '|' + t.join('/');
     if (base) { c.fillStyle = '#aad3df'; c.fillRect(0, 0, V.w, V.h); const s = cut(Array.from({ length: 73 }, (_, i) => ({ lat: -85, lon: i * 5 - 180 })), 1)[0]; if (s) { c.fillStyle = '#f2efe9'; c.beginPath(); s.forEach(q => c.lineTo(q[0], q[1])); c.fill(); } }
-    const ask = t => { const i = id(t); use.add(i); if (M.has(i)) return; const m = new Image(); m.onload = () => { m.ok = 1; draw(); }; m.onerror = () => { m.bad = 1; }; m.src = url(...t); M.set(i, m); };
+    const ask = t => { const i = id(t); use.add(i); if (M.has(i)) return; const m = new Image(); m.onload = () => { m.ok = 1; ok?.(); draw(); }; m.onerror = () => { m.bad = 1; bad?.(); }; m.src = url(...t); M.set(i, m); };
     l.forEach(ask); if (base) want(2).forEach(ask);
     for (const t of l) { let [z, x, y] = t, m; while (z >= 0 && !(m = M.get(id([z, x, y])))?.ok) { z--; x >>= 1; y >>= 1; } if (z < 0) continue; use.add(id([z, x, y])); const N = 2 ** z, q = m.naturalWidth; skin(c, k, m, t, (a, b, d, e) => [(a * N - x) * q, (b * N - y) * q, (d - a) * N * q, (e - b) * N * q]); }
     for (const [i, m] of M) if (!use.has(i) && (!m.ok || M.size > 260)) { m.onload = m.onerror = null; if (!m.ok) m.src = ''; M.delete(i); }
@@ -52,7 +52,7 @@ function globeNew() {
     const d = Math.max(.01, ...P.map(p => gc(m, p).d / 3440.065)), s = Math.min(w, h), R = Math.max(.44 * s, Math.min((s / 2 - 45) / Math.sin(Math.min(d, 1.4)), wide ? .72 * s : 1e9)); Object.assign(V, m); V.z = Math.min(7, zOf(R)); size(w, h);
   }
   const pan = (dx, dy) => { V.lon = (V.lon - deg(dx / V.R) / Math.max(.15, cp) + 540) % 360 - 180; V.lat = Math.max(-85, Math.min(85, V.lat + deg(dy / V.R))); size(V.w, V.h); };
-  const zoom = (d, x, y) => { const a = inv(x, y); V.z = Math.max(zOf(.3 * Math.min(V.w, V.h)), Math.min(9, V.z + d)); size(V.w, V.h); const b = a && inv(x, y); if (b) { V.lon = (near180(V.lon + a.lon - b.lon, 0)); V.lat = Math.max(-85, Math.min(85, V.lat + a.lat - b.lat)); size(V.w, V.h); } };
+  const zoom = (d, x, y) => { const a = inv(x, y); V.z = Math.max(zOf(.3 * Math.min(V.w, V.h)), Math.min(zmax, V.z + d)); size(V.w, V.h); const b = a && inv(x, y); if (b) { V.lon = (near180(V.lon + a.lon - b.lon, 0)); V.lat = Math.max(-85, Math.min(85, V.lat + a.lat - b.lat)); size(V.w, V.h); } };
   const north = (lat, lon) => { const a = pr(lat - .5, lon), b = pr(lat + .5, lon); return deg(Math.atan2(b[0] - a[0], a[1] - b[1])); }; // direction of north on the screen
   const ball = () => { const x = V.w / 2, y = V.h / 2, r = V.R; return `<defs><radialGradient id="glS" gradientUnits="userSpaceOnUse" cx="${x}" cy="${y}" r="${r}"><stop offset=".72" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></radialGradient><radialGradient id="glA" gradientUnits="userSpaceOnUse" cx="${x}" cy="${y}" r="${r + 16}"><stop offset="${r / (r + 16)}" stop-color="#8cc4ff" stop-opacity=".55"/><stop offset="1" stop-color="#8cc4ff" stop-opacity="0"/></radialGradient></defs><circle cx="${x}" cy="${y}" r="${r}" fill="url(#glS)"/><circle cx="${x}" cy="${y}" r="${r + 8}" fill="none" stroke="url(#glA)" stroke-width="16"/>`; };
   return { V, size, px, pr, inv, cut, str, grid, tiles, pic, fit, pan, zoom, north, ball };

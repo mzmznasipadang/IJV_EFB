@@ -27,10 +27,12 @@ async function sigLoad(v) {
   const bad = res.find(x => !x[1]), all = res.every(x => !x[1]);
   WX.sig[v] = all ? { err: bad[2] } : { run: q.r, f: Object.fromEntries(res.map(x => [x[0], x[1] || []])), part: bad ? res.filter(x => !x[1]).map(x => x[0]).join(', ') : '' };
 }
+const radGet = () => wxOnce('rad', WX.rad ? 3e5 : 6e4, async () => { const j = await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json(), l = j.radar.past.slice(-1)[0]; WX.rad = { host: j.host, path: l.path, time: l.time * 1000 }; });
+const satGet = () => wxOnce('sat', WX.sat ? 9e5 : 6e4, async () => { const r = await fetch(satUrl(0, 0, 0, 'default')), t = r.headers.get('layer-time-actual'); if (r.ok && t) WX.sat = { time: t }; });
 function wxLoad(id, v) { // called on every redraw of the map; a new id sets the forecast time to v
   if (WX.id !== id) { WX.id = id; WX.v = v; }
-  if (layerOn('rad')) wxOnce('rad', WX.rad ? 3e5 : 6e4, async () => { const j = await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json(), l = j.radar.past.slice(-1)[0]; WX.rad = { host: j.host, path: l.path, time: l.time * 1000 }; });
-  if (layerOn('sat')) wxOnce('sat', WX.sat ? 9e5 : 6e4, async () => { const r = await fetch(satUrl(0, 0, 0, 'default')), t = r.headers.get('layer-time-actual'); if (r.ok && t) WX.sat = { time: t }; });
+  if (layerOn('rad')) radGet();
+  if (layerOn('sat')) satGet();
   if (layerOn('sig')) { const v = WX.v, s = WX.sig[v]; if (!s || s.err || s.part) wxOnce('sig' + v, 6e4, () => sigLoad(v)); }
 }
 function wxNote() { // time of each layer that is switched on
