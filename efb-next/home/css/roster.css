@@ -47,3 +47,6 @@
 #roster .lnk{color:var(--a);text-decoration:underline;display:inline}
 @media(max-width:480px){.bf{grid-template-columns:1fr}}
 .bs{align-items:center;gap:12px}.bs>span{flex:1}#roster .bs .lnk{min-height:44px;padding:0 6px;font-size:17.5px}.bf.one{grid-template-columns:1fr}
+/* status bar of the home screen on top (user, 2026-12-30) */
+#roster .status{flex:none;min-height:44px;padding:4px 18px;font-size:15px;color:var(--t)}#roster .status .net .z{stroke:var(--b)}@media(max-width:700px){#roster .status{min-height:46px;font-size:14px}#roster .status>span:last-child,#roster .status .lo{flex-direction:row;align-items:center;gap:9px}}
+@media(max-width:480px){#roster .status .loc em{max-width:calc(100vw - 250px)}.rnav{gap:0;justify-content:space-around;padding-left:2px;padding-right:2px}.rnav button{min-width:0;flex:1}}

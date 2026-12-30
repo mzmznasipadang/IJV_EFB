@@ -2,7 +2,7 @@
 // Look and board after the page Fleet Performance of the IJV staff tool vamsys-tdz (only that page was taken over). Data: aircraft from OCC (occ.js), AML, HIL and AOG from gia/js/amldb.js
 // (shared with vGIA), live flights from occmap.js, last PIREP from api/positions. Loaded after occ.js, before home.js.
 'use strict';
-const MC = { q: '', id: '', st: '', back: 'mcc', ac: '', sub: '', live: 0, y: 0, f: { air: '', type: '', reg: '', prio: '', disp: '', mov: '', sort: 'prio', view: 'cards' } };
+const MC = { grp: new Set(), q: '', id: '', st: '', back: 'mcc', ac: '', sub: '', live: 0, y: 0, f: { air: '', type: '', reg: '', prio: '', disp: '', mov: '', sort: 'prio', view: 'cards' } };
 const MC_NAV = [['mcc', 'Maintenance', [['', 'Operability'], ['review', 'Review'], ['hil', 'Hold Item List'], ['hangar', 'AOG'], ['serv', 'Serviceability']]], ['mcc/pages', 'Tech Records', [['pages', 'AML Pages']]]];
 const SKYMARK = '<path fill="#fff" d="M204 72C180 54 155 47 127 47 85 47 57 72 57 108c0 37 33 47 63 56 28 8 41 20 41 53h45c0-52-18-74-66-88-24-7-37-13-37-25s10-18 25-18c20 0 36 8 53 21z"/><circle fill="#e82a87" cx="85" cy="194" r="28.500"/>';
 const mcBy = (...st) => amlDb().pages.filter(p => st.includes(p.st));
@@ -17,10 +17,20 @@ function mcVaList() { // out of service in vAMSYS for another reason than the AM
   const l = (amlDb().fleet?.l || []).filter(a => a.k).sort((a, b) => a.k.localeCompare(b.k) || a.r.localeCompare(b.r)); if (!l.length) return '';
   return `<div class="ttl" style="margin-top:18px"><h2>Out of service in vAMSYS</h2></div><div class="card tw"><table><thead><tr><th>Aircraft</th><th>Type</th><th>Status</th><th>Reason</th></tr></thead><tbody>${l.map(a => `<tr data-a="stGo" data-k="mcc/ac/${esc(a.r)}/hangar"><td><a href="#mcc/ac/${esc(a.r)}/hangar">${esc(a.r)}</a></td><td>${esc(mcType(a.r))}</td><td><span class="pill ${a.k === 'out' ? 'warn' : 'bad'}">${{ mx: 'Maintenance', aog: 'AOG', out: 'Hidden' }[a.k]}</span></td><td>${esc(a.w || 'No reason given')}</td></tr>`).join('')}</tbody></table></div>`;
 }
+// AML pages by registration (user, 2026-12-30): one line per aircraft, the latest entry first; a click opens its pages. A search opens every aircraft that fits
+function mcGroups(q) {
+  const m = new Map(); for (const p of [...amlDb().pages].reverse()) if ([p.reg, p.cs, p.text, p.mel].some(v => String(v || '').toUpperCase().includes(q))) m.get(p.reg)?.push(p) || m.set(p.reg, [p]);
+  const l = [...m].map(([r, a]) => [r, a.sort((x, y) => y.at - x.at)]).sort((a, b) => b[1][0].at - a[1][0].at); if (!l.length) return q ? mcTable([], [], ['No match', 'No page fits this search.']) : mcTable([], [], ['No AML pages yet', 'Pages signed by pilots appear here.']);
+  return `<p class="mgn">${l.length} aircraft · ${l.reduce((n, x) => n + x[1].length, 0)} pages</p><div class="card mgr">` + l.map(([r, a]) => {
+    const on = !!q || MC.grp.has(r), st = a.filter(p => ['review', 'hil', 'shop'].includes(p.st)), f = a.find(p => p.cs), id = 'mg-' + esc(r);
+    return `<div><button data-a="mcGrp" data-k="${esc(r)}" aria-expanded="${on}"${on ? ` aria-controls="${id}"` : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg><b>${esc(r)}</b><span>${esc(mcType(r))}</span><span>${a.length} page${a.length > 1 ? 's' : ''}</span><span class="la">Latest ${f === a[0] ? esc(f.cs) + ' · ' : ''}${mcWhen(a[0].at)}</span><span class="ps">${[...new Set(st.map(mcPill))].join('')}</span></button>`
+      + (on ? `<div class="tws" id="${id}"><table><thead><tr>${['Seq', 'Entry', 'Flight', 'Date', 'Status'].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${a.slice(0, 50).map(p => `<tr data-a="stGo" data-k="mcc/p/${esc(p.id)}"><td><a href="#mcc/p/${esc(p.id)}">${amlSeq(p.seq)}</a></td><td>${esc(p.text || 'NIL')}${p.mel || p.ata || p.eq ? `<small>${esc([p.mel ? 'MEL ' + p.mel : p.ata && 'ATA ' + p.ata, p.eq].filter(Boolean).join(' · '))}</small>` : ''}</td><td>${esc(p.cs || '–')}</td><td>${mcWhen(p.at)}</td><td>${mcPill(p)}</td></tr>`).join('')}</tbody></table>${a.length > 50 ? `<button class="btn" data-a="stGo" data-k="mcc/ac/${esc(r)}/pages">More pages of ${esc(r)}</button>` : ''}</div>` : '') + '</div>';
+  }).join('') + '</div>';
+}
 function mcList(t) {
   if (t === 'hil') return mcTable(['Category', 'Due', 'Status'], mcBy('hil').sort((a, b) => (a.due || '9').localeCompare(b.due || '9')).map(p => [p, p.cat || '–', esc(amlDueTxt(p)) + (p.ext ? '<small>Extended</small>' : ''), mcPill(p)]), ['Hold Item List is empty', 'Deferred discrepancies of all aircraft appear here.']);
   if (t === 'hangar') return mcTable(['Status', 'AOG since', 'Expected back', 'Sent by'], mcBy('shop').sort((a, b) => a.inAt - b.inAt).map(p => [p, mcPill(p) + (p.aog?.part ? `<small>${esc(p.aog.part)}</small>` : ''), mcWhen(p.inAt || p.at), p.aog ? `${mcWhen(p.aog.until)}<small${amlLate2(p) ? ' class="bad"' : ''}>${amlLeft(p)}</small>` : `Return to service by MCC<small>${amlLeft(p)}</small>`, esc(p.act?.by || 'MCC')]), ['No aircraft AOG', 'Aircraft sent to troubleshooting appear here. They are unserviceable until MCC returns them to service.']) + `<p>A hard landing comes here by itself from the PIREP, from ${AMLHARD} g.</p>` + mcVaList();
-  if (t === 'pages') { const q = MC.q.trim().toUpperCase(); return `<div class="find"><input id="mcq" type="search" value="${esc(MC.q)}" placeholder="Search registration, flight or text" aria-label="Search AML pages"></div>` + mcTable(['Flight', 'Date', 'Status'], [...amlDb().pages].reverse().filter(p => [p.reg, p.cs, p.text, p.mel].some(v => String(v || '').toUpperCase().includes(q))).slice(0, 200).map(p => [p, esc(p.cs || '–'), mcWhen(p.at), mcPill(p)]), q ? ['No match', 'No page fits this search.'] : ['No AML pages yet', 'Pages signed by pilots appear here.']); }
+  if (t === 'pages') { const q = MC.q.trim().toUpperCase(); return `<div class="find"><input id="mcq" type="search" value="${esc(MC.q)}" placeholder="Search registration, flight or text" aria-label="Search AML pages"></div>` + mcGroups(q); }
   return `<p>Category C and D go to the Hold Item List by themselves. Category A and B, and items that are not in the MEL, are decided here within 24 hours. An item that was found before a flight and permitted by the MEL comes here after that flight. Without a decision the aircraft is AOG.</p>` + mcTable(['Category', 'Reported', 'Time left'], mcBy('review').sort((a, b) => amlDl(a) - amlDl(b)).map(p => [p, p.cat || 'Not in MEL', `${mcWhen(p.at)}<small>${esc([p.cs, p.byId].filter(Boolean).join(' · '))}</small>`, `<span class="pill ${amlDl(p) - Date.now() < 216e5 ? 'bad' : 'warn'}">${amlLeft(p)}</span>`]), ['Nothing to review', 'New category A and B discrepancies appear here.']);
 }
 const mcBox = (id, l, ph = '', max = 20) => `<label class="fd"><span>${l}</span><input id="${id}" placeholder="${ph}" maxlength="${max}" autocomplete="off"></label>`;
@@ -165,6 +175,7 @@ function mcDo(fn, done) {
 }
 const mcVal = id => ($('#' + id)?.value || '').trim();
 const MCC_ACT = {
+  mcGrp: e => { const k = e.dataset.k, y = $('#mcc .stm').scrollTop; if (!MC.grp.delete(k)) MC.grp.add(k); mcc(); $('#mcc .stm').scrollTop = y; [...document.querySelectorAll('#mcc [data-a=mcGrp]')].find(x => x.dataset.k === k)?.focus({ preventScroll: true }); },
   mcAc: e => { location.hash = MC.ac === e.dataset.k ? 'mcc' : 'mcc/ac/' + e.dataset.k; },
   mcView: e => { MC.f.view = e.dataset.k; document.querySelectorAll('[data-a=mcView]').forEach(b => b.setAttribute('aria-pressed', b === e)); mcBoard(); },
   mcDispBy: e => { const k = e.dataset.k; MC.f.disp = MC.f.disp === k ? '' : k; $('[data-mf=disp]').value = MC.f.disp; mcBoard(); $(`[data-a=mcDispBy][data-k=${k}]`)?.focus(); },

@@ -156,7 +156,7 @@ async function bGen() { // the plan in SimBrief, its link to the booking, then b
   let end = false; try { if (sign) w.resizeTo(620, 400); w.location.replace(BK.link(d, sign)); if (!sign) bGo(); for (let n = 1; !w.closed && !end && n < 180; n++) { await wait(1000); if (n > 15 && n % 10 === 0) { last = null; end = await link(); } } if (end) w.close(); } catch (e) { /* the window is gone */ }
   if (!end) { BK.gen = 'look'; bGo(); } for (let n = 0; !end && n < 60 && BK.gen === 'look'; n++) { last = null; end = await link(); if (!end) await wait(n < 5 ? 2000 : 10000); } BK.gen = ''; // a browser can report the window as closed while SimBrief still works in it, so the EFB looks for the plan for ten minutes
   if (last) { d.err = last.why === 'invalid_dispatch_id' ? 'No flight plan for this booking was found in SimBrief. Press Generate flight plan again.' : BK.why(last); return bGo(); }
-  d.ok = 1; BK.keep({ ...d, run: undefined }); toast('SimBrief generate completed'); if (useVa()) loadVa(); else if (H.sb) loadOfp(true); if (RV.book?.done === d) { RV.book = null; rGo({ tab: 'cal', leg: null, open: false }); } rSync();
+  d.ok = 1; BK.keep({ ...d, run: undefined }); toast('SimBrief generate completed'); if (useVa()) loadVa(); else if (H.sb || H.src === 'pdf') loadOfp(true); if (RV.book?.done === d) { RV.book = null; rGo({ tab: 'cal', leg: null, open: false }); } rSync();
 }
 const BOOK_ACT = {
   bOpen: e => { const [id, s] = e.dataset.k.split('|'), r = BK.d.r.find(x => x.id === +id); RV.book = { r, cs: r.cs, std: +s, ...(r.dep ? {} : { etd: '' }) }; RV.book.sta = +s + BK.block(r); RV.book.reg = bF.reg; if (bOne()) RV.book.cl = bF.ac; bStart(RV.book); $('#roster .rone').scrollTop = 0; },
@@ -166,7 +166,7 @@ const BOOK_ACT = {
   bDel: async e => {
     const id = e.dataset.k; if (BK.del) return; BK.del = true; BK.dele = ''; bGo(); let ok = false;
     try { await VA.ask('/bookings/' + encodeURIComponent(id), 'DELETE'); ok = true; } catch (x) { ok = x.status === 404; if (x.status === 403) localStorage.removeItem('ijv-write'); if (!ok) BK.dele = 'Not cancelled: ' + BK.why(x); } BK.del = false; if (!ok) return bGo(); // 404: already gone
-    const m = BK.mine(); delete m[id]; try { localStorage.setItem(BKEY, JSON.stringify(m)); } catch (x) { /* kept two days at most */ } const R = rGet(), out = (R.book || []).filter(b => String(b.id) === id); if (out.length) rPut(rCanx(R, out)); toast('Booking cancelled'); RV.book = null; rGo({ leg: null }); rSync(); if (useVa()) loadVa();
+    const m = BK.mine(); delete m[id]; try { localStorage.setItem(BKEY, JSON.stringify(m)); } catch (x) { /* kept two days at most */ } const R = rGet(), out = (R.book || []).filter(b => String(b.id) === id); if (out.length) rPut(rCanx(R, out)); toast('Booking cancelled'); RV.book = null; rGo({ leg: null }); rSync(); if (useVa()) loadVa(); else if (H.src === 'pdf') loadOfp(true);
   },
   bSeat: () => { RV.book = { seat: 1, to: '' }; rGo({}); },
   bRide: async () => {

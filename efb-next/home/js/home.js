@@ -31,7 +31,7 @@ function flight() {
   const o = H.ofp, join = v => { const m = sameFlight(v, o) ? o : [flown()].find(x => sameFlight(v, x)); return { ...m, ...Object.fromEntries(Object.entries(v).filter(x => x[1])) }; };
   if (useVa()) return !H.va ? null : H.va.next ? { ...join(H.va.next), st: 'Next flight', booked: true } : H.va.last ? { ...join(H.va.last), st: 'Completed' } : null;
   if (H.src === 'pdf' && loaded()) return { ...loaded(), st: 'Next flight' };
-  if (o && !dropped(o)) return { ...o, st: Date.now() < o.sta + 36e5 ? 'Next flight' : 'Completed' };
+  if (H.src !== 'pdf' && o && !dropped(o)) return { ...o, st: Date.now() < o.sta + 36e5 ? 'Next flight' : 'Completed' };
   if (H.va?.next && VA.linked()) return { ...join(H.va.next), st: 'Next flight', booked: true }; // SimBrief has nothing to fly, vAMSYS has (loadOfp)
   const l = flown(); return l && { ...l, st: 'Completed' };
 }
@@ -43,7 +43,7 @@ const packOfp = j => { // the few values of a SimBrief plan that the home page n
   return { key: s(j.params?.request_id) + '/' + n(j.params?.time_generated), callsign: (s(j.atc?.callsign) || s(j.general?.icao_airline) + s(j.general?.flight_number)).toUpperCase(), reg: s(j.aircraft?.reg).replace(/^(PK)(?=\w)/, 'PK-'), std: n(t.sched_out) || n(t.est_out), sta: n(t.sched_in) || n(t.est_in), from: s(j.origin.icao_code), to: s(j.destination.icao_code), fn: s(j.origin.name), tn: s(j.destination.name), fz: z(t.orig_timezone), tz: z(t.dest_timezone) };
 };
 async function loadOfp(quiet) {
-  const u = H.sb; if (H.src === 'va' || H.src === 'pdf') return; if (!u) { H.ofp = null; save(); draw(); return; }
+  const u = H.sb; if (H.src === 'pdf' && VA.linked()) { const v = await VA.load().catch(() => null); if (v && H.src === 'pdf') { H.va = v; save(); draw(); } } if (H.src === 'va' || H.src === 'pdf') return; if (!u) { H.ofp = null; save(); draw(); return; }
   note.sb = 'Loading…'; draw();
   try {
     const r = await fetch('https://www.simbrief.com/api/xml.fetcher.php?json=1&' + (/^\d+$/.test(u) ? 'userid=' : 'username=') + encodeURIComponent(u)), j = await r.json().catch(() => null);
@@ -86,7 +86,7 @@ function clock(name, min, now, here) { // min: minutes ahead of UTC, null = not 
 }
 // Where the pilot is: at the departure aerodrome of the next flight, or where the last flight ended
 // or where a jumpseat has brought the pilot since then (rSeat in roster.js)
-function place(f) { const s = f?.st !== 'Next flight' && (rGet().seat || []).at(-1), c = s && !(f?.std > s.std) ? [rAp(s.to).c, rAp(s.to).n] : f && (f.st === 'Completed' ? [f.to, f.tn, f.tz] : [f.from, f.fn, f.fz]); $('#loc').hidden = !c?.[0]; if (c?.[0]) $('#loc em').textContent = (CITIES[c[0]] || c[1] || '') + ' · ' + c[0]; return c || []; }
+function place(f) { const s = f?.st !== 'Next flight' && (rGet().seat || []).at(-1), c = s && !(f?.std > s.std) ? [rAp(s.to).c, rAp(s.to).n] : f && (f.st === 'Completed' ? [f.to, f.tn, f.tz] : [f.from, f.fn, f.fz]); for (const e of document.querySelectorAll('.status .loc')) { e.hidden = !c?.[0]; if (c?.[0]) e.querySelector('em').textContent = (CITIES[c[0]] || c[1] || '') + ' · ' + c[0]; } return c || []; }
 // Icons at the top right: signal (quality of the connection), Wi-Fi and battery of the device. A browser that does not tell the battery (Safari, Firefox) shows none.
 let batt = null;
 function device() {
@@ -95,24 +95,29 @@ function device() {
   const h = `<svg class="sg" viewBox="0 0 20 14" role="img" aria-label="${on ? `Signal ${q} of 4` : 'No signal'}"><title>${net}</title>${[0, 1, 2, 3].map(i => `<rect x="${i * 5}" y="${9 - i * 3}" width="3.600" height="${5 + i * 3}" rx="1"${i < q ? '' : ' class="d"'}/>`).join('')}</svg>`
     + (cell ? '' : `<svg class="wf${on ? '' : ' d'}" viewBox="0 0 20 14" role="img" aria-label="${net}"><title>${net}</title><path d="M1.300 4.700a12.600 12.600 0 0117.400 0M4.300 7.900a8.300 8.300 0 0111.400 0"/><path class="f" d="M10 13.600l-3-3.100a4.300 4.300 0 016 0z"/>${on ? '' : '<path class="x" d="M3 1l14 12"/>'}</svg>`)
     + (batt ? `<svg class="bt${batt.charging ? ' ch' : lv <= 20 ? ' lo' : ''}" viewBox="0 0 29 14" role="img" aria-label="${bt}"><title>${bt}</title><rect class="o" x=".7" y=".7" width="24.600" height="12.600" rx="3.800"/><rect class="l" x="2.600" y="2.600" width="${Math.max(1.5, 20.8 * lv / 100).toFixed(1)}" height="8.800" rx="2.200"/><path d="M26.600 4.800c1.200.4 1.900 1.200 1.900 2.200s-.7 1.800-1.900 2.200z"/>${batt.charging ? '<path class="z" d="M14.300 1.800L9 7.700h3.200l-.9 4.500 5.300-5.900h-3.200z"/>' : ''}</svg>` : '');
-  const e = $('#net'); if (e.dataset.h !== h) { e.dataset.h = h; e.innerHTML = h; }
+  for (const e of document.querySelectorAll('.status .net')) if (e.dataset.h !== h) { e.dataset.h = h; e.innerHTML = h; }
 }
 navigator.getBattery?.().then(b => { batt = b; device(); for (const x of ['levelchange', 'chargingchange']) b.addEventListener(x, device); }).catch(() => {});
 navigator.connection?.addEventListener?.('change', device);
+// The status bar of the home screen, also on top of the Crew Roster (user, 2026-12-30); tick fills every bar on the page
+const statusBar = () => `<div class="status">${document.querySelector('#home .status').innerHTML.replace(/<img[^>]*>/, '')}</div>`;
+let nextUp = null; // flight of the roster that the widget shows
 function tick() {
   const now = Date.now(), f = flight(), zone = (icao, z) => { if (z != null) return z; const n = icao && zoneOf(icao); return n ? zoneMin(n, now) : null; };
   const c = place(f), here = zone(c[0], c[2]) ?? -new Date(now).getTimezoneOffset(); // without a flight: the time of the device
-  $('#lt').textContent = new Date(now + here * 6e4).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }); $('#zt').textContent = hm(now) + 'Z'; device();
-  const ck = [['UTC', 0], ['Jakarta', 420], [f?.from ? CITIES[f.from] || f.fn || f.from : 'Departure', zone(f?.from, f?.fz)], [f?.to ? CITIES[f.to] || f.tn || f.to : 'Destination', zone(f?.to, f?.tz)]]; // UTC and Jakarta always, each city once (user, 2026-12-27)
+  const put = (q, t) => { for (const e of document.querySelectorAll(q)) e.textContent = t; }; put('.status .lt', new Date(now + here * 6e4).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })); put('.status .zt', hm(now) + 'Z'); device();
+  const n = nextUp, w = n ? { from: rAp(n.from).c, fn: rAp(n.from).n, to: rAp(n.to).c, tn: rAp(n.to).n } : f; // the clocks follow the flight of the widget
+  const ck = [['UTC', 0], ['Jakarta', 420], [w?.from ? CITIES[w.from] || w.fn || w.from : 'Departure', zone(w?.from, w?.fz)], [w?.to ? CITIES[w.to] || w.tn || w.to : 'Destination', zone(w?.to, w?.tz)]]; // UTC and Jakarta always, each city once (user, 2026-12-27)
   $('#clocks').innerHTML = ck.filter((c, i) => ck.findIndex(x => x[0] === c[0]) === i).map(([n, m]) => clock(n, m, now, here)).join('');
 }
 const JETSVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12c0-1-1-1.700-2.200-1.700H15L10 3H8l2.300 7.300H5.500L3.800 8H2.300l1 4-1 4h1.500l1.700-2.300h4.800L8 21h2l5-7.300h4.800C21 13.700 22 13 22 12z"/></svg>';
-function empty() { // nothing to fly: signed in, and neither a booking nor a plan; a completed flight stays for 12 hours (user, 2026-12-27)
-  const f = flight(); return H.src !== 'pdf' && (!f || f.st === 'Completed' && f.sta < Date.now() - 432e5) && (useVa() ? note.va === 'Signed in' : !!H.sb && !!H.ofp);
+function empty() { // nothing to fly, neither a booking nor a plan: the widget shows the next flight of the roster at once (user, 2026-12-30); without a roster a completed flight stays for 12 hours
+  const f = flight(), pdf = H.src === 'pdf'; if (f && f.st !== 'Completed' || !(useVa() ? H.va : pdf || H.sb && H.ofp)) return false;
+  return !!rostered() || !pdf && (!f || f.sta < Date.now() - 432e5);
 }
 function widget() {
-  const f = flight(), b = $('#flt'); if (empty()) {
-    const l = rostered(), a = x => rAp(x).c || x; b.innerHTML = `<div class="r"><span>${l ? 'Next on your roster' : 'Next flight'}</span><span>${H.va ? 'Not booked' : ''}</span></div>` + (l ? `<div class="rt"><b>${esc(a(l.from))}</b>${JETSVG}<b>${esc(a(l.to))}</b></div><div class="r nm" style="text-transform:none"><span>Tap to book it in Crew Roster</span></div><div class="r tm"><div><span>Departure · ${day(l.std)}</span><b>${zt(l.std)}</b></div><div><span>Flight</span><b>GA${esc(l.no)}</b></div><div><span>Arrival</span><b>${zt(l.sta)}</b></div></div>` : '<div class="e"><b>No flight booked</b><span>Tap to book one in Crew Roster</span></div>'); return;
+  const f = flight(), b = $('#flt'); nextUp = null; if (empty()) {
+    const l = nextUp = rostered(), a = x => rAp(x).c || x; b.innerHTML = `<div class="r"><span>${l ? 'Next on your roster' : 'Next flight'}</span><span>${H.va ? 'Not booked' : ''}</span></div>` + (l ? `<div class="rt"><b>${esc(a(l.from))}</b>${JETSVG}<b>${esc(a(l.to))}</b></div><div class="r nm" style="text-transform:none"><span>Tap to book it in Crew Roster</span></div><div class="r tm"><div><span>Departure · ${day(l.std)}</span><b>${zt(l.std)}</b></div><div><span>Flight</span><b>GA${esc(l.no)}</b></div><div><span>Arrival</span><b>${zt(l.sta)}</b></div></div>` : '<div class="e"><b>No flight booked</b><span>Tap to book one in Crew Roster</span></div>'); return;
   }
   if (!f) { b.innerHTML = `<div class="r"><span>Next flight</span><span>${esc(H.code)}</span></div><div class="e"><b>No flight loaded</b><span>${useVa() ? note.va === 'Signed in' ? 'No booking in vAMSYS' : esc(note.va || 'Tap to load your booking') : H.src === 'pdf' ? 'Tap to load your OFP PDF in vGIA' : H.sb ? esc(note.sb || 'Tap to load your SimBrief plan') : 'Tap to enter your SimBrief username'}</span></div>`; return; }
   const sec = f.block || (f.std && f.sta > f.std ? (f.sta - f.std) / 1000 : 0), m = Math.round(sec / 60);
@@ -141,7 +146,7 @@ function apps() { // key, name, colours, drawing or logo, link or action
 // Staff icons: only pilots on the staff list see them (occ.js)
 const staffApps = () => isStaff() ? [{ t: 'OCC', n: 'Operational Control Center', c: ['#5a72cf', '#2b3b80'], g: G.occ, a: 'occ' }, { t: 'MCC', n: 'Maintenance Control Center', c: ['#001233', '#001233'], g: G.mcc, a: 'mcc', bd: mcBy('review').length }, { t: 'FOQA', n: 'Flight Operations Quality Assurance', c: ['#ffffff', '#ffffff'], g: G.safety, a: 'safety', bd: (SF.n || 0) + (SF.an || 0) }] : [];
 const appBtn = x => { const s = `<i style="background:linear-gradient(160deg,${x.c[0]},${x.c[1]})">${x.logo || (x.w ? `<em>${esc(x.w)}</em>` : `<svg viewBox="0 0 100 100" aria-hidden="true">${x.g}</svg>`)}</i>${x.bd ? `<span class="bdg mcn" aria-label="${x.bd} to review">${x.bd}</span>` : ''}<span>${esc(x.t)}</span>`; return x.href ? `<a class="app" href="${x.href}"${x.out ? ' target="_blank" rel="noopener" aria-label="Charts, opens Navigraph Charts"' : ''}>${s}</a>` : `<button class="app${x.soon ? ' soon' : ''}" data-a="${x.a || 'soon'}" data-n="${esc(x.soon || '')}"${x.n ? ` title="${x.n}"` : ''}>${s}</button>`; };
-function draw() { tick(); widget(); $('#apps').innerHTML = apps().map(appBtn).join(''); const st = staffApps(); $('#staff').innerHTML = '<p class="stl">Staff only</p>' + st.map(appBtn).join(''); $('#staff').hidden = !st.length; txShow(); if (!$('#settings').hidden) state(); }
+function draw() { widget(); tick(); $('#apps').innerHTML = apps().map(appBtn).join(''); const st = staffApps(); $('#staff').innerHTML = '<p class="stl">Staff only</p>' + st.map(appBtn).join(''); $('#staff').hidden = !st.length; txShow(); if (!$('#settings').hidden) state(); }
 
 // ---- settings ----
 const act = { ...STAFF_ACT, ...CDB_ACT, ...CN_ACT, ...MCC_ACT, ...SF_ACT, ...LN_ACT, ...ROSTER_ACT };
@@ -260,6 +265,6 @@ SYNC.load = () => { const old = H.src + H.sb; Object.assign(H, read(HKEY)); them
   }
   if (H.how === 'va' && signedIn(H) && !H.src) await SYNC.first(); // the last choice of the pilot, also from another device
   askLogin(err); $('#login').hidden = true; show(location.hash.slice(1)); acSync(); AMLNET.run(); setInterval(tick, 10000);
-  const again = () => { if (!signedIn(H)) { if (H.how) signOut(ENDED); return; } checkId(); if (useVa()) loadVa(); else if (H.src && H.sb) loadOfp(true); }; again(); let at = Date.now(); setInterval(() => { if (!document.hidden) { at = Date.now(); again(); } }, 3e5);
+  const again = () => { if (!signedIn(H)) { if (H.how) signOut(ENDED); return; } checkId(); if (useVa()) loadVa(); else if (H.src && (H.sb || H.src === 'pdf')) loadOfp(true); }; again(); let at = Date.now(); setInterval(() => { if (!document.hidden) { at = Date.now(); again(); } }, 3e5);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - at > 15000) { at = Date.now(); again(); } }); // a plan may have been made in another tab
 })();
