@@ -39,11 +39,18 @@ const BK = {
     const p = i => AIRPORTS.find(a => a.icao === i), xw = FLEET[type]?.xw?.Wet || 25, l = d.altn.slice(0, 8), t = await Promise.all([to, ...l.map(x => x.i)].map(BK.taf)), dest = alLook(p(to), t[0], sta, false, xw), list = l.map((x, i) => ({ ...x, look: alLook(p(x.i), t[i + 1], sta + ((x.nm || 200) / 400 * 60 + 10) * 6e4, true, xw) }));
     return { dest, list, ...(d.gov?.altn ? { a: d.gov.altn, b: '' } : alPick(dest, list)) };
   },
-  // Load of a booking, new for every flight (user, 2026-12-27). Regular: with a chance of 60 % inside the range of the company OFPs, otherwise outside of it, within the seats and the payload of the aircraft. To and from Jeddah and Madinah: 95 to 100 % of the seats (umrah). Positioning and delivery: crew only
-  load(kind, l, umrah, rnd = Math.random) {
+  // Busy days (user, 2026-12-30): lowest and highest share of the seats. The feasts come from the calendars of the browser, so no list has to be kept; Idul Fitri can be a day away from the Indonesian date
+  season(t) {
+    const day = n => new Date(t + 7 * 36e5 + n * 864e5), md = day(0).toISOString().slice(5, 10), near = (cal, m, d, before, after) => { // the feast is at most so many days ahead or behind
+      try { const f = new Intl.DateTimeFormat('en-u-ca-' + cal, { month: 'numeric', day: 'numeric', timeZone: 'UTC' }); for (let n = -after; n <= before; n++) { const p = f.formatToParts(day(n)), g = k => p.find(x => x.type === k)?.value; if (g('month') === String(m) && +g('day') === d) return true; } } catch (e) { /* calendar not known: a normal day */ } return false; };
+    if (md >= '12-18' || md <= '01-05') return ['Year end', .92, 1]; if (near('islamic-umalqura', 10, 1, 10, 14)) return ['Idul Fitri', .92, 1]; if (near('chinese', 1, 1, 5, 5)) return ['Lunar New Year', .9, 1];
+    if (near('islamic-umalqura', 12, 10, 4, 4)) return ['Idul Adha', .85, .98]; return md >= '06-15' && md <= '07-15' ? ['School holidays', .85, .98] : null;
+  },
+  // Load of a booking, new for every flight, within the seats and the payload of the aircraft. Busy days and umrah (95 to 100 %) have their own range. Other days: the more company OFPs the route has, the more often its own range, otherwise the spread of all OFPs of the type (l.q, values at 0, 10, 25, 50, 75, 90 and 100 %). Positioning and delivery: crew only
+  load(kind, l, umrah, at, rnd = Math.random) {
     if (kind) return { pax: 0, cargo: 0 }; if (!l) return { pax: null, cargo: null }; // seats not known: by vAMSYS
-    const inside = rnd() < .6, pick = (lo, hi, min, max) => { const a = Math.max(0, lo - min), b = Math.max(0, max - hi); if (inside || a + b <= 0) return lo + rnd() * (hi - lo); const x = rnd() * (a + b); return x < a ? min + x : hi + x - a; };
-    let pax = Math.min(l.seats, Math.round((umrah ? .95 + rnd() * .05 : pick(...l.lf, .2, 1)) * l.seats)); if (l.max) pax = Math.min(pax, Math.floor(l.max / l.kg)); const cargo = pick(...l.cgo, 0, l.cgo[1] * 1.5); return { pax, cargo: Math.floor(Math.min(cargo, l.max ? l.max - pax * l.kg : cargo) / 10) * 10 };
+    const P = [0, .1, .25, .5, .75, .9, 1], own = rnd() < (l.n || 0) / ((l.n || 0) + 2), between = (lo, hi) => lo + rnd() * (hi - lo), pick = (r, q) => { if (own || !q) return between(...r); const x = rnd(), i = Math.max(1, P.findIndex(p => x <= p)); return q[i - 1] + (x - P[i - 1]) / (P[i] - P[i - 1]) * (q[i] - q[i - 1]); }, s = BK.season(at);
+    let pax = Math.min(l.seats, Math.round((umrah ? between(.95, 1) : s ? between(s[1], s[2]) : pick(l.lf, l.q?.lf)) * l.seats)); if (l.max) pax = Math.min(pax, Math.floor(l.max / l.kg)); const cargo = pick(l.cgo, l.q?.cgo); return { pax, cargo: Math.floor(Math.min(cargo, l.max ? l.max - pax * l.kg : cargo) / 10) * 10 };
   },
   umrah: r => [r.from, r.to].some(i => /^OE(JN|MA)$/.test(i)),
   // Flight type: a wide-body from Surabaya or Palembang to Jakarta or Solo flies to or from an umrah flight, so it is a positioning flight until the pilot chooses another type (user, 2026-12-27)
@@ -169,7 +176,7 @@ const BOOK_ACT = {
   bAllow: () => { const { r, cs, day, etd, ai, net, kind, std, sta, seat, to } = RV.book; sessionStorage.setItem('ijv-book', JSON.stringify({ r, cs, day, etd, ai, net, kind, std, sta, seat, to })); VA.login(seat ? 'seat' : 'write').catch(() => { RV.book.err = 'The page of vAMSYS could not be opened.'; bGo(); }); },
   bSend: async () => {
     const b = RV.book, std = bStd(b), a = b.acs.find(x => x.id === b.ai), no = t => { b.err = t; b.busy = false; bGo(); }; if (b.busy) return; if (!std) return no('Enter the date and the ETD as HHMM.'); if (std < Date.now() - 36e5) return no('The ETD is in the past. Choose another date or time.');
-    b.err = ''; b.busy = true; bGo(); await bPlan(); const kind = BK.kind(b), gov = b.d?.gov; if (!b.d && govOf(a.reg, b.cs || b.r.cs)) return no('The data of this flight could not be read. Try again.'); const w = gov ? { pax: 0, cargo: gov.pld } : await BK.rtow(b, a, BK.load(kind, b.d?.load, BK.umrah(b.r))); // alternates and load belong to the booking
+    b.err = ''; b.busy = true; bGo(); await bPlan(); const kind = BK.kind(b), gov = b.d?.gov; if (!b.d && govOf(a.reg, b.cs || b.r.cs)) return no('The data of this flight could not be read. Try again.'); const w = gov ? { pax: 0, cargo: gov.pld } : await BK.rtow(b, a, BK.load(kind, b.d?.load, BK.umrah(b.r), std)); // alternates and load belong to the booking
     try {
       const j = await BK.book({ r: b.r, ac: a, std, cs: b.cs, pax: w.pax, cargo: w.cargo, net: b.net, route: b.d?.route?.r });
       b.done = { id: j.id, r: b.r, cs: j.callsign || b.r.cs, reg: a.reg, std, block: b.sta0, len: b.len, gov: gov ? 1 : 0, route: b.d?.route?.r || '', kind, rt: w.rt || 0, pax: w.pax ?? j.passengers ?? null, cargo: w.cargo ?? j.cargo ?? null, a: b.a || '', b: b.b || '', sb: w.sb || b.d?.sb || { type: a.type, orig: b.r.from, dest: b.r.to, units: 'KGS' } }; BK.keep(b.done); b.busy = false; toast('Flight booked in vAMSYS'); rGo({}); rSync(); if (useVa()) loadVa();
