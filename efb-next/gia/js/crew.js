@@ -21,9 +21,15 @@ function genCrew(f, seed) {
 // Pilots (OM Part A 5.4.2 and 7.2; user, 2026-12-27): two up to 9 h of block time, three up to 12 h, four above that. Wide-body flights to and from the Middle East always have three or more. At least two Captains in an augmented crew.
 const pilNo = f => { const h = (f.sta - f.std) / 36e5; return govOf(f.reg, f.callsign) === '1' ? 4 /* GIA1 always (user, 2026-12-27) */ : !['B77W', 'A332', 'A333', 'A339', 'A345'].includes(f.type) ? 2 : h > 12 ? 4 : h > 9 || [f.o.from.icao, f.o.to.icao].some(x => /^O[^AP]/.test(x)) ? 3 : 2; };
 const crewNo = f => 2 + crewOf(f).rp.length + crewOf(f).fa.length; // everybody on duty, for the persons on board
-// The crew is drawn once per flight and stays with it. A new aircraft type changes the number of flight attendants.
+// The flight before this one, when the pilot goes on with it (user, 2026-12-30): the last earlier flight, it ends where this one starts, at most 4 h on the ground (a longer stop is a new duty), and the same type
+function prevLeg(f) {
+  const p = Object.values(S.flights).filter(x => x !== f && x.id !== f.id && x.std < f.std).sort((a, b) => b.std - a.std)[0], gap = p && f.std - (p.t?.in || p.sta), b7 = t => t === 'B738' || t === 'B38M';
+  return p && p.o.to.icao === f.o.from.icao && gap < 4 * 36e5 && gap > -4 * 36e5 && (p.type === f.type || b7(p.type) && b7(f.type)) ? p : null;
+}
+// The crew is drawn once per flight and stays with it; a flight that goes on takes over the crew of the flight before, once, until the load sheet or the flight is signed. A new aircraft type changes the number of flight attendants.
 function crewOf(f) {
   if (!f.crew) { f.crew = genCrew(f, f.id); if (f.fo) f.crew.fo.name = f.fo; if (f.fa) f.crew.fa[0].name = f.fa; delete f.fo; delete f.fa; }
+  if (!f.sign && !f.ls?.sign && !f.t.out && !f.closed) { const p = prevLeg(f); if (p && f.crew.leg !== p.id) { const { cp, fo, fa, rp } = JSON.parse(JSON.stringify(crewOf(p))); Object.assign(f.crew, { cp, fo, fa, rp, leg: p.id }); } }
   f.crew.dx ||= genCrew(f, f.id).dx;
   if (f.crew.type !== f.type) { const old = f.crew.fa; f.crew.fa = genCrew(f, f.id).fa.map((x, i) => old[i] || x); f.crew.type = f.type; }
   if (!f.crew.rp || !f.sign && !f.ls?.sign && !f.t.out && !f.closed) { // relief pilots; no change once the load sheet or the flight is signed
@@ -48,4 +54,4 @@ function dhOf(f) {
   l.sort((a, b) => ['CPT', 'FO', 'FA'].indexOf(a.rank) - ['CPT', 'FO', 'FA'].indexOf(b.rank)); c.dhk = k; return c.dh = l;
 }
 const cptOf = f => [f.cpt, f.o.cpt, S.set.name].find(n => /\p{L}/u.test(n || '')) || ''; // a SimBrief profile without a name can send dots only
-act.newCrew = () => { const f = F(); f.crew = genCrew(f, uid()); save(); render(); toast('New names generated'); };
+act.newCrew = () => { const f = F(); f.crew = { ...genCrew(f, uid()), leg: prevLeg(f)?.id }; save(); render(); toast('New names generated'); };

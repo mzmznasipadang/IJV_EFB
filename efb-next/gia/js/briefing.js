@@ -31,8 +31,11 @@ const STANDS = 'AAP AMQ BDJ BDO BIK BKS BMU BPN BTH BTJ BWX CGK DHX DJB DJJ DPS 
 const stKey = (f, k) => `${f.callsign} ${(k === 'dep' ? f.o.from : f.o.to).iata || ''}`, stOf = (f, k) => f.stand?.[k]?.for === stKey(f, k) ? f.stand[k] : null;
 async function standLoad(f, again) { // again = the pilot has imported the same plan once more
   const flt = f?.callsign.match(/^GIA0*(\d{1,4})$/)?.[1]; if (!HOME || !flt || f.closed) return; let ch = false;
+  if (!f.t.out) { // same aircraft as on the flight before: it still stands where it was parked (user, 2026-12-30)
+    const p = prevLeg(f), s = p && p.reg === f.reg && stOf(p, 'arr')?.s, d = stOf(f, 'dep'); if (s ? d?.s !== s || !d.leg : d?.leg) { f.stand = { ...f.stand, dep: s ? { s, for: stKey(f, 'dep'), gen: f.o.gen, leg: 1 } : null }; save(); ch = true; }
+  }
   for (const k of ['dep', 'arr']) {
-    const id = f.id + stKey(f, k) + f.o.gen, a = k === 'dep', ap = (a ? f.o.from : f.o.to).iata, old = stOf(f, k); if (!STANDS.includes(ap) || !again && (old?.gen === f.o.gen || Date.now() - (ST[id] || 0) < 12e4)) continue;
+    const id = f.id + stKey(f, k) + f.o.gen, a = k === 'dep', ap = (a ? f.o.from : f.o.to).iata, old = stOf(f, k); if (!STANDS.includes(ap) || old?.leg || !again && (old?.gen === f.o.gen || Date.now() - (ST[id] || 0) < 12e4)) continue;
     ST[id] = Date.now();
     try {
       const key = typeof VA !== 'undefined' && VA.linked() ? await VA.key() : '', r = await fetch(`${HOME}api/stand?dir=${a ? 'departure' : 'arrival'}&ap=${ap}&flt=${flt}&via=${((a ? f.o.to : f.o.from).iata || '').toUpperCase()}`, { cache: 'no-store', headers: key ? { Authorization: 'Bearer ' + key } : {} }), j = r.ok ? await r.json() : null;
