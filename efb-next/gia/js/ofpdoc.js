@@ -167,7 +167,7 @@ function fplSrc(f) {
   return s;
 }
 // ATC flight plan as filed by the company: without RVR/, RMK/TCAS and the names of SID and STAR, with item 19, lines wrapped again
-const FPL19 = { A345: 'J/LF A/RED WHITE', B738: 'J/LFU D/4 224 YELLOW A/BLUE WHITE', B38M: 'J/LFU A/BLUE WHITE', A339: 'J/LF D/8 470 GREY A/WHITE', A333: 'J/LF D/8 470 GREY A/WHITE', B77W: 'J/LF D/8 502 GREY A/BLUE WHITE' };
+const FPL19 = { A345: 'J/LF A/RED WHITE', B738: 'J/LFU D/4 224 YELLOW A/BLUE WHITE', B38M: 'J/LFU A/BLUE WHITE', A339: 'J/LF D/8 470 GREY A/WHITE', A333: 'J/LF D/8 470 GREY A/WHITE', A332: 'J/LF D/6 370 GREY A/BLUE WHITE', B77W: 'J/LF D/8 502 GREY A/BLUE WHITE' };
 function fplLines(s, type, endur, cap) {
   if (FPL19[type] && !/\bE\/\d{4}/.test(s) && endur) s = s.replace(/\s*\)\s*$/, ` E/${hhmm(endur)} P/TBN R/UVE S/M ${FPL19[type]}${cap ? ' C/' + cap : ''})`);
   if (!/\bORGN\//.test(s)) s = s.replace(/(\bOPR\/GIA)\b/, '$1 ORGN/WIIIGIAX');

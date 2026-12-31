@@ -5,6 +5,7 @@ const CI_TYPE = [
   ['B738', 'CI', 12, 14, 13, 'All routes, 57 OFPs since September 2026. Until May 2026 the airline used 18 to 28.'],
   ['B38M', 'CI', 14, 21, 14, 'December 2026: 14. One OFP of November 2025 had 21.'],
   ['A333', 'CI', 13, 22, 17, 'Ten aircraft in September and December 2026. Shanghai in March 2026: 35 to 37.'],
+  ['A332', 'CI', 17, 26, 17, 'Two OFPs of PK-GPM on 31 December 2026.'],
   ['B77W', 'CI', 17, 37, 22, 'Depends on the route, see below. Three routes in 2025 had 44 to 46.'],
   ['A339', 'M82', '', '', '', 'Fixed Mach 0.82, no cost index.'],
   ['A345', 'M82', '', '', '', 'Fixed Mach 0.82, no cost index.']

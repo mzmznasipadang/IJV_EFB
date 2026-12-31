@@ -2281,6 +2281,33 @@
    "sy": 153,
    "msn": "41335",
    "tab": "YS536"
+  },
+  {
+   "airline": "GIA",
+   "status": "Active",
+   "biasOn": "2026-12-31",
+   "wake": "H",
+   "xpdr": "LB1D1",
+   "type": "A332",
+   "name": "Airbus A330-243",
+   "eng": "Trent 772B-60",
+   "mzfw": 170000,
+   "mtow": 233000,
+   "mlw": 182000,
+   "clb": "250/300/80",
+   "crz": "CI",
+   "des": "80/300/250",
+   "eq": "SDE2E3FGHIJ2J4M1RWXYZ",
+   "pbn": "A1B1D1L1O1S2C1",
+   "reg": "PK-GPM",
+   "msn": "1214",
+   "hex": "8A026D",
+   "selcal": "AL-DP",
+   "dow": 122522,
+   "bias": 1.7,
+   "ci": 17,
+   "etops": 180,
+   "rmk": "DOW = EZFW minus payload in one OFP of 31 Dec 2026. MTOW from the weight variant, to be confirmed. FPL item 18: NAV/RNP2, PER/C."
   }
  ]
 }

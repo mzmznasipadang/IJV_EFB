@@ -190,7 +190,7 @@ async function vaNew(env, reg) {
 // Data of OCC as SimBrief override of the aircraft (user, 2026-12-26). now = values in vAMSYS, next = those of OCC (empty fields are left out), body = what is sent: the overrides as they are there with next put in.
 // Cost index: that of the aircraft, otherwise the plan value of the type (CI_TYPE in js/costindex.js). The taxi fuel goes by aerodrome, see TAXI.
 const pbnOf = p => String(p).toUpperCase().replace(/^\s*PBN\/?/, '').replace(/[^A-Z0-9]/g, ''); // codes only: SimBrief writes PBN/ itself, with ours it printed PBN/PBNA1B1 (user, 2026-12-27)
-const CIPLAN = { B738: 13, B38M: 14, A333: 17, B77W: 22 };
+const CIPLAN = { B738: 13, B38M: 14, A332: 17, A333: 17, B77W: 22 };
 async function vaSb(env, path, a, only) { // only = send just these values
   const v = (await opsGet(env, path + '?weight_unit=kg')).data, o = v.simbrief_overrides || {}; if (o.weight_unit && o.weight_unit !== 'kg') throw new Error('unit');
   const all = { ...o, acdata: { ...o.acdata }, dispatch: { ...o.dispatch } }, body = {}, now = {}, next = {}, code = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
