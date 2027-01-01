@@ -110,10 +110,10 @@ function pdfNav(lines, gen, firs) { // briefing inside the NAVBLUE package: META
   const near = t => { const d = [-1, 0, 1].map(k => Date.UTC(Y, new Date(gen).getUTCMonth() + k, +t.slice(0, 2), +t.slice(2, 4), +t.slice(4))).sort((a, b) => Math.abs(a - gen) - Math.abs(b - gen))[0]; return iso(d).replace(/-/g, '').slice(2) + t.slice(2); };
   let n = null, rep = null, enr = 0, cur = firs[0] || ''; const isFir = new Set([...firs, ...lines.flatMap(l => l.match(/^([A-Z]{4}) SIGMET /)?.[1] || l.match(/^[A-Z].{24}([A-Z]{4}) +\d+ +\d+ +[\d.]+ +[A-Z]{3} /)?.[1] || [])]);
   for (const l of lines) {
-    const w = l.match(/^(METAR|SPECI|TAF) +([A-Z]{4}) +(.*)/), s = l.match(/^([A-Z]{4}) (SIGMET \S+) VALID (\d{6})\/(\d{6})/), h = l.match(/^-\s+([A-Z]{4})\s+(?:[A-Z]{4} )?([A-Z]{1,2}\d{1,4}\/(\d\d))\s+(\d\d[A-Z]{3}\d{4})-(\d\d[A-Z]{3}\d{4}|PERM|UFN)(?: (\d{4}))?( EST)?/);
+    const w = l.match(/^(METAR|SPECI|TAF) +([A-Z]{4}) +(.*)/), s = l.match(/^([A-Z]{4}) (SIGMET \S+) VALID (\d{6})\/(\d{6})/), h = l.match(/^-\s+([A-Z]{4})\s+(?:[A-Z]{4} )*([A-Z]{1,2}\d{1,4}\/(\d\d))(?: \([\d\/]+\))?\s+(\d\d[A-Z]{3}\d{4})(?: (\d{4}))?-(\d\d[A-Z]{3}\d{4}|PERM|UFN)(?: (\d{4}))?( EST)?/);
     if (w) { end(n); n = null; rep = wx[w[2]] ||= {}; rep.k = w[1] === 'TAF' ? 'taf' : 'metar'; rep[rep.k] = (rep.k === 'taf' ? 'TAF ' : '') + w[2] + ' ' + w[3]; }
     else if (s) { end(n); rep = null; enr = 1; cur = s[1]; (fir[cur] ||= []).push(n = { id: s[2], from: near(s[3]), to: near(s[4]), body: [l], sig: 1 }); }
-    else if (h) { end(n); rep = null; if (enr && isFir.has(h[1])) cur = h[1]; const to = enr ? fir[cur || h[1]] ||= [] : apt[h[1]] ||= []; to.push(n = { id: h[2], at: h[1], from: day(h[4], 2000 + +h[3]), to: h[5].length < 5 ? 'PERM' : day(h[5], h[6] || Y) + (h[7] || ''), body: [] }); }
+    else if (h) { end(n); rep = null; if (enr && isFir.has(h[1])) cur = h[1]; const to = enr ? fir[cur || h[1]] ||= [] : apt[h[1]] ||= []; to.push(n = { id: h[2], at: h[1], from: day(h[4], h[5] || 2000 + +h[3]), to: h[6].length < 5 ? 'PERM' : day(h[6], h[7] || 2000 + +h[3]) + (h[8] || ''), body: [] }); }
     else if (/^\s+\S/.test(l) || n?.sig && l === '-') { const t = l.trim().replace(/\s+/g, ' '); if (n) n.body.push(t); else if (rep) rep[rep.k] += ' ' + t; }
     else if (l.trim()) { end(n); n = rep = null; if (/^NO (SIGMET|AIRMET|PIREP) REPORTS/.test(l)) enr = 1; }
   }

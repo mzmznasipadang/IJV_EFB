@@ -693,3 +693,11 @@ test('named runway intersections: known aerodromes and runway ends, enough runwa
   const db = new Map((await list('rwydb.js')).map(l => l.split('|')).map(q => [q[0], new Map(q.at(-1).split(';').flatMap(r => { const [a, b, len] = r.split(','); return [[a, +len], [b, +len]]; }))])), own = (await list('rwydata.js')).filter(l => /[A-Z]\w*\/\d/.test(l)).map(l => l.slice(0, 4)), l = await list('rwyix.js');
   assert.ok(l.length > 70); for (const q of l) { const [icao, r] = q.split('|'); assert.ok(!own.includes(icao), icao); for (const e of r.split(';')) { const [id, ix] = e.split(','); for (const v of ix.split('+')) { assert.match(v, /^[A-Z]{1,3}\d{0,2}[A-Z]?\/\d+$/); assert.ok(db.get(icao).get(id) - v.split('/')[1] >= 1300, q); } } }
 });
+test('NOTAMs of the company OFP: year at the start, American numbers, several FIRs', () => {
+  const s = readFileSync(new URL('./gia/js/ofppdf.js', import.meta.url), 'utf8'), c = createContext({ act: {}, p2: n => String(n).padStart(2, '0'), iso: d => new Date(d).toISOString().slice(0, 10) });
+  runInContext(s.slice(0, s.indexOf('function parseOfp(')) + ';globalThis.run = pdfNav;', c);
+  const r = c.run(['-  WIII  A0001/26 01JAN1600 2027-20JAN2330 2027', '    RWY CLSD', '-  WIII  A0002/27 01JAN1014-01JAN1400', '    TWY CLSD', '-  PHNL  A0003/26 (12/007) 14DEC2228-16JUN0300 2027', '    TEST', '-  WIII  A0004/23 07SEP0000-PERM', '    TEST',
+    'NO SIGMET REPORTS', '-  WIIF  WAAF WSJC A0005/26 29OCT0000-21JAN2359 2027', '    TEST'], Date.UTC(2026, 11, 31, 20), ['WIIF']);
+  assert.equal(r.apt.WIII.map(n => [n.id, n.from, n.to].join()).join(' '), 'A0001/26,2701011600,2701202330 A0002/27,2701011014,2701011400 A0004/23,2309070000,PERM');
+  assert.equal(r.apt.PHNL[0].to, '2706160300'); assert.equal(r.firs.WIIF[0].id, 'A0005/26');
+});
