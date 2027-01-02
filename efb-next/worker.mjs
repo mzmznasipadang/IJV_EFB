@@ -296,7 +296,7 @@ async function routeVals(req, env) {
     if (req.method === 'POST') {
       if (!write) return stop(503, 'read only'); const b = await req.json().catch(() => null), n = b?.next, put = {}, id = +b?.id;
       if (!Number.isInteger(id) || id < 1 || !b.now || !n || n.route !== undefined && !/^[A-Z0-9 \/+]{2,1500}$/.test(n.route) || n.ci !== undefined && !/^\d{1,3}$/.test(n.ci)) return stop(400, 'bad request'); if (n.route !== undefined) put.route = n.route; if (n.ci !== undefined) put.cost_index = n.ci; if (!Object.keys(put).length) return stop(400, 'bad request');
-      const one = async () => { const j = await opsGet(env, '/routes/' + id); return j.data || j; }, x = await one(), v = rvOf(x); if (!/^GIA/i.test(x.callsign || '')) return stop(400, 'bad request'); if (v.route !== b.now.route || v.ci !== b.now.ci) return stop(409, 'changed');
+      const one = async () => { const j = await opsGet(env, '/routes/' + id); return j.data || j; }, x = await one(), v = rvOf(x); if (!/^(GIA|PAS)/i.test(x.callsign || '')) return stop(400, 'bad request'); if (v.route !== b.now.route || v.ci !== b.now.ci) return stop(409, 'changed');
       try { await opsGet(env, '/routes/' + id, put); } catch (e) { if (/^status (429|5\d\d)$/.test(e.message) && !/^500/.test(e.why || '')) throw e; why = e.why || e.message; }
       console.log('route', x.callsign, who.id, why); const now = why ? v : rvOf(await one()); if (SCH.v?.has(id)) SCH.v.set(id, now); return json(JSON.stringify({ now, why }), 200, 'no-store');
     }

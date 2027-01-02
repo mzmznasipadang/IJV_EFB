@@ -66,12 +66,12 @@ function pasWind(o) { // forecast at four levels: two below, one near and one ab
 }
 
 // ---- load sheet after the model of Mission+ ----
-// Balance of the A320 for simulation: 25 % MAC stands at index 50, 1000 kg.m per index unit, MAC 4.194 m. The arms (m from the reference) are our own estimates.
-const LSB20 = { doi: 50, mac: 4.194, hold: [-6.2, 6.6, 9.4, 12.4], zone: [-8, .6, 8.6], fuel: -.22, cpt: [1, 3, 4, 5] };
+// Balance of the A320 for simulation: 25 % MAC stands at index 50, 1000 kg.m per index unit, MAC 4.194 m. Arms in m from the reference, for the cabins 180Y and 12C150Y. The dry operating index is assumed: no weighing data.
+const LSB20 = { doi: 50, mac: 4.194, hold: [-6.3, 4.2, 7.5, 10.6], zone: { 180: [-6.9, .7, 7.85], 162: [-9.5, -3, 6.6] }, cpt: [1, 3, 4, 5] };
 function lsBal20(R, f) {
-  const { l, zone, hold, seated, pw } = R, B = LSB20, per = seated ? pw / seated : 0, mac = (i, w) => w > 0 ? 25 + (i - 50) * 1000 / w / B.mac * 100 : 0, fu = q => B.fuel * q / 1000;
-  R.doi = B.doi; R.lizfw = B.doi + hold.reduce((a, w, i) => a + w * B.hold[i] / 1000, 0) + zone.reduce((a, n, i) => a + n * per * B.zone[i] / 1000, 0); R.litow = R.lizfw + fu(l.u.tkof); R.lilaw = R.lizfw + fu(l.u.land); R.mzfw = mac(R.lizfw, l.zfw); R.mtow = mac(R.litow, l.tow); R.mlaw = mac(R.lilaw, l.law); R.auto = Math.round(R.mtow * 10) / 10;
-  if (R.cg) { R.mtow = R.cg; R.litow = 50 + (R.cg - 25) / 100 * B.mac * l.tow / 1000; } else R.cg = R.auto; const t = Math.max(-2.5, Math.min(2.5, 1.8 - (R.cg - 24.5) * .22)); R.autoTrim = `${Math.abs(t).toFixed(1)} ${t < 0 ? 'NOSE DN' : 'NOSE UP'}`; R.trim ||= R.autoTrim; return R;
+  const { l, zone, hold, seated, pw } = R, B = LSB20, per = seated ? pw / seated : 0, mac = (i, w) => w > 0 ? 25 + (i - 50) * 1000 / w / B.mac * 100 : 0, arm = B.zone[l.T.seats] || B.zone[180], fu = q => { const t = Math.min(q, 12254) / 1000; return Math.min(1, t / 1.5) * (3.62 - .262 * t - .1637 * t * t + .01238 * t ** 3) - Math.max(0, q - 12254) * .00154; }; // wing tanks, then the centre tank
+  R.doi = B.doi; R.lizfw = B.doi + hold.reduce((a, w, i) => a + w * B.hold[i] / 1000, 0) + zone.reduce((a, n, i) => a + n * per * arm[i] / 1000, 0); R.litow = R.lizfw + fu(l.u.tkof); R.lilaw = R.lizfw + fu(l.u.land); R.mzfw = mac(R.lizfw, l.zfw); R.mtow = mac(R.litow, l.tow); R.mlaw = mac(R.lilaw, l.law); R.auto = Math.round(R.mtow * 10) / 10;
+  if (R.cg) { R.mtow = R.cg; R.litow = 50 + (R.cg - 25) / 100 * B.mac * l.tow / 1000; } else R.cg = R.auto; const t = Math.max(-2.5, Math.min(2.5, (28.5 - R.cg) * .216)); R.autoTrim = `${Math.abs(t).toFixed(1)} ${t < 0 ? 'NOSE DN' : 'NOSE UP'}`; R.trim ||= R.autoTrim; return R;
 }
 function lsPas(f, R) {
   const { l } = R, s = f.ls, o = f.o, T = l.T, u = l.u, sg = s.sign, k = v => Math.round(v), up = v => esc(String(v || '').toUpperCase()), row = (n, v, i) => `<tr><td>${n}</td><td class="r">${k(v)}</td>${i == null ? '<td colspan="2"></td>' : `<td class="m">MAX</td><td class="r">${k([T.mzfw, T.mtow, T.mlw][i])}<i>${R.lim === i ? 'L' : ''}</i></td>`}</tr>`, chk = s.chk || crewOf(f).dx.name, at = sg ? sg.at : Date.now();

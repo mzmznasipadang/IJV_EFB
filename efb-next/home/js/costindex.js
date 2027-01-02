@@ -7,6 +7,7 @@ const CI_TYPE = [
   ['A333', 'CI', 13, 22, 17, 'Ten aircraft in September and December 2026. Shanghai in March 2026: 35 to 37.'],
   ['A332', 'CI', 17, 26, 17, 'Two OFPs of PK-GPM on 31 December 2026.'],
   ['B77W', 'CI', 17, 37, 22, 'Depends on the route, see below. Three routes in 2025 had 44 to 46.'],
+  ['A320', 'CI', 15, 18, 18, 'Pelita Air, 12 OFPs of 1 January 2027: 18, but PK-PWE 17 and PK-PWN 15.'],
   ['A339', 'M82', '', '', '', 'Fixed Mach 0.82, no cost index.'],
   ['A345', 'M82', '', '', '', 'Fixed Mach 0.82, no cost index.']
 ];

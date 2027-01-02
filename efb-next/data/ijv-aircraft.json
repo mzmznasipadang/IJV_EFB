@@ -2418,7 +2418,8 @@
    "mtow": 77000,
    "mlw": 64500,
    "mzfw": 61000,
-   "sy": 180,
+   "sc": 12,
+   "sy": 150,
    "rmk": "DOW and fuel bias of the company OFP of 1 Jan 2027. FPL item 18: PER/C, RMK/CALLSIGN PELITA AIR."
   },
   {
@@ -2586,7 +2587,8 @@
    "mtow": 77000,
    "mlw": 64500,
    "mzfw": 61000,
-   "sy": 180,
+   "sc": 12,
+   "sy": 150,
    "rmk": "DOW and fuel bias of the company OFP of 1 Jan 2027. FPL item 18: PER/C, RMK/CALLSIGN PELITA AIR."
   },
   {
