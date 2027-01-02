@@ -37,7 +37,7 @@ test('gives the manuals to signed-in members only and never as a file', async t 
   const real = globalThis.fetch; t.mock.method(globalThis, 'fetch', (u, o) => String(u).startsWith(at) ? real(u, o) : Promise.resolve(o.headers.Authorization === 'Bearer member-key-1' ? Response.json({ data: { username: 'IJV0100' } }) : new Response('', { status: 401 })));
   const get = (id, key, h = {}) => fetch(at + '/api/doc?id=' + id, { headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), ...h } });
   assert.deepEqual([(await get('OM-A')).status, (await get('OM-A', 'stranger-key')).status, (await get('index')).status], [403, 403, 403]);
-  for (const id of ['AOC', 'OPSPEC', 'ACL', 'CL-737', 'FCOM-737', 'FCTM-737', 'FCOM-38M', 'FCTM-38M', 'FCOM-777', 'FCTM-777', 'FCOM-330', 'FCTM-330', 'G-OFP', 'G-LS', 'G-CARD', 'G-AML', 'G-PERF']) { assert.equal((await get(id)).status, 403); assert.ok((await (await get(id, 'member-key-1')).text()).toLowerCase().includes('for flight simulation only')); }
+  for (const id of ['AOC', 'OPSPEC', 'ACL', 'CL-737', 'FCOM-737', 'FCTM-737', 'FCOM-38M', 'FCTM-38M', 'FCOM-777', 'FCTM-777', 'FCOM-330', 'FCTM-330', 'G-OFP', 'G-LS', 'G-CARD', 'G-AML', 'G-PERF', 'PAS-OM-A', 'PAS-OM-B', 'PAS-OM-C', 'PAS-OM-D', 'PAS-FCOM-320']) { assert.equal((await get(id)).status, 403); assert.ok((await (await get(id, 'member-key-1')).text()).toLowerCase().includes('for flight simulation only')); }
   const r = await get('OM-A', 'member-key-1'), x = await r.text(); assert.equal(r.status, 200); assert.ok(x.includes('Operations Manual Part A')); assert.match(r.headers.get('cache-control'), /private/); assert.match(r.headers.get('content-type'), /text\/plain/);
   assert.match(await (await get('index', 'member-key-1')).text(), /DOC_INDEX/); assert.deepEqual([(await get('OM-Z', 'member-key-1')).status, (await get('../js/data', 'member-key-1')).status, (await get('G-XX', 'member-key-1')).status, (await get('FCTM-345', 'member-key-1')).status], [404, 400, 400, 400]);
 });
@@ -309,6 +309,8 @@ test('keeps the parking stands of each day for OCC', async t => {
   assert.deepEqual((await ask('IJV0001', 'stands?flt=0420&day=2026-12-26&ap=SUB')).rows, [['2026-12-26', 'SUB', 'departure', '420', 'DPS', 'G44']]); assert.equal((await ask('IJV0001', 'stands?ap=CGK&day=2026-12-25')).n, 0); assert.equal(reads, 2);
   assert.deepEqual([(await ask('IJV0001', 'stands?day=last&dir=departure')).rows.length, (await ask('IJV0001', 'stands?dir=arrival')).n, (await ask('IJV0001', 'stands?ap=SOQ')).none, reads], [1, 0, true, 2]);
   const c = await ask('IJV0001', 'stands?ap=MDC&day=last'); assert.deepEqual([c.day, c.n, reads], ['2026-12-27', 1, 4]); await ask('IJV0001', 'stands?ap=MDC'); assert.equal(reads, 4); // staff choose a station: departures and arrivals, once a day
+  page = day('27-12-2026', [['IP420', 'DPS', 'G61'], ['GA9', 'DPS', '1']]); assert.equal((await ask('IJV0300', 'stand?dir=departure&ap=SUB&flt=420&via=DPS&al=ip')).stand, 'G61'); assert.equal((await ask('IJV0300', 'stand?dir=departure&ap=SUB&flt=420&via=DPS')).stand, 'G45'); // Pelita Air has its own lists
+  const p = await ask('IJV0001', 'stands?al=ip'); assert.deepEqual([p.aps.length, p.rows, reads], [15, [['2026-12-27', 'SUB', 'departure', '420', 'DPS', 'G61']], 5]); assert.equal((await ask('IJV0001', 'stands')).rows.some(r => r[5] === 'G61'), false);
 });
 // position reports every 4 s of a straight approach to runway 07: rate(h) = sink rate in ft/min at height h, gs(h) = ground speed
 const approach = (on, rate = () => 700, gs = () => 140, off = () => 0) => {

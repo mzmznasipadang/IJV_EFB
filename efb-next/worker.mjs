@@ -631,23 +631,23 @@ export async function amlTick(env) {
   } catch (e) { console.error('aml', e.message); } finally { vaBusy = false; }
 }
 
-// Parking stand of a Garuda flight at an Indonesian station, from the public flight schedule of Gapura, for signed-in pilots. The first question of a day (date at
+// Parking stand of a Garuda or Pelita Air (al=ip; user, 2027-01-02) flight at an Indonesian station, from the public flight schedule of Gapura, for signed-in pilots. The first question of a day (date at
 // the station) reads the list of yesterday and today once and keeps it; everything else that day is answered from there, without a request to Gapura.
 // Kept in the KV database bound as STANDS; without it only in the cache of the Cloudflare location. Same work in .claude/stand.ps1
 const STN = { 7: 'BDO BKS BTH BTJ BWX CGK DHX DJB DTB FLZ GNS HLP JOG KJT KNO PDG PGK PKU PLM PNK SOC SRG SUB TJQ TKG TNJ YIA', 8: 'AAP BDJ BMU BPN DPS KOE LBJ LOP MDC PLW UPG', 9: 'AMQ BIK DJJ MKQ MKW NBX' }, stands = new Map(), standJobs = new Map(), standBad = new Map();
-async function standList(dir, ap, day) { // rows "flight|other aerodrome|stand" of the day and of the day before
+async function standList(dir, ap, day, al = 'GA') { // rows "flight|other aerodrome|stand" of the day and of the day before
   const flip = s => s.split('-').reverse().join('-'), d1 = flip(day), d0 = flip(new Date(Date.parse(day) - 864e5).toISOString().slice(0, 10)), out = { [d0]: [], [d1]: [] };
   for (let i = 0, n = 1; i < n; i++) {
-    const r = await fetch(`https://cgk.gapura.id/flightschedule/web/${dir}/${ap.toLowerCase()}/${d0}-00-00/${d1}-23-59/ga/all/all/all/${i * 20}`, { headers: { 'User-Agent': 'flight-info-relay/1.0' } }), h = r.ok ? await r.text() : '', total = h.match(/TOTAL\s*:\s*(\d+)/)?.[1];
+    const r = await fetch(`https://cgk.gapura.id/flightschedule/web/${dir}/${ap.toLowerCase()}/${d0}-00-00/${d1}-23-59/${al.toLowerCase()}/all/all/all/${i * 20}`, { headers: { 'User-Agent': 'flight-info-relay/1.0' } }), h = r.ok ? await r.text() : '', total = h.match(/TOTAL\s*:\s*(\d+)/)?.[1];
     if (!total || !h.includes('FLT NBR')) throw new Error('no data'); n = Math.min(20, Math.ceil(total / 20));
     for (const [x] of h.matchAll(/<tr valign[\s\S]*?<\/tr>/g)) {
-      const c = [...x.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(m => m[1].replace(/<[^>]+>|&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()), no = c[1]?.match(/^GA0*(\d+)$/)?.[1]; if (c.length < 11 || !out[c[0]] || !no) continue;
+      const c = [...x.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(m => m[1].replace(/<[^>]+>|&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()), no = c[1]?.startsWith(al) && c[1].match(/^..0*(\d+)$/)?.[1]; if (c.length < 11 || !out[c[0]] || !no) continue;
       const s = dir === 'arrival' && c.at(-1).match(/\b([A-Z]?\d{1,3}[A-Z]?) TOW /)?.[1] || c[dir === 'departure' ? 6 : 5]; if (/^[A-Z0-9]{1,5}$/.test(s)) out[c[0]].push(`${no}|${c[2]}|${s.replace(/^0+(?=\d)/, '')}`); // towed later: the first stand is the one after landing
     }
   }
   return { day, today: out[d1], before: out[d0] };
 }
-// Every list that was read also goes into the log of OCC (tab Parking Stand): log = { "departure-CGK": { "2026-12-26": rows } }, 90 days. The list of a day is complete only when it is read again on the next day
+// Every list that was read also goes into the log of OCC (tab Parking Stand): log = { "departure-CGK": { "2026-12-26": rows } }, Pelita Air "departure-CGK-IP", 90 days. The list of a day is complete only when it is read again on the next day
 let standLogJob = Promise.resolve();
 const standLog = (env, k, e) => standLogJob = standLogJob.then(async () => {
   const log = await env.STANDS.get('log', 'json') || {}, d = log[k] ??= {}, d0 = new Date(Date.parse(e.day) - 864e5).toISOString().slice(0, 10), old = new Date(Date.parse(e.day) - 90 * 864e5).toISOString().slice(0, 10);
@@ -655,26 +655,27 @@ const standLog = (env, k, e) => standLogJob = standLogJob.then(async () => {
 }).catch(x => console.error('stand log', x));
 // Garuda destinations in Indonesia (movement plans and the schedule of 26 Dec 2026). Gapura publishes no stands for GTO KDI PKY SOQ TIM TTE, so they are not in STN
 const GADEST = 'AAP AMQ BDJ BDO BPN BTH BTJ CGK DJB DJJ DPS GTO KDI KNO KOE LOP MDC PDG PGK PKU PKY PLM PLW PNK SOC SOQ SRG SUB TIM TKG TTE UPG YIA'.split(' ');
+const PADEST = 'BDJ BPN BTH BTJ CGK DPS KNO LOP PDG PKU PLM PNK SUB UPG YIA'.split(' '); // Pelita Air: the roster timetable
 const stnOff = ap => +Object.keys(STN).find(k => STN[k].split(' ').includes(ap)) || 0, stnDay = ap => new Date(Date.now() + stnOff(ap) * 36e5).toISOString().slice(0, 10);
-function standToday(env, dir, ap) { const day = stnDay(ap), k = dir + ap + day; if (!standJobs.has(k)) standJobs.set(k, standDay(env, dir, ap, day).finally(() => standJobs.delete(k))); return standJobs.get(k); } // who asks at the same moment shares one reading
+function standToday(env, dir, ap, al) { const day = stnDay(ap), k = dir + ap + al + day; if (!standJobs.has(k)) standJobs.set(k, standDay(env, dir, ap, day, al).finally(() => standJobs.delete(k))); return standJobs.get(k); } // who asks at the same moment shares one reading
 // for staff: rows [date, station, departure or arrival, flight, other aerodrome, stand], newest first. day "last" = the newest day. Staff who choose a station make the server read its list, once a day like for the pilots
 async function standTable(req, env, url) {
-  if (!env.STANDS) return stop(503, 'not set up'); const q = k => url.searchParams.get(k) || '', ap = q('ap'), flt = q('flt'), way = q('dir'); let day = q('day'), miss = false; if (!/^([A-Z]{3})?$/.test(ap) || !/^(\d{4}-\d\d-\d\d|last)?$/.test(day) || !/^(departure|arrival)?$/.test(way) || !/^\d{0,4}$/.test(flt)) return stop(400, 'bad request');
+  if (!env.STANDS) return stop(503, 'not set up'); const q = k => url.searchParams.get(k) || '', ap = q('ap'), flt = q('flt'), way = q('dir'), al = q('al') === 'ip' ? 'IP' : 'GA'; let day = q('day'), miss = false; if (!/^([A-Z]{3})?$/.test(ap) || !/^(\d{4}-\d\d-\d\d|last)?$/.test(day) || !/^(departure|arrival)?$/.test(way) || !/^\d{0,4}$/.test(flt)) return stop(400, 'bad request');
   try {
     if (!await isStaff(req, env)) return stop(403, 'staff only'); const none = !!ap && !stnOff(ap);
-    if (ap && !none && (!day || day === 'last' || day === stnDay(ap))) for (const d of ['departure', 'arrival']) await standToday(env, d, ap).catch(() => { miss = true; });
-    await standLogJob; const log = await env.STANDS.get('log', 'json') || {}, aps = new Set(GADEST), days = new Set(), rows = [];
-    if (day === 'last') day = Object.entries(log).filter(([k]) => !ap || k.endsWith('-' + ap)).flatMap(([, l]) => Object.keys(l)).sort().pop() || '';
+    if (ap && !none && (!day || day === 'last' || day === stnDay(ap))) for (const d of ['departure', 'arrival']) await standToday(env, d, ap, al).catch(() => { miss = true; });
+    await standLogJob; const log = Object.fromEntries(Object.entries(await env.STANDS.get('log', 'json') || {}).filter(([k]) => k.endsWith('-IP') === (al === 'IP'))), aps = new Set(al === 'IP' ? PADEST : GADEST), days = new Set(), rows = [];
+    if (day === 'last') day = Object.entries(log).filter(([k]) => !ap || k.split('-')[1] === ap).flatMap(([, l]) => Object.keys(l)).sort().pop() || '';
     for (const [k, l] of Object.entries(log)) { const [dir, a] = k.split('-'); aps.add(a); for (const [d, r] of Object.entries(l)) { days.add(d); if (ap && a !== ap || way && dir !== way || day && d !== day) continue; for (const x of r) { const [n, o, s] = x.split('|'); if (!flt || n === String(+flt)) rows.push([d, a, dir, n, o, s]); } } }
     rows.sort((a, b) => b[0].localeCompare(a[0]) || a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]) || a[3] - b[3]); return json(JSON.stringify({ aps: [...aps].sort(), days: [...days].sort().reverse(), day, none, miss, n: rows.length, rows: rows.slice(0, 1000) }), 200, 'no-store');
   } catch (e) { console.error(e); return stop(500, 'The table cannot be read'); }
 }
-async function standDay(env, dir, ap, day) {
-  const k = `${dir}-${ap}`, at = `https://stands.invalid/${k}/${day}`; let e = stands.get(k); if (e?.day === day) return e;
+async function standDay(env, dir, ap, day, al) {
+  const k = `${dir}-${ap}${al === 'IP' ? '-IP' : ''}`, at = `https://stands.invalid/${k}/${day}`; let e = stands.get(k); if (e?.day === day) return e;
   if (env.STANDS) e = await env.STANDS.get(k, 'json'); else { const c = await caches.default.match(at); e = c ? await c.json() : null; }
   if (e?.day !== day) {
     if (standBad.get(k) > Date.now()) throw new Error('no data');
-    try { e = await standList(dir, ap, day); } catch (x) { standBad.set(k, Date.now() + 18e5); throw x; } // no answer: not again for 30 min
+    try { e = await standList(dir, ap, day, al); } catch (x) { standBad.set(k, Date.now() + 18e5); throw x; } // no answer: not again for 30 min
     if (env.STANDS) { await env.STANDS.put(k, JSON.stringify(e)); await standLog(env, k, e); } else await caches.default.put(at, new Response(JSON.stringify(e), { headers: { 'Cache-Control': 'public, max-age=86400' } }));
   }
   stands.set(k, e); return e;
@@ -685,7 +686,7 @@ async function stand(req, env, url) {
   try {
     if (!(await pilot(req, env)).id) return stop(403, 'pilots only'); let hit = '';
     if (stnOff(ap)) {
-      const e = await standToday(env, dir, ap);
+      const e = await standToday(env, dir, ap, q('al') === 'ip' ? 'IP' : 'GA');
       for (const l of [e.today, e.before]) { const m = l.filter(r => r.startsWith(+q('flt') + '|')); hit ||= m.find(r => r.split('|')[1] === via) || m[0] || ''; }
     }
     return json(JSON.stringify({ stand: hit.split('|')[2] || '' }), 200, 'no-store');
@@ -926,7 +927,7 @@ async function dispatch(req, env, url) {
 }
 // Manuals of the library: only for members who are signed in with vAMSYS, never as a file with an own address (user, 2026-12-27)
 async function manual(req, env, url) {
-  const id = url.searchParams.get('id') || ''; if (!/^(index|EFB|EFB-GUIDE|EFB-FAQ|G-(OFP|LS|CARD|AML|PERF)|OM-[A-Z]|AOC|OPSPEC|ACL|CL-737|FCOM-(737|38M|777|330|345)|FCTM-(737|38M|777|330))$/.test(id)) return stop(400, 'bad request');
+  const id = url.searchParams.get('id') || ''; if (!/^(index|EFB|EFB-GUIDE|EFB-FAQ|G-(OFP|LS|CARD|AML|PERF)|OM-[A-Z]|PAS-(OM-[A-D]|FCOM-320)|AOC|OPSPEC|ACL|CL-737|FCOM-(737|38M|777|330|345)|FCTM-(737|38M|777|330))$/.test(id)) return stop(400, 'bad request');
   try {
     const who = await pilot(req, env), f = id + (who.ok && /^(index|EFB|AOC|OPSPEC|ACL)$/.test(id) ? '-STAFF' : '') + (id === 'index' ? '.js' : '.html'); if (!who.id) return stop(403, 'sign in'); if (id === 'FCOM-345' && !who.ok) return stop(403, 'staff only'); // staff get their own editions; the A340-500 of the government is for staff only (user, 2026-12-29)
     const h = {}; for (const k of ['Accept-Encoding', 'If-None-Match']) if (req.headers.get(k)) h[k] = req.headers.get(k);

@@ -76,12 +76,17 @@ window.DOCS = [
   { id: 'G-LS', title: 'How to Read the Load Sheet', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
   { id: 'G-CARD', title: 'How to Read the Data Cards', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
   { id: 'G-AML', title: 'How to Read and Fill In the AML', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
-  { id: 'G-PERF', title: 'Take-off and Landing Calculator', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false }
+  { id: 'G-PERF', title: 'Take-off and Landing Calculator', folder: 'UG', cat: 'EFB User Guide', crit: false, must: false },
+  { id: 'PAS-OM-A', al: 'PAS', title: 'OM Part A – General', folder: 'OM-A', cat: 'Operations Manual', crit: true, must: true }, // al = shown in vPAS only
+  { id: 'PAS-OM-B', al: 'PAS', title: 'OM Part B – Aircraft', folder: 'OM-B', cat: 'Operations Manual', crit: true, must: true },
+  { id: 'PAS-OM-C', al: 'PAS', title: 'OM Part C – Aerodromes and Routes', folder: 'OM-C', cat: 'Operations Manual', crit: true, must: true },
+  { id: 'PAS-OM-D', al: 'PAS', title: 'OM Part D – Training', folder: 'OM-D', cat: 'Operations Manual', crit: false, must: false },
+  { id: 'PAS-FCOM-320', al: 'PAS', title: 'A320 FCOM', folder: 'AM', cat: 'FCOM', crit: false, must: false }
 ];
 
 // Aerodrome categories, OM Part C 1.2 / 1.3 (everything else that is listed there as A: 'A').
 window.APCAT = { WIII: 'A', WIDD: 'A', WIMM: 'A', WIPP: 'A', WAHS: 'A', WARR: 'A', WALL: 'A', WAOO: 'A', WABB: 'A', WSSS: 'A', VTBS: 'A', WAPP: 'B', WITT: 'B', WICC: 'B', WADD: 'B', WAMG: 'B', WIJJ: 'B', WAWW: 'B', WATT: 'B', WATO: 'B', WADL: 'B', WAAA: 'B', WIEE: 'B', WAGG: 'B', WAFF: 'B', WIKK: 'B', WIBB: 'B', WAHQ: 'B', WASS: 'B', WATK: 'B', WILL: 'B', WIKT: 'B', WAQQ: 'B', WAEE: 'B', WAHH: 'B', WAUU: 'B', WMKK: 'B', VHHH: 'B', YSSY: 'B', YMML: 'B', YPPH: 'B', ZSPD: 'B', OEMA: 'B', WAJJ: 'C', WAMM: 'C', WARA: 'C', WAYY: 'C', WALS: 'C' };
 
-// MEL lists: mel_a330.js, mel_a345.js, mel_b738.js, mel_b38m.js and mel_b777.js.
+// MEL lists: mel_a320.js, mel_a330.js, mel_a345.js, mel_b738.js, mel_b38m.js and mel_b777.js.
 window.MELDAYS = { A: 1, B: 3, C: 10, D: 120 };
 window.CHAPTERS = { 21: 'Air conditioning', 22: 'Autoflight', 23: 'Communications', 24: 'Electrical', 25: 'Equipment', 26: 'Fire protection', 27: 'Flight controls', 28: 'Fuel', 29: 'Hydraulics', 30: 'Ice protection', 31: 'Instruments', 32: 'Landing gear', 33: 'Lights', 34: 'Navigation', 35: 'Oxygen', 36: 'Pneumatic', 38: 'Water, waste', 45: 'Maintenance system', 46: 'Information systems', 47: 'Inert gas', 49: 'APU', 52: 'Doors', 56: 'Windows', 73: 'Engine fuel and control', 74: 'Ignition', 75: 'Engine air', 77: 'Engine indication', 78: 'Exhaust', 79: 'Oil', 80: 'Starting' };

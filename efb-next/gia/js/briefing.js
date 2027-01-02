@@ -30,7 +30,7 @@ const crewRows = f => { const c = crewOf(f); return [['PIC', cptOf(f), 'Captain'
 const STANDS = 'AAP AMQ BDJ BDO BIK BKS BMU BPN BTH BTJ BWX CGK DHX DJB DJJ DPS DTB FLZ GNS HLP JOG KJT KNO KOE LBJ LOP MDC MKQ MKW NBX PDG PGK PKU PLM PLW PNK SOC SRG SUB TJQ TKG TNJ UPG YIA'.split(' '), ST = {};
 const stKey = (f, k) => `${f.callsign} ${(k === 'dep' ? f.o.from : f.o.to).iata || ''}`, stOf = (f, k) => f.stand?.[k]?.for === stKey(f, k) ? f.stand[k] : null;
 async function standLoad(f, again) { // again = the pilot has imported the same plan once more
-  const flt = f?.callsign.match(/^GIA0*(\d{1,4})$/)?.[1]; if (!HOME || !flt || f.closed) return; let ch = false;
+  const flt = f?.callsign.match(/^(?:GIA|PAS)0*(\d{1,4})$/)?.[1]; if (!HOME || !flt || f.closed) return; let ch = false;
   if (!f.t.out) { // same aircraft as on the flight before: it still stands where it was parked (user, 2026-12-30)
     const p = prevLeg(f), s = p && p.reg === f.reg && stOf(p, 'arr')?.s, d = stOf(f, 'dep'); if (s ? d?.s !== s || !d.leg : d?.leg) { f.stand = { ...f.stand, dep: s ? { s, for: stKey(f, 'dep'), gen: f.o.gen, leg: 1 } : null }; save(); ch = true; }
   }
@@ -38,13 +38,13 @@ async function standLoad(f, again) { // again = the pilot has imported the same 
     const id = f.id + stKey(f, k) + f.o.gen, a = k === 'dep', ap = (a ? f.o.from : f.o.to).iata, old = stOf(f, k); if (!STANDS.includes(ap) || old?.leg || !again && (old?.gen === f.o.gen || Date.now() - (ST[id] || 0) < 12e4)) continue;
     ST[id] = Date.now();
     try {
-      const key = typeof VA !== 'undefined' && VA.linked() ? await VA.key() : '', r = await fetch(`${HOME}api/stand?dir=${a ? 'departure' : 'arrival'}&ap=${ap}&flt=${flt}&via=${((a ? f.o.to : f.o.from).iata || '').toUpperCase()}`, { cache: 'no-store', headers: key ? { Authorization: 'Bearer ' + key } : {} }), j = r.ok ? await r.json() : null;
+      const key = typeof VA !== 'undefined' && VA.linked() ? await VA.key() : '', r = await fetch(`${HOME}api/stand?dir=${a ? 'departure' : 'arrival'}&ap=${ap}&flt=${flt}&via=${((a ? f.o.to : f.o.from).iata || '').toUpperCase()}${f.callsign.startsWith('PAS') ? '&al=ip' : ''}`, { cache: 'no-store', headers: key ? { Authorization: 'Bearer ' + key } : {} }), j = r.ok ? await r.json() : null;
       if (j && id === f.id + stKey(f, k) + f.o.gen) { f.stand = { ...f.stand, [k]: { s: String(j.stand || old?.s || ''), for: stKey(f, k), gen: f.o.gen } }; save(); ch = true; }
     } catch (x) { /* no answer */ }
   }
   if (ch && page === 'briefing' && $('.rl') && !typing()) render();
 }
-const standLine = (f, k) => !isPas(f) && STANDS.includes((k === 'dep' ? f.o.from : f.o.to).iata) ? `<span class="pkst" title="Parking stand"><b>${esc(stOf(f, k)?.s || '–')}</b></span>` : ''; // number only, no word and no date (user)
+const standLine = (f, k) => STANDS.includes((k === 'dep' ? f.o.from : f.o.to).iata) ? `<span class="pkst" title="Parking stand"><b>${esc(stOf(f, k)?.s || '–')}</b></span>` : ''; // number only, no word and no date (user)
 function dash(f) {
   queueMicrotask(() => { standLoad(f); enrLoad(f); cnLoad(f); });
   const o = f.o, u = fuelOf(f), l = load(f), st = acStatus(f.reg), n = nav(f), T = l.T, c = crewOf(f), stat = flightStat(f), toc = o.wps.find(w => /^\*?TOC\*?$/.test(w.id)), late = Math.round((n.eta + (f.sta - n.pta) - f.sta) / 6e4), hil = amlPages(f.reg, 'hil').length, open = amlPages(f.reg, 'review', 'shop').length;
