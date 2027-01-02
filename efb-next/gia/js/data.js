@@ -29,6 +29,8 @@ const govOf = (reg, cs) => acNorm(reg) === 'PKGRD' && /^GIA0*(1|3791)$/.exec(Str
 // Optional: wf = weight at which ff applies (flow then follows the weight), taxi = taxi fuel, trk = route length / great circle, eoff = engine-out flow factor.
 window.FLEET = {
   B738: { name: 'Boeing 737-800', eng: 'CFM56-7B', dow: 42500, mzfw: 61688, mtow: 70533, mlw: 65317, maxFuel: 20890, seats: 162, ff: 2400, hold: 2240, tas: 450, climb: 900, fl: 350, xw: { Dry: 33, Wet: 25, Medium: 15, 'Medium/Poor': 10, Poor: 0 }, tw: 10, zfwTol: 1000, etops: 60 },
+  // A320 of Pelita Air (2027-01-02): weights, fuel and crosswind limits after the manuals and the company OFPs of 1 Jan 2027, DOW = average
+  A320: { name: 'Airbus A320-200', eng: 'CFM56-5B4/P', dow: 42730, mzfw: 62500, mtow: 77000, mlw: 66000, maxFuel: 18728, seats: 180, ff: 2350, hold: 2200, tas: 455, climb: 850, taxi: 216, fl: 360, xw: { Dry: 38, Wet: 35, Medium: 25, 'Medium/Poor': 20, Poor: 0 }, tw: 10, zfwTol: 1000, etops: 60 },
   B38M: { name: 'Boeing 737-8', eng: 'LEAP-1B25', dow: 45000, mzfw: 65952, mtow: 82190, mlw: 69308, maxFuel: 20730, seats: 162, ff: 2050, hold: 1800, tas: 450, climb: 800, fl: 370, xw: { Dry: 33, Wet: 25, Medium: 15, 'Medium/Poor': 10, Poor: 0 }, tw: 10, zfwTol: 1000, etops: 60 },
   A339: { name: 'Airbus A330-900', eng: 'Trent 7000', dow: 128100, mzfw: 177000, mtow: 242000, mlw: 191000, maxFuel: 111000, seats: 301, ff: 5500, hold: 4700, tas: 475, climb: 2200, fl: 370, xw: { Dry: 32, Wet: 27, Medium: 20, 'Medium/Poor': 15, Poor: 0 }, tw: 10, zfwTol: 3000, etops: 180 },
   // A340-500: weights, fuel and wind limits of EASA TCDS A.015 issue 28, fuel flow and taxi fuel from the company OFPs of PK-GRD; crosswind on a wet or slippery runway taken from the A330

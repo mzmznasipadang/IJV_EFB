@@ -32,8 +32,8 @@ act.importFlight = () => {
   dialog('Import flight', `<div id="imenu"><p class="mu">Where is your flight plan?</p>${b('impVa', 'vAMSYS booking', va ? 'The flight plan of your next booking' : 'Not available in test mode', !va)}${va ? '' : b('impSb', 'SimBrief', 'Your latest SimBrief flight plan')}${pdfMay() ? b('impPdf', 'OFP PDF', 'Your own OFP as a file') : ''}<p id="im" class="mu sm" role="status"></p></div>`, [['Cancel']]); if (va) impBare();
 };
 act.impVa = async () => {
-  $('#im').textContent = 'Loading…'; let t = 'There is no Garuda booking in vAMSYS. Book a flight in Crew Roster first.';
-  try { const l = await VA.plans('GIA'); if (!$('#imenu')) return; if (l.length) { setSrc('va'); return takeSb(l[0]); } if (VA.bare.length) return impBare(); if (VA.booked) { impBare(); if ($('#im')) return; } } catch (e) { t = 'Not loaded: ' + (e.message === 'Failed to fetch' ? 'no connection to vAMSYS.' : e.message); } if ($('#im')) $('#im').textContent = t;
+  $('#im').textContent = 'Loading…'; let t = 'There is no booking in vAMSYS. Book a flight in Crew Roster first.';
+  try { const l = await VA.plans(); if (!$('#imenu')) return; if (l.length) { setSrc('va'); return takeSb(l[0]); } if (VA.bare.length) return impBare(); if (VA.booked) { impBare(); if ($('#im')) return; } } catch (e) { t = 'Not loaded: ' + (e.message === 'Failed to fetch' ? 'no connection to vAMSYS.' : e.message); } if ($('#im')) $('#im').textContent = t;
 };
 // Booked, but no flight plan yet: the way to Generate flight plan of this booking
 function impBare() { const b = VA.bare[0], m = $('#im'); if (m && (b || VA.odd)) m.innerHTML = `${b ? `<b>${esc(b.cs)} is booked, but vAMSYS has no flight plan for it yet.</b> ${esc(b.why)}<br><button class="btn p" style="margin-top:8px" data-a="impGen">Make the flight plan</button>` : `<b>The flight plan in vAMSYS is not complete.</b> Please send this line to staff: ${esc(VA.odd)}`}${VA.sbUser() ? '' : `<br><label class="f" style="margin-top:12px">Already made in SimBrief? Your SimBrief username or ID<input name="sbn" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="btn" style="margin-top:8px" data-a="impFind">Find my flight plan</button>`}`; }
@@ -58,7 +58,7 @@ function putSb(j, auto) { // j: answer of SimBrief, or a plan already read from 
   const h = j.o ? j : parseSimbrief(j), f = newFlight(h, h.o), o = f.o, same = sameSb(f), old = same?.o.src === o.src ? same.o : null, seen = S.seen ||= [];
   if (auto) {
     if (same?.o.src === 'OFP PDF') return ''; // the pilot flies with the own OFP
-    if (!num(j.params?.time_generated) || !/^GIA/.test(f.callsign + ' ') && !/^GIA/.test(h.no) || Math.max(o.gen + 864e5, f.sta + 36e5) < Date.now()) return '';
+    if (!num(j.params?.time_generated) || !/^(GIA|PAS)/.test(f.callsign + ' ') && !/^(GIA|PAS)/.test(h.no) || Math.max(o.gen + 864e5, f.sta + 36e5) < Date.now()) return '';
     if (seen.includes(sbKey(o)) || Object.values(S.flights).some(x => x.o.src === 'SimBrief' && sbKey(x.o) === sbKey(o)) || old && o.gen <= old.gen) return '';
     if (same?.t.out) { if (U.late !== sbKey(o)) { U.late = sbKey(o); toast('A new flight plan is available. The flight has started, so it was not loaded.'); } return ''; }
   }
@@ -85,12 +85,12 @@ async function autoSb(wait = 0) {
   if (AUTO.busy || document.hidden || !navigator.onLine || Date.now() - AUTO.at < wait || !sbUser() && !hasVa()) return;
   AUTO.busy = true; AUTO.at = Date.now(); const plans = [], u = sbUser(); let bad = '';
   try {
-    if (hasVa()) try { plans.push(...await VA.plans('GIA')); } catch (e) { bad = 'no answer from vAMSYS'; }
+    if (hasVa()) try { plans.push(...await VA.plans()); } catch (e) { bad = 'no answer from vAMSYS'; }
     if (u) try { const r = await fetch(sbUrl(u)), j = await r.json().catch(() => null); if (j?.navlog) plans.push(j); else bad = /unknown user/i.test(j?.fetch?.status || '') ? 'SimBrief does not know this user' : 'no plan in SimBrief'; } catch (e) { bad = 'no connection to SimBrief'; }
     while (SYNC.busy()) await new Promise(r => setTimeout(r, 1500)); // do not disturb an entry; the import menu opens by itself and must not hold up the plan
     plans.sort((a, b) => num(a.params?.time_generated) - num(b.params?.time_generated)); let k = '';
     for (const j of plans) try { k = putSb(j, true) || k; } catch (e) { bad = 'the plan could not be read'; }
-    if (!bad && hasVa() && !u && !plans.length) bad = VA.booked ? 'your vAMSYS booking has no flight plan yet. Make it in Crew Roster, under the booked flight, or in vAMSYS' : 'no Garuda booking in vAMSYS';
+    if (!bad && hasVa() && !u && !plans.length) bad = VA.booked ? 'your vAMSYS booking has no flight plan yet. Make it in Crew Roster, under the booked flight, or in vAMSYS' : 'no booking in vAMSYS';
     AUTO.msg = bad; if (!bad) AUTO.ok = Date.now();
     if (k) { const f = U.put; if ($('#imenu')) closeDialog(); render(); toast(k === 'rev' ? `${f.callsign}: OFP EDNO ${f.o.release} loaded. A new acceptance is needed.` : `${f.callsign} ${f.o.from.icao}–${f.o.to.icao} loaded as ${f.id === S.cur ? 'current' : 'next'} flight`); } else { const e = $('#auto'); if (e) e.textContent = autoText(); }
   } finally { AUTO.busy = false; }

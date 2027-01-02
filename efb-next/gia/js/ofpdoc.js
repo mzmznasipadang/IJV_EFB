@@ -107,7 +107,7 @@ function etopsPart(o) { // validity windows, entry, exit and equal time points
 // ETP summary with three cases side by side: engine out (1EO), engine out and depressurised (1ED), depressurised (2D).
 // SimBrief gives one case per point, printed as 1ED. 1EO and 2D are estimates: the equal time point is solved again with
 // another diversion speed, fuel follows the diversion time. v and ff are ratios to 1ED, taken from a company OFP.
-const ETPCASE = { '1EO': { v: 0.93, ff: 0.75 }, '2D': { v: 0.9, ff: 0.88 } }, ETPCASE7 = { '1EO': { v: 1.09, ff: 1.01 }, '2D': { v: 0.99, ff: 1 } }, FAMILY = { B738: 'B737', B38M: 'B737', A339: 'A330', A333: 'A330', A332: 'A330', B77W: 'B777' };
+const ETPCASE = { '1EO': { v: 0.93, ff: 0.75 }, '2D': { v: 0.9, ff: 0.88 } }, ETPCASE7 = { '1EO': { v: 1.09, ff: 1.01 }, '2D': { v: 0.99, ff: 1 } }, FAMILY = { B738: 'B737', B38M: 'B737', A339: 'A330', A333: 'A330', A332: 'A330', A320: 'A320', B77W: 'B777' };
 function routeAt(o, d) { // position, time and fuel remaining at a distance along the route
   let a = { ...o.from, dt: 0, ttot: 0, rem: o.f.tkof };
   for (const w of o.wps) { if (w.dt >= d && w.dt > a.dt) { const f = Math.max(0, (d - a.dt) / (w.dt - a.dt)); return { ...mid(a, w, f), ttot: a.ttot + (w.ttot - a.ttot) * f, rem: a.rem + (w.rem - a.rem) * f }; } a = w; }
@@ -167,7 +167,7 @@ function fplSrc(f) {
   return s;
 }
 // ATC flight plan as filed by the company: without RVR/, RMK/TCAS and the names of SID and STAR, with item 19, lines wrapped again
-const FPL19 = { A345: 'J/LF A/RED WHITE', B738: 'J/LFU D/4 224 YELLOW A/BLUE WHITE', B38M: 'J/LFU A/BLUE WHITE', A339: 'J/LF D/8 470 GREY A/WHITE', A333: 'J/LF D/8 470 GREY A/WHITE', A332: 'J/LF D/6 370 GREY A/BLUE WHITE', B77W: 'J/LF D/8 502 GREY A/BLUE WHITE' };
+const FPL19 = { A320: 'J/L D/4 220 GREY A/WHITE RED GREEN AND BLUE', A345: 'J/LF A/RED WHITE', B738: 'J/LFU D/4 224 YELLOW A/BLUE WHITE', B38M: 'J/LFU A/BLUE WHITE', A339: 'J/LF D/8 470 GREY A/WHITE', A333: 'J/LF D/8 470 GREY A/WHITE', A332: 'J/LF D/6 370 GREY A/BLUE WHITE', B77W: 'J/LF D/8 502 GREY A/BLUE WHITE' };
 function fplLines(s, type, endur, cap) {
   if (FPL19[type] && !/\bE\/\d{4}/.test(s) && endur) s = s.replace(/\s*\)\s*$/, ` E/${hhmm(endur)} P/TBN R/UVE S/M ${FPL19[type]}${cap ? ' C/' + cap : ''})`);
   if (!/\bORGN\//.test(s)) s = s.replace(/(\bOPR\/GIA)\b/, '$1 ORGN/WIIIGIAX');
@@ -178,6 +178,7 @@ function fplLines(s, type, endur, cap) {
 }
 
 function ofpSections(f) {
+  if (isPas(f)) return pasOfp(f); // pas.js
   const o = f.o, u = planFuel(o), t = o.ft, a = o.altns, T = typeOf(f), sg = f.sign, fuelReq = picExtra(f) || num(f.fuel.req) ? num(f.fuel.req) : 0, sb = o.src !== 'Estimate';
   const E = etopsOf(f), oe = E ? { ...o, etops: E } : o, plan = o.rid ? o.rid.slice(-5) : o.src.toUpperCase(), end = o.eta ? o.eta + f.std - o.std : f.std + (o.taxi + o.ete) * 1000, dd = new Date(f.std), d6 = `${p2(dd.getUTCDate())}/${p2(dd.getUTCMonth() + 1)}/${String(dd.getUTCFullYear()).slice(2)}`;
   const id = p => `${p.iata || '...'}/${p.icao}`, wx = p => p.metar || p.taf ? 'CHECKED' : '.......', cap = (sg?.name || cptOf(f) || '').toUpperCase(), dx = crewOf(f).dx, dots = '......................';
@@ -243,7 +244,7 @@ act.zmGo = b => { // the middle of the screen stays where it is
 window.addEventListener('resize', zmSet);
 function ofpSecs(f) { // also part of the briefing package
   const p = ofpPages(f), open = new Map(), row = (l, n) => { const [t, m] = l.split(PEN); return m ? esc(t) + m.split(';').map(x => x.split('~')).filter(x => !/^[SE]$/.test(x[0])).map(([c, x, k]) => `<span class="pen${k ? ' ' + k : ''}" style="left:${(c * 6.63).toFixed(1)}pt;width:${(x.length * 6.63).toFixed(1)}pt;top:${(n * 12.05).toFixed(1)}pt">${esc(x.trim())}</span>`).join('') : esc(l); };
-  return p.map((l, i) => `<section class="paper"${i ? '' : ' id="bp-ofp-1"'}><div class="ph">GARUDA INDONESIA BRIEF PAGE ${i + 1} OF ${p.length}</div><pre>${l.map(row).join('\n')}${penArrows(l, open)}</pre><div class="pf l">FLIGHT SIMULATION ONLY</div><div class="pf">PAGE ${i + 1} OF ${p.length}</div></section>`).join('');
+  return p.map((l, i) => `<section class="paper"${i ? '' : ' id="bp-ofp-1"'}><div class="ph">${isPas(f) ? 'PELITA AIR SERVICE' : 'GARUDA INDONESIA'} BRIEF PAGE ${i + 1} OF ${p.length}</div><pre>${l.map(row).join('\n')}${penArrows(l, open)}</pre><div class="pf l">FLIGHT SIMULATION ONLY</div><div class="pf">PAGE ${i + 1} OF ${p.length}</div></section>`).join('');
 }
 function ofpHTML(f) {
   return `<div class="${zmCls()}" style="${zmVars()}">${ofpSecs(f)}</div>`;

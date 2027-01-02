@@ -83,7 +83,7 @@ const I = {
 };
 const ic = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${I[k]}"/></svg>`;
 // vGIA lettering, same drawing as img/logo.svg but coloured by the theme
-const LOGO = () => '<svg viewBox="0 2860 6700 2490" role="img" aria-label="vGIA"><path class="v" d="M0 3542l300 0c80,0 122,36 146,110l424 1240 440 -1350 370 0 -640 1761 -380 0 -560 -1590c-32,-92 -60,-128 -100,-171z"/><path transform="translate(1830 0)" d="M1454 5315c-142,19 -227,26 -365,26 -362,0 -592,-109 -767,-280 -256,-254 -322,-676 -322,-940 0,-213 36,-631 378,-953 158,-148 404,-274 773,-274 329,0 487,94 487,94l61 218c-13,-6 -183,-104 -466,-104 -581,0 -825,399 -825,1020 0,939 457,1013 716,1013 184,0 258,-29 258,-29l0 -933 -202 0c-136,0 -194,21 -194,21l29 -189 746 0 0 1243c-122,32 -187,51 -309,67z"/><path transform="translate(-6830 0)" d="M10878 5303c-73,0 -117,-31 -117,-120l0 -2078c0,-131 -101,-181 -101,-181l340 0c101,0 146,49 146,122l0 2258 -270 0z"/><path transform="translate(4550 0)" d="M820 2924l330 0c78,0 118,34 144,104l856 2275 -290 0c-82,0 -120,-34 -146,-108l-140 -395 -1010 0 -178 503 -386 0 820 -2379zM1070 3400l-390 1100 780 0 -390 -1100z"/></svg>';
+const LOGO = () => airl() === 'PAS' ? LOGOPAS() : '<svg viewBox="0 2860 6700 2490" role="img" aria-label="vGIA"><path class="v" d="M0 3542l300 0c80,0 122,36 146,110l424 1240 440 -1350 370 0 -640 1761 -380 0 -560 -1590c-32,-92 -60,-128 -100,-171z"/><path transform="translate(1830 0)" d="M1454 5315c-142,19 -227,26 -365,26 -362,0 -592,-109 -767,-280 -256,-254 -322,-676 -322,-940 0,-213 36,-631 378,-953 158,-148 404,-274 773,-274 329,0 487,94 487,94l61 218c-13,-6 -183,-104 -466,-104 -581,0 -825,399 -825,1020 0,939 457,1013 716,1013 184,0 258,-29 258,-29l0 -933 -202 0c-136,0 -194,21 -194,21l29 -189 746 0 0 1243c-122,32 -187,51 -309,67z"/><path transform="translate(-6830 0)" d="M10878 5303c-73,0 -117,-31 -117,-120l0 -2078c0,-131 -101,-181 -101,-181l340 0c101,0 146,49 146,122l0 2258 -270 0z"/><path transform="translate(4550 0)" d="M820 2924l330 0c78,0 118,34 144,104l856 2275 -290 0c-82,0 -120,-34 -146,-108l-140 -395 -1010 0 -178 503 -386 0 820 -2379zM1070 3400l-390 1100 780 0 -390 -1100z"/></svg>';
 
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 2600); }
 let dlg = null;
@@ -116,6 +116,7 @@ const NAV = [
 ];
 const TITLE = { flights: 'Flight Manager', ...Object.fromEntries(NAV.flatMap(g => g[1].map(x => [x[0], x[1]]))) };
 let page = 'flights';
+const navOf = () => airl() === 'PAS' ? NAV.map(([g, it]) => [g, it.filter(x => x[0] !== 'takeoff' && x[0] !== 'landing')]) : NAV; // no take-off and landing pages for the A320 yet
 // A folder of the briefing can hold several documents: tab "prep:crew" is document crew in folder prep.
 const DOCS_OF = {}, docsOf = k => (DOCS_OF[k] || []).filter(x => !x[2] || x[2](F())); // third value: shown only when it is true for the flight
 function setTab(p, t) { const [a, d] = t.split(':'); U.mtab[p] = a; if (d) U.sub[a] = d; }
@@ -154,7 +155,7 @@ function alerts() {
 }
 act.alerts = () => { const a = alerts(); dialog('Notifications', a.length ? a.map(x => `<button class="doc" style="margin-bottom:7px" data-a="go" data-p="${x[0]}" data-t="${x[1]}" data-close="1">${esc(x[2])}</button>`).join('') : '<p class="mu">Nothing needs your attention.</p>', [['Close', '', () => { }]]); };
 act.panel = () => {
-  $('#panel').innerHTML = `<nav class="pn" aria-label="Functions"><button class="bk" data-a="closepanel">← Back to ${esc(TITLE[page])}</button>${NAV.map(([g, it]) => `<h3>${g}</h3>${it.map(([p, t, i]) => `<button class="it${p === page ? ' on' : ''}" data-a="go" data-p="${p}">${ic(i)}<span>${t}</span>${p === 'library' && unread().length + cnOpen(NT.d).length ? `<span class="bdg">${unread().length + cnOpen(NT.d).length}</span>` : ''}</button>`).join('')}`).join('')}<div style="height:16px"></div><button class="fm" data-a="go" data-p="flights">FLIGHT MANAGER</button></nav>`;
+  $('#panel').innerHTML = `<nav class="pn" aria-label="Functions"><button class="bk" data-a="closepanel">← Back to ${esc(TITLE[page])}</button>${navOf().map(([g, it]) => `<h3>${g}</h3>${it.map(([p, t, i]) => `<button class="it${p === page ? ' on' : ''}" data-a="go" data-p="${p}">${ic(i)}<span>${t}</span>${p === 'library' && unread().length + cnOpen(NT.d).length ? `<span class="bdg">${unread().length + cnOpen(NT.d).length}</span>` : ''}</button>`).join('')}`).join('')}<div style="height:16px"></div><button class="fm" data-a="go" data-p="flights">FLIGHT MANAGER</button></nav>`;
   $('#panel').classList.add('on'); $('#panel .bk').focus();
 };
 act.closepanel = () => $('#panel').classList.remove('on');
@@ -170,7 +171,7 @@ function needFlight() { return `<div class="wrap"><div class="card empty"><h2>No
 function render() {
   autoCur();
   const m = $('#main'), keep = m.scrollTop, ae = document.activeElement, fb = ae && ae.dataset && ae.dataset.b;
-  document.documentElement.dataset.theme = themeOf();
+  document.documentElement.dataset.theme = themeOf(); document.title = alName() + ' EFB';
   const f = F(), tabs = TABS[page] && (TABS[page].free || f) ? TABS[page](f) : null;
   if (tabs && !tabs.some(t => t[0] === U.mtab[page])) U.mtab[page] = tabs[0][0];
   document.body.classList.toggle('fold', !!tabs && page === 'briefing');
@@ -205,5 +206,5 @@ function boot() {
   window.addEventListener('popstate', fromHash); window.addEventListener('online', status); window.addEventListener('offline', status);
   // closed flights stay 10 days, their AML pages and the flight history remain
   for (const [k, f] of Object.entries(S.flights)) if (f.closed && Date.now() - f.closed > 864e6) { delete S.flights[k]; if (S.view === k) S.view = null; }
-  setInterval(status, 15000); Object.values(S.flights).forEach(lsActual); fromHash(); autoStart(); docIndex(); ntLoad(); setInterval(() => { if (!document.hidden) ntLoad(); }, 6e5);
+  setInterval(status, 15000); alStart(); Object.values(S.flights).forEach(lsActual); fromHash(); autoStart(); docIndex(); ntLoad(); setInterval(() => { if (!document.hidden) ntLoad(); }, 6e5);
 }

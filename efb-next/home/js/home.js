@@ -36,7 +36,7 @@ function flight() {
   const l = flown(); return l && { ...l, st: 'Completed' };
 }
 // Airline menu: the booked flight, or the SimBrief plan as long as vAMSYS is not linked. Without one it stays with the open flight or the last one, so that the pilot can finish and read its AML, load sheet and report
-const booked = () => { if (H.src === 'pdf') return AIRLINES.GIA; return [useVa() ? H.va?.next : H.ofp, loaded(), H.va?.last, flown()].map(f => AIRLINES[line(f)]).find(Boolean) || null; };
+const booked = () => { const l = [useVa() || H.src === 'pdf' ? H.va?.next : H.ofp, loaded(), H.va?.last, flown()].map(f => AIRLINES[line(f)]).find(Boolean); return l || (H.src === 'pdf' ? AIRLINES.GIA : null); };
 
 const packOfp = j => { // the few values of a SimBrief plan that the home page needs
   const s = x => typeof x === 'string' || typeof x === 'number' ? String(x) : '', t = j.times, n = x => (+s(x) || 0) * 1000, z = x => s(x) === '' || isNaN(+s(x)) ? null : +s(x) * 60;
@@ -117,7 +117,7 @@ function empty() { // nothing to fly, neither a booking nor a plan: the widget s
 }
 function widget() {
   const f = flight(), b = $('#flt'); nextUp = null; if (empty()) {
-    const l = nextUp = rostered(), a = x => rAp(x).c || x; b.innerHTML = `<div class="r"><span>${l ? 'Next on your roster' : 'Next flight'}</span><span>${H.va ? 'Not booked' : ''}</span></div>` + (l ? `<div class="rt"><b>${esc(a(l.from))}</b>${JETSVG}<b>${esc(a(l.to))}</b></div><div class="r nm" style="text-transform:none"><span>Tap to book it in Crew Roster</span></div><div class="r tm"><div><span>Departure · ${day(l.std)}</span><b>${zt(l.std)}</b></div><div><span>Flight</span><b>GA${esc(l.no)}</b></div><div><span>Arrival</span><b>${zt(l.sta)}</b></div></div>` : '<div class="e"><b>No flight booked</b><span>Tap to book one in Crew Roster</span></div>'); return;
+    const l = nextUp = rostered(), a = x => rAp(x).c || x; b.innerHTML = `<div class="r"><span>${l ? 'Next on your roster' : 'Next flight'}</span><span>${H.va ? 'Not booked' : ''}</span></div>` + (l ? `<div class="rt"><b>${esc(a(l.from))}</b>${JETSVG}<b>${esc(a(l.to))}</b></div><div class="r nm" style="text-transform:none"><span>Tap to book it in Crew Roster</span></div><div class="r tm"><div><span>Departure · ${day(l.std)}</span><b>${zt(l.std)}</b></div><div><span>Flight</span><b>${esc(rNr(l))}</b></div><div><span>Arrival</span><b>${zt(l.sta)}</b></div></div>` : '<div class="e"><b>No flight booked</b><span>Tap to book one in Crew Roster</span></div>'); return;
   }
   if (!f) { b.innerHTML = `<div class="r"><span>Next flight</span><span>${esc(H.code)}</span></div><div class="e"><b>No flight loaded</b><span>${useVa() ? note.va === 'Signed in' ? 'No booking in vAMSYS' : esc(note.va || 'Tap to load your booking') : H.src === 'pdf' ? 'Tap to load your OFP PDF in vGIA' : H.sb ? esc(note.sb || 'Tap to load your SimBrief plan') : 'Tap to enter your SimBrief username'}</span></div>`; return; }
   const sec = f.block || (f.std && f.sta > f.std ? (f.sta - f.std) / 1000 : 0), m = Math.round(sec / 60);
@@ -139,7 +139,7 @@ function apps() { // key, name, colours, drawing or logo, link or action
   const a = booked();
   return [
     { t: 'Crew Roster', c: ['#ffffff', '#ffffff'], g: G.roster, a: 'roster' },
-    ...(a ? [{ t: a.name, c: a.c, w: a.name, logo: a.logo, bd: a.name === 'vGIA' && cnOpen(NT.d).length, ...(a.ready ? { href: a.path } : { soon: a.name }) }] : []),
+    ...(a ? [{ t: a.name, c: a.c, w: a.name, logo: a.logo, bd: cnOpen(NT.d, a === AIRLINES.PAS ? 'PAS' : 'GIA').length, ...(a.ready ? { href: a.path } : { soon: a.name }) }] : []),
     { t: 'My FOQA', n: 'Your own landings and grade', c: ['#ffffff', '#ffffff'], g: G.safety, a: 'myfoqa', bd: SF.mn }, ...(lnOn() ? [{ t: 'e-Learning', n: 'Exams of your recurrent training', c: ['#a06bff', '#4b1fa8'], g: G.learn, a: 'learn', bd: LN.n }] : []),
     { t: 'Charts', c: ['#6db4ff', '#0c62dd'], g: G.charts, href: CHARTS, out: 1 }, { t: 'EFB Manual', c: ['#35b59b', '#0b5c50'], g: G.book, a: 'manual' }, { t: 'Settings', c: ['#66718c', '#20283f'], g: G.gear, a: 'settings' }];
 }

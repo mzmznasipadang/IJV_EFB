@@ -224,4 +224,4 @@ function tkManSave(f) {
 }
 function tkApply(f) { const x = f.tk, R = x.res; Object.assign(f.to, { rwy: R.in.rwy, len: R.in.len, wd: x.wd, ws: x.ws, wg: x.wg || '', oat: x.oat, qnh: x.qnh, v1: R.v1, vr: R.vr, v2: R.v2, flap: R.conf, flex: R.flex ?? '', rtow: R.mtow || '', init: 1 }); }
 const takeoffOther = PAGES.takeoff;
-PAGES.takeoff = f => isA330(f) ? tkPage(f) : '<div style="max-width:1120px">' + takeoffOther(f) + (f ? '<div class="row" style="margin-top:12px"><button class="btn" data-a="vpt">Open VPT beside the EFB</button><span class="mu sm">Uses your own VPT account. Type the results into Take-off data.</span></div>' : '') + '</div>';
+PAGES.takeoff = f => isA330(f) ? tkPage(f) : '<div style="max-width:1120px">' + takeoffOther(f) + (f && f.type !== 'A320' ? '<div class="row" style="margin-top:12px"><button class="btn" data-a="vpt">Open VPT beside the EFB</button><span class="mu sm">Uses your own VPT account. Type the results into Take-off data.</span></div>' : '') + '</div>';

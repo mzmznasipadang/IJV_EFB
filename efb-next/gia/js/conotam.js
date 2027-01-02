@@ -2,20 +2,22 @@
 // The server keeps them (/api/notams). cnAuto reads from title and tag for whom a NOTAM is; a setting of staff in OCC goes before it. Shared by both pages.
 'use strict';
 const CN_SET = { 4730: { show: true, types: [], ap: ['RJTT'], flt: [] }, 4846: { show: true, types: ['B738'], ap: [], flt: [] } }; // Haneda without its ICAO code; weights of the 737NG only
-const CN_TYPES = { B738: 'B737-800', B38M: 'B737-8', A332: 'A330-200', A333: 'A330-300', A339: 'A330-900', A345: 'A340-500', B77W: 'B777-300ER' };
-function cnAuto(n) {
+const CN_TYPES = { A320: 'A320', B738: 'B737-800', B38M: 'B737-8', A332: 'A330-200', A333: 'A330-300', A339: 'A330-900', A345: 'A340-500', B77W: 'B777-300ER' };
+// al: airline of the pilot, GIA or PAS (vPAS, 2027-01-02)
+const cnAl = () => typeof airl === 'function' ? airl() : 'GIA';
+function cnAuto(n, al = cnAl()) {
   const T = String(n.title || '').toUpperCase(), G = String(n.tag || '').toUpperCase(), any = `${T} ${G}`;
-  const types = s => Object.entries({ B738: /737-?8U3|737-?800|737 ?NG|737(?![\d-])/, B38M: /737-8(?![\dU])|737(?![\d-])/, A332: /A330(?!-)|A330-200/, A333: /A330(?!-)|A330-300/, A339: /A330(?!-)|A330-900/, A345: /A340/, B77W: /\b(B|BOEING ?)?777/ }).filter(x => x[1].test(s)).map(x => x[0]);
-  const air = s => [['GIA', /GARUDA|\bGIA\b|\bGIA?\d/], ['', /CITILINK|\bQG\b|\bCTV/], ['', /PELITA|\bPAS\b/], ['', /SRIWIJAYA|\bNAM\b/]].filter(x => x[1].test(s)).map(x => x[0]), a = air(T).length ? air(T) : air(G), ty = types(T).length ? types(T) : types(G);
-  const other = a.length && !a.includes('GIA') || /\bA320\b/.test(any) && !ty.length, general = /DISCORD|TOWN ?HALL|WELCOME|WORLD TOUR|HERITAGE|\bEVENT\b|GROUP FLIGHT|DELIVERY FLIGHT|INCIDENT.*REPORT/.test(any);
-  return { other, show: !other && !general && (!!n.must_read || n.priority !== 'low'), types: ty, ap: [], flt: [...T.matchAll(/\bGIA? ?(\d{1,4})\b/g)].map(m => 'GIA' + +m[1]) };
+  const types = s => Object.entries({ A320: /\bA320\b/, B738: /737-?8U3|737-?800|737 ?NG|737(?![\d-])/, B38M: /737-8(?![\dU])|737(?![\d-])/, A332: /A330(?!-)|A330-200/, A333: /A330(?!-)|A330-300/, A339: /A330(?!-)|A330-900/, A345: /A340/, B77W: /\b(B|BOEING ?)?777/ }).filter(x => x[1].test(s)).map(x => x[0]);
+  const air = s => [['GIA', /GARUDA|\bGIA\b|\bGIA?\d/], ['CTV', /CITILINK|\bQG\b|\bCTV/], ['PAS', /PELITA|\bPAS\b|\bIP ?\d/], ['SJY', /SRIWIJAYA|\bNAM\b/]].filter(x => x[1].test(s)).map(x => x[0]), a = air(T).length ? air(T) : air(G), ty = types(T).length ? types(T) : types(G);
+  const other = a.length ? !a.includes(al) : ty.length > 0 && !ty.some(t => (t === 'A320') === (al === 'PAS')), general = /DISCORD|TOWN ?HALL|WELCOME|WORLD TOUR|HERITAGE|\bEVENT\b|GROUP FLIGHT|DELIVERY FLIGHT|INCIDENT.*REPORT/.test(any);
+  return { other, show: !other && !general && (!!n.must_read || n.priority !== 'low'), types: ty, ap: [], flt: [...T.matchAll(/\b(GIA?|PAS|IP) ?(\d{1,4})\b/g)].map(m => (m[1][0] === 'G' ? 'GIA' : 'PAS') + +m[2]) };
 }
-const cnRule = (n, set) => set?.[n.id] || CN_SET[n.id] || cnAuto(n);
+const cnRule = (n, set, al) => set?.[n.id] || CN_SET[n.id] || cnAuto(n, al);
 const cnTime = s => s ? Date.parse(s) || 0 : 0, cnOver = (n, at = Date.now()) => !!n.gone || !!cnTime(n.stop_showing) && cnTime(n.stop_showing) < at;
 const cnFor = r => [r.types.map(t => CN_TYPES[t] || t).join(', '), r.ap.join(', '), r.flt.join(', ')].filter(Boolean).join(' · ') || 'All flights';
 // Confirmed by the pilot (user, 2026-12-28): every valid NOTAM that is not for another airline. The server keeps the time; d.me = { NOTAM: [version, time] } of the pilot who asks
-const cnMine = (n, set) => cnRule(n, set).show || !cnAuto(n).other, cnAck = (n, d) => { const x = d?.me?.[n.id]; return x && x[0] === n.v ? x[1] : 0; }, cnVa = (n, d) => cnAck(n, d) && d.me[n.id][2] ? 1 : 0; // 1 = marked as read in vAMSYS, which gives no time
-const cnOpen = d => d ? d.l.filter(n => cnMine(n, d.set) && !cnOver(n) && !cnAck(n, d) && cnTime(n.start_showing) <= Date.now()) : [];
+const cnMine = (n, set, al) => !cnAuto(n, al).other || !!set?.[n.id]?.show && (al || cnAl()) === 'GIA', cnAck = (n, d) => { const x = d?.me?.[n.id]; return x && x[0] === n.v ? x[1] : 0; }, cnVa = (n, d) => cnAck(n, d) && d.me[n.id][2] ? 1 : 0; // 1 = marked as read in vAMSYS, which gives no time
+const cnOpen = (d, al) => d ? d.l.filter(n => cnMine(n, d.set, al) && !cnOver(n) && !cnAck(n, d) && cnTime(n.start_showing) <= Date.now()) : [];
 const NT = { d: null, at: 0, err: '', job: null, path: typeof PAGES === 'undefined' ? 'api/notams' : '../api/notams' };
 function cnData(force) { // kept for 10 min
   if (typeof VA === 'undefined' || !VA.linked()) return Promise.resolve(null); if (NT.d && !force && Date.now() - NT.at < 6e5) return Promise.resolve(NT.d);
@@ -23,8 +25,8 @@ function cnData(force) { // kept for 10 min
 }
 // f = { type, cs, ap: [ICAO], std }: every condition that is set must fit
 function cnFits(n, set, f) {
-  const r = cnRule(n, set), cs = String(f.cs).toUpperCase().replace(/^GIA0+/, 'GIA');
-  return r.show && !cnOver(n, f.std) && cnTime(n.start_showing) <= f.std && (!r.types.length || r.types.includes(f.type)) && (!r.ap.length || r.ap.some(x => f.ap.includes(x))) && (!r.flt.length || r.flt.includes(cs));
+  const r = cnRule(n, set), cs = String(f.cs).toUpperCase().replace(/^(GIA|PAS)0+/, '$1');
+  return r.show && cnMine(n, set) && !cnOver(n, f.std) && cnTime(n.start_showing) <= f.std && (!r.types.length || r.types.includes(f.type)) && (!r.ap.length || r.ap.some(x => f.ap.includes(x))) && (!r.flt.length || r.flt.includes(cs));
 }
 function cnText(html) { // plain lines and the number of pictures; nothing of the page of vAMSYS is run
   const d = new DOMParser().parseFromString(String(html || '').replace(/<(br|\/p|\/li|\/h\d|\/tr|\/div|\/pre)\b[^>]*>/gi, '$&\n'), 'text/html'), pics = [...d.querySelectorAll('img')].map(i => i.getAttribute('src') || '').filter(u => /^https:\/\/cdn\.vamsys\.xyz\//.test(u));

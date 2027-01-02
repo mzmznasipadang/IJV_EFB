@@ -84,7 +84,7 @@ function hilCard(f) {
 
 // ---- change of aircraft: same type, serviceable, and its own hold items fit this OFP ----
 function acFree(f) {
-  const w = load(f); return acDb().filter(a => a.type === f.type && (a.airline || 'GIA') === 'GIA' && a.reg !== f.reg).map(a => {
+  const w = load(f); return acDb().filter(a => a.type === f.type && (a.airline || 'GIA') === (isPas(f) ? 'PAS' : 'GIA') && a.reg !== f.reg).map(a => {
     const T = { ...typeBase(f), ...acSpec(a) }, d = num(f.ls.dow) || !a.dow ? 0 : a.dow - w.dow, st = acStatus(a.reg); // each aircraft with its own weights
     return { reg: a.reg, st, n: amlPages(a.reg, 'hil').length, ok: st.k !== 'bad' && w.tow + d <= T.mtow && w.zfw + d <= T.mzfw && w.law + d <= T.mlw && !hilCheck(f, a.reg).some(x => x.k === 'bad') };
   }).filter(a => a.ok).sort((a, b) => a.n - b.n || a.reg.localeCompare(b.reg));

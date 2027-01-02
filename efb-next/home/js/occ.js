@@ -116,9 +116,9 @@ function occ(p) {
   if (mod === 'ci') { ED.id = ''; e.innerHTML = `${occTop('ci')}<div class="stm">${ciPage()}</div>`; ciShow(); txLoad(); return; } // costindex.js
   if (mod !== 'aircraft') { ED.id = ''; e.innerHTML = `${occTop('')}<div class="stm">${omPage()}${fwPage()}</div>`; omMount(); omPanel(); acSync(); return; } // map and flights: occmap.js, warnings below them: watch.js
   if (id && !AC_TABS.some(t => t[0] === id)) return acEdit(id);
-  LS.va = id || ''; ED.id = ''; e.innerHTML = `${occTop('aircraft', '', LS.va ? '' : '<button class="btn s" data-a="vaAll">Send all to vAMSYS</button><button class="btn s" data-a="acImport">Import</button><button class="btn s" data-a="acExport">Export</button><button class="btn p s" data-a="stGo" data-k="occ/aircraft/new">Add aircraft</button><input type="file" id="acf" accept=".json,application/json" hidden>')}<div class="stm"><nav class="txn" id="actb" aria-label="Aircraft Database"></nav>
-<div class="find"><input id="acq" type="search" value="${esc(LS.q)}" placeholder="${LS.va ? 'Search registration, type or fleet' : 'Search registration, type or engine'}" aria-label="Search aircraft"><select id="act" aria-label="Type"></select></div><div id="acl"></div>
-<p id="acn"></p><p>${LS.va ? `${LS.va === 'history' ? 'Garuda aircraft of vAMSYS that are not in the current fleet, kept for heritage tours.' : 'Aircraft of the other airlines in vAMSYS.'} The list comes from vAMSYS and is read again every 10 minutes; change it there. The airline is taken from the name of the fleet, otherwise from the registration.` : 'This is the only aircraft database of the airline. OCC, MCC and vGIA use it, and a change here applies to everybody. Flights with a signed load sheet, accepted and started flights keep their values. Export makes a backup file.'}</p></div>`; acList(); acSync(); acPos();
+  LS.va = id || ''; ED.id = ''; e.innerHTML = `${occTop('aircraft', '', acVf(LS.va) ? '' : '<button class="btn s" data-a="vaAll">Send all to vAMSYS</button><button class="btn s" data-a="acImport">Import</button><button class="btn s" data-a="acExport">Export</button><button class="btn p s" data-a="stGo" data-k="occ/aircraft/new">Add aircraft</button><input type="file" id="acf" accept=".json,application/json" hidden>')}<div class="stm"><nav class="txn" id="actb" aria-label="Aircraft Database"></nav>
+<div class="find"><input id="acq" type="search" value="${esc(LS.q)}" placeholder="${acVf(LS.va) ? 'Search registration, type or fleet' : 'Search registration, type or engine'}" aria-label="Search aircraft"><select id="act" aria-label="Type"></select></div><div id="acl"></div>
+<p id="acn"></p><p>${acVf(LS.va) ? `${LS.va === 'history' ? 'Garuda aircraft of vAMSYS that are not in the current fleet, kept for heritage tours.' : 'Aircraft of the other airlines in vAMSYS.'} The list comes from vAMSYS and is read again every 10 minutes; change it there. The airline is taken from the name of the fleet, otherwise from the registration.` : 'This is the only aircraft database of the airline. OCC, MCC and vGIA use it, and a change here applies to everybody. Flights with a signed load sheet, accepted and started flights keep their values. Export makes a backup file.'}</p></div>`; acList(); acSync(); acPos();
 }
 const acState = a => amlPages(a.reg, 'shop').length ? 'AOG' : a.status; // the AML decides when the aircraft is AOG
 // key, heading, value to sort by, cell. A click on the heading sorts from small to large, the next one from large to small; empty values always come last
@@ -136,7 +136,8 @@ function acSort(l) {
   return l.sort((a, b) => { const x = v(a), y = v(b); return (none(x) - none(y)) || (none(x) ? 0 : LS.d * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en', { numeric: true }))) || a.reg.localeCompare(b.reg); });
 }
 // Aircraft of vAMSYS that are not in the database, by airline and fleet (user, 2026-12-26): own tab, read only
-const AC_TABS = [['', 'Current Garuda Fleet'], ['history', 'History Garuda Fleet'], ['others', 'Other Airlines']];
+const AC_TABS = [['', 'Current Garuda Fleet'], ['pelita', 'Current Pelita Fleet'], ['history', 'History Garuda Fleet'], ['others', 'Other Airlines']];
+const acOwn = () => LS.va === 'pelita' ? 'PAS' : 'GIA', acMine = tab => acDb().filter(a => (a.airline === 'PAS') === (tab === 'pelita')), acVf = tab => !!tab && tab !== 'pelita'; // the database has the current fleets of Garuda (with everything that is not Pelita) and Pelita
 const vfAll = tab => { const k = r => r.replace(/[^A-Z0-9]/g, ''), have = new Set(acDb().map(a => k(a.reg))); return (amlDb().fleet?.l || []).filter(a => a.t !== undefined && (a.o || !have.has(k(a.r))) && (mcAir(a.r) === 'GIA') === (tab === 'history')); };
 const VF = { GIA: 'History Garuda Fleet', CTV: 'Citilink', PAS: 'Pelita Air', SJY: 'Sriwijaya Air and NAM Air', '': 'Other aircraft' };
 function vfCard(k, l) {
@@ -152,12 +153,12 @@ function vfList() {
   $('#acn').textContent = all.length ? POS.note : '';
 }
 function acList() {
-  $('#actb').innerHTML = AC_TABS.map(([k, t]) => `<button class="${k === (LS.va || '') ? 'on' : ''}" data-a="stGo" data-k="occ/aircraft${k && '/' + k}"${k === (LS.va || '') ? ' aria-current="page"' : ''}>${t} (${k ? vfAll(k).length : acDb().length})</button>`).join('');
-  if (LS.va) return vfList();
-  const all = acSort([...acDb()]), left = $('#acl .tw')?.scrollLeft || 0, types = [...new Set(all.map(a => a.type))].sort(); if (!types.includes(LS.type)) LS.type = '';
+  $('#actb').innerHTML = AC_TABS.map(([k, t]) => `<button class="${k === (LS.va || '') ? 'on' : ''}" data-a="stGo" data-k="occ/aircraft${k && '/' + k}"${k === (LS.va || '') ? ' aria-current="page"' : ''}>${t} (${acVf(k) ? vfAll(k).length : acMine(k).length})</button>`).join('');
+  if (acVf(LS.va)) return vfList();
+  const all = acSort(acMine(LS.va)), left = $('#acl .tw')?.scrollLeft || 0, types = [...new Set(all.map(a => a.type))].sort(); if (!types.includes(LS.type)) LS.type = '';
   $('#act').innerHTML = ['', ...types].map(t => `<option value="${esc(t)}"${t === LS.type ? ' selected' : ''}>${t ? esc(t) : 'All types'}</option>`).join('');
   const q = LS.q.trim().toUpperCase(), l = all.filter(a => (!LS.type || a.type === LS.type) && [a.reg, a.reg.replace('-', ''), a.type, a.name, a.eng, a.thr, a.msn, posOf(a)?.icao, sfpText(a)].some(v => String(v).toUpperCase().includes(q)));
-  const fl = amlDb().fleet?.l, no = fl ? acDb().filter(a => a.airline === 'GIA' && !fl.some(x => x.r === a.reg)) : [], add = no.map(a => `<div class="card" style="margin-bottom:12px"><b>${esc(a.reg)} is not in vAMSYS.</b> Pilots cannot book it. <button class="btn s" data-a="vaAdd" data-k="${esc(a.reg)}">Add to vAMSYS</button></div>`).join('');
+  const fl = amlDb().fleet?.l, no = fl ? acDb().filter(a => a.airline === acOwn() && !fl.some(x => x.r === a.reg)) : [], add = no.map(a => `<div class="card" style="margin-bottom:12px"><b>${esc(a.reg)} is not in vAMSYS.</b> Pilots cannot book it. <button class="btn s" data-a="vaAdd" data-k="${esc(a.reg)}">Add to vAMSYS</button></div>`).join('');
   $('#acl').innerHTML = add + (!all.length ? `<div class="card none"><b>No aircraft yet</b><span>${ACC.err ? 'The database could not be loaded: ' + esc(ACC.err) : 'Add the first aircraft, or import a database file.'}</span></div>` : !l.length ? '<div class="card none"><b>No match</b><span>No aircraft fits this search.</span></div>'
     : `<div class="card tw"><table><thead><tr>${AC_COLS.map(([k, t]) => `<th aria-sort="${k !== LS.k ? 'none' : LS.d > 0 ? 'ascending' : 'descending'}"><button data-a="acSortBy" data-k="${k}" title="Sort by ${t}">${t}<i aria-hidden="true">${k !== LS.k ? '↕' : LS.d > 0 ? '▲' : '▼'}</i></button></th>`).join('')}</tr></thead><tbody>${l.map(a => `<tr data-a="stGo" data-k="occ/aircraft/${esc(a.id)}">${AC_COLS.map(c => `<td>${c[3](a)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
   if (left && $('#acl .tw')) $('#acl .tw').scrollLeft = left; $('#acn').textContent = all.length ? POS.note : '';
@@ -196,7 +197,7 @@ async function vaSend(reg) { // data of the saved aircraft to vAMSYS; SimBrief p
 }
 // All aircraft in one go (user, 2026-12-27): first read and compare, then the staff member sees every change and sends the ticked aircraft. One at a time with a pause, because vAMSYS limits the number of requests
 async function vaAll() {
-  if (!VA.linked()) return toast('This works in the online EFB only'); const all = acDb().filter(a => a.airline === 'GIA').map(a => a.reg).sort(), d = document.createElement('dialog'), res = new Map(); let run = true, busy = true;
+  if (!VA.linked()) return toast('This works in the online EFB only'); const all = acDb().filter(a => a.airline === acOwn()).map(a => a.reg).sort(), d = document.createElement('dialog'), res = new Map(); let run = true, busy = true;
   d.className = 'vsd'; d.innerHTML = '<h2>Send all aircraft to vAMSYS</h2><p id="vsm" role="status"></p><div id="vsl"></div><div class="vsb"><button class="btn" data-k="x">Close</button><button class="btn p" data-k="go" hidden></button></div>'; document.body.append(d); d.showModal();
   const q = s => d.querySelector(s), say = m => { q('#vsm').textContent = m; }, wait = ms => new Promise(r => setTimeout(r, ms)), pick = () => [...d.querySelectorAll('input:checked')].map(x => x.value), btn = () => { const n = pick().length; q('[data-k=go]').textContent = `Send ${n} aircraft`; q('[data-k=go]').disabled = !n || busy; };
   const tries = async f => { for (let i = 0; ; i++) try { return await f(); } catch (e) { if (!e.busy || i > 3 || !run) throw e; await wait(20000); } };

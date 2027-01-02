@@ -44,7 +44,7 @@ async function standLoad(f, again) { // again = the pilot has imported the same 
   }
   if (ch && page === 'briefing' && $('.rl') && !typing()) render();
 }
-const standLine = (f, k) => STANDS.includes((k === 'dep' ? f.o.from : f.o.to).iata) ? `<span class="pkst" title="Parking stand"><b>${esc(stOf(f, k)?.s || '–')}</b></span>` : ''; // number only, no word and no date (user)
+const standLine = (f, k) => !isPas(f) && STANDS.includes((k === 'dep' ? f.o.from : f.o.to).iata) ? `<span class="pkst" title="Parking stand"><b>${esc(stOf(f, k)?.s || '–')}</b></span>` : ''; // number only, no word and no date (user)
 function dash(f) {
   queueMicrotask(() => { standLoad(f); enrLoad(f); cnLoad(f); });
   const o = f.o, u = fuelOf(f), l = load(f), st = acStatus(f.reg), n = nav(f), T = l.T, c = crewOf(f), stat = flightStat(f), toc = o.wps.find(w => /^\*?TOC\*?$/.test(w.id)), late = Math.round((n.eta + (f.sta - n.pta) - f.sta) / 6e4), hil = amlPages(f.reg, 'hil').length, open = amlPages(f.reg, 'review', 'shop').length;
@@ -91,7 +91,7 @@ function checks(f) {
     ...(num(f.fuel.req) ? [[fuelOf(f).block < planFuel(o).req + o.f.taxi - 1 ? 'bad' : 'ok', 'Block fuel requested by PIC', fuelOf(f).block < planFuel(o).req + o.f.taxi - 1 ? `Below the required ${n0(planFuel(o).req + o.f.taxi)} kg (REQ plus taxi)` : n0(fuelOf(f).block) + ' kg', 'briefing', 'prep:load']] : []),
     [Math.abs(l.zfw - o.wt.zfw) > l.T.zfwTol ? 'warn' : 'ok', 'ZFW compared with OFP', `${l.zfw >= o.wt.zfw ? '+' : ''}${n0(l.zfw - o.wt.zfw)} kg${Math.abs(l.zfw - o.wt.zfw) > l.T.zfwTol ? '. A new OFP is needed.' : ''}`, 'loadsheet'],
     [f.ls.sign ? 'ok' : 'warn', 'Load sheet', f.ls.sign ? 'Signed' : 'Not signed', 'loadsheet'],
-    [f.to.v1 && f.to.vr && f.to.v2 ? 'ok' : 'warn', 'Take-off data', f.to.v1 && f.to.vr && f.to.v2 ? `V1 ${f.to.v1}, VR ${f.to.vr}, V2 ${f.to.v2}` : 'Speeds not entered', 'takeoff'],
+    ...(f.type === 'A320' ? [] : [[f.to.v1 && f.to.vr && f.to.v2 ? 'ok' : 'warn', 'Take-off data', f.to.v1 && f.to.vr && f.to.v2 ? `V1 ${f.to.v1}, VR ${f.to.vr}, V2 ${f.to.v2}` : 'Speeds not entered', 'takeoff']]),
     [o.from.metar && o.to.metar ? 'ok' : 'warn', 'Weather', o.from.metar && o.to.metar ? 'In the briefing' : o.from.taf && o.to.taf ? 'TAF only. Get the latest METAR on the Weather page.' : 'Not in this plan. Check it separately.', 'briefing', 'wx'],
     [o.altns.length ? 'ok' : 'bad', 'Destination alternate', o.altns.length ? o.altns.map(a => a.icao).join(', ') : 'None planned', 'briefing', 'nav:altn']
   ];

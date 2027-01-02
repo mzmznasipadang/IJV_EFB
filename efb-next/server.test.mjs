@@ -407,6 +407,25 @@ test('gives the flights that can be booked, and the dispatch data of one flight,
   assert.deepEqual([g.route.r, g.altn, g.sb.fuelfactor, g.sb.civalue, g.sb.etops, JSON.parse(g.sb.acdata)], ['CA T3 MOVMO', [{ i: 'WADL', nm: 72 }, { i: 'WARR', nm: 288, ofp: '2026-12-01' }], 'M02', 13, 0, { oew: 94.799, mzfw: 136.687, maxpax: 162, paxwgt: 185 }]); assert.deepEqual(g.fl, [350, 310, 330]); assert.ok(!JSON.stringify(g).includes('private')); assert.deepEqual(g.load, { seats: 162, lf: [.7, .9], cgo: [500, 2000], n: 4, q: { lf: [.25, .56, .73, .86, .96, 1, 1], cgo: [100, 300, 750, 1500, 3000, 4000, 4500] }, max: 19000, dow: 43000, mtow: 0, kg: 84 });
   assert.deepEqual([(await ask('IJV0300', 'dispatch?from=WIII&to=OEJN&type=B77W&reg=PK-GIA'))[1].sb.etopsrule, (await ask('', 'schedule'))[0], (await ask('', 'dispatch?from=WIII&to=WADD&type=B738&reg=PK-SA1'))[0], (await ask('IJV0300', 'dispatch?from=x'))[0]], [180, 403, 403, 400]);
 });
+test('offers Pelita flights apart from Garuda flights with the same number, with the A320 data', async t => {
+  const { default: w } = await import('./worker.mjs?pelita'), r = (id, cs, x = {}) => ({ id, callsign: cs, departure_id: 1, arrival_id: 2, departure_time: '03:00:00', arrival_time: null, flight_length: '01:50:00', fleet_ids: [7], service_days: null, hidden: false, ...x });
+  t.mock.method(globalThis, 'fetch', async (u, o = {}) => {
+    u = String(u); if (u.endsWith('/pilot/profile')) return Response.json({ data: { username: o.headers.Authorization.split('-')[1] || '' } }); if (u.endsWith('/oauth/token')) return Response.json({ access_token: 'k', expires_in: 9999 });
+    if (u.includes('/operations/routes')) return Response.json({ data: [r(1, 'PAS102'), r(2, '', { flight_number: 'IP202' }), r(3, 'GIA102', { fleet_ids: [7] }), r(4, 'CTV102')], meta: {} });
+    if (u.includes('/operations/airports')) return Response.json({ data: [{ id: 1, icao: 'WIII' }, { id: 2, icao: 'WADD' }], meta: {} });
+    if (/fleet\/7\/aircraft/.test(u)) return Response.json({ data: [{ id: 1, registration: 'PK-PWP', hide_in_phoenix: false }], meta: {} });
+    return Response.json({ data: /\/fleet\?/.test(u) ? [{ id: 7, code: 'A320', name: 'Pelita A320' }] : [], meta: {} });
+  });
+  const env = { VAMSYS_OPS_ID: '1', VAMSYS_OPS_SECRET: 's', AML: { get: async () => ({ p: {} }) }, AIRCRAFT: { get: async () => [{ reg: 'PK-PWP', airline: 'PAS', type: 'A320', status: 'Active', dow: 42654, mzfw: 62500, mtow: 77000, mlw: 66000, bias: 4.4, crz: 'CI', sy: 180 }] }, ROUTES: { get: async () => ({ load: [], alternates: [], rom: [], taxi: [], enroute: [], routes: [{ from: 'WIII', to: 'WADD', type: 'B738', route: 'OTHER', fl: ['F330'], last: '2027-01-02' }, { from: 'WIII', to: 'WADD', type: 'A320', route: 'CA T3 MOVMO', fl: ['F350'], last: '2027-01-01' }] }) }, ASSETS: { fetch: async () => new Response("const STAFF = [];") } };
+  const ask = async q => { const x = await w.fetch(new Request('http://efb/api/' + q, { headers: { Authorization: 'Bearer schedulekey-IJV0301' } }), env); return [x.status, await x.json().catch(() => null)]; };
+  const [s, d] = await ask('schedule'); assert.equal(s, 200, JSON.stringify(d)); assert.deepEqual([s, d.r.map(x => x.cs)], [200, ['PAS102', 'PAS202', 'GIA102']]);
+  const [, g] = await ask('dispatch?from=WIII&to=WADD&type=A320&reg=PK-PWP'), ac = JSON.parse(g.sb.acdata); assert.deepEqual([g.route.r, g.sb.contpct, g.sb.fuelfactor, ac.paxwgt, ac.maxpax, g.load.seats, g.load.kg], ['CA T3 MOVMO', '0.05/5', 'P04', 170, 180, 180, 77]);
+});
+test('draws the OFP, load sheet and AML page of vPAS without Garuda pages', async () => {
+  const { readFileSync } = await import('node:fs'), rd = f => readFileSync(new URL('./gia/' + f, import.meta.url), 'utf8'), ix = rd('index.html'), at = f => ix.indexOf('js/' + f + '?');
+  assert.ok(at('pas.js') > 0 && at('pas.js') < at('core.js')); const a = new Function(rd('js/amldb.js') + ';const CHAPTERS = {}, esc = String;return amlSlip')(); // without a browser
+  const h = a({ type: 'A320', reg: 'PK-PWP', cs: 'PAS102', dep: 'CGK', arr: 'DPS', t: {}, src: 'pilot', by: 'Sample', id: 'x', text: '', at: 1.8e12 }); assert.match(h, /IP102/); assert.match(h, /AIRCRAFT MAINTENANCE LOG/); assert.doesNotMatch(h, /vGIA/);
+});
 test('chooses the alternate by the forecast', async () => {
   const { createRequire } = await import('node:module'), { readFileSync } = await import('node:fs'), m = { exports: {} }; new Function('module', 'require', readFileSync(new URL('./gia/js/altn.js', import.meta.url), 'utf8'))(m, createRequire(import.meta.url));
   const { alLook, alPick } = m.exports, ils = { runways: [{ hdg: 70, ils: ['07'] }] }, eta = Date.UTC(2026, 11, 27, 18), k = (s, altn) => alLook(ils, s && 'TAF WIII 271100Z 2712/2818 ' + s, eta, altn).k;

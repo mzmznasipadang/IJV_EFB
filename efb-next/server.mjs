@@ -41,7 +41,10 @@ const INBOX = () => readFile('/var/lib/ijv-acars/.inbox.json', 'utf8').catch(e =
 // aircraft database of OCC on its own volume. data/ijv-aircraft.json is only the start: it is read as long as OCC has never saved a change
 const acFile = () => join(process.env.DATA_DIR || '/var/lib/ijv-efb-next', 'aircraft.json');
 const AIRCRAFT = {
-  get: async () => JSON.parse(await readFile(acFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return readFile(join(import.meta.dirname, 'data/ijv-aircraft.json'), 'utf8'); throw e; })).ac,
+  get: async () => { // an airline that the saved file does not have yet is taken from the start file (Pelita Air, 2027-01-02)
+    const seed = JSON.parse(await readFile(join(import.meta.dirname, 'data/ijv-aircraft.json'), 'utf8')).ac, l = JSON.parse(await readFile(acFile(), 'utf8').catch(e => { if (e.code === 'ENOENT') return 'null'; throw e; }))?.ac; if (!l) return seed;
+    return [...l, ...seed.filter(a => a.airline !== 'GIA' && !l.some(x => x.airline === a.airline || x.reg === a.reg))];
+  },
   put: async ac => { const f = acFile(); await writeFile(f + '.tmp', JSON.stringify({ v: 2, ac })); await rename(f + '.tmp', f); } // never half a file
 };
 // data of each pilot (flights, AML, settings), one file per IJV ID on the volume

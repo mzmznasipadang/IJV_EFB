@@ -65,7 +65,7 @@ const VA = {
     return VA.fits(x, await get('&static_id=IJV_' + x.id)) || VA.fits(x, await get(''));
   },
   fits(x, j) {
-    const n = v => String(v || '').toUpperCase().replace(/^GA(?=\d)/, 'GIA'), std = typeof x.std === 'number' ? x.std : Date.parse(x.departure_time), t = +(j?.times?.sched_out || j?.times?.est_out) * 1000; return sbFull(j) && [n(j.atc?.callsign), n(j.general?.icao_airline) + n(j.general?.flight_number)].includes(n(x.callsign || x.cs || x.flight_number)) && Math.abs(t - std) < 864e5 ? j : null;
+    const n = v => String(v || '').toUpperCase().replace(/^GA(?=\d)/, 'GIA').replace(/^IP(?=\d)/, 'PAS'), std = typeof x.std === 'number' ? x.std : Date.parse(x.departure_time), t = +(j?.times?.sched_out || j?.times?.est_out) * 1000; return sbFull(j) && [n(j.atc?.callsign), n(j.general?.icao_airline) + n(j.general?.flight_number)].includes(n(x.callsign || x.cs || x.flight_number)) && Math.abs(t - std) < 864e5 ? j : null;
   },
   // Links a SimBrief plan to a booking: by our static ID, otherwise by the number of the latest plan of the pilot
   async attach(x) {
@@ -74,8 +74,8 @@ const VA = {
   },
   odd: '', // parts of a plan that could not be read, for the pilot to report
   bare: [], // open bookings without a flight plan at the last look
-  async plans(line) { // SimBrief plans linked to the next bookings of an airline (404: not dispatched yet)
-    const b = (await VA.get('/bookings?filter[status]=current&sort=departure_time&page[size]=10')).filter(x => !x.deleted_at && !x.pirep_id && String(x.callsign || line).toUpperCase().startsWith(line)).slice(0, 5); VA.booked = b.length; VA.bare = []; VA.odd = '';
+  async plans() { // SimBrief plans linked to the next bookings of Garuda and Pelita (404: not dispatched yet)
+    const b = (await VA.get('/bookings?filter[status]=current&sort=departure_time&page[size]=10')).filter(x => !x.deleted_at && !x.pirep_id && /^(GIA|GA\d|PAS|IP\d|$)/i.test(x.callsign || x.flight_number || '')).slice(0, 5); VA.booked = b.length; VA.bare = []; VA.odd = '';
     let bad = null; const read = (x, link) => VA.get('/bookings/' + x.id + '/simbrief').then(async y => { // linked, but not complete: the same plan from SimBrief itself
       const p = sbPlan(y?.ofp_data); if (sbFull(p)) return { own: p }; const j = await VA.near(x, p?.params?.user_id || p?.fetch?.userid) || (VA.sbUser() ? await VA.near(x) : null); if (j) return { own: j };
       const keys = o => o && typeof o === 'object' ? Object.keys(o).slice(0, 12).join(', ') || 'empty' : typeof o; VA.odd = `${String(x.callsign || x.flight_number || '')}: ${p?.origin ? ['fuel', 'navlog'].filter(k => !p[k]).map(k => 'no ' + k).join(', ') || 'navlog ' + keys(p.navlog) : keys(y?.ofp_data)}`.slice(0, 160); return null;

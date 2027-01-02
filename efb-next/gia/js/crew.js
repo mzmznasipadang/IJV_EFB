@@ -1,7 +1,7 @@
 // Crew and dispatcher. The Captain comes from SimBrief, the other names are generated from Indonesian name lists.
 'use strict';
 // Minimum number of flight attendants, FA-1 included (OM Part A 5.4). All A330 variants are the same. A340-500: those of the A330 and four more (user, 2026-12-27).
-const MINFA = { B738: 4, A332: 8, A333: 8, A339: 8, A345: 12, B77W: 12, B38M: 4 };
+const MINFA = { A320: 4, B738: 4, A332: 8, A333: 8, A339: 8, A345: 12, B77W: 12, B38M: 4 };
 const NAMES = {
   m: 'Aditya Agus Ahmad Andi Arief Bagus Bambang Bayu Budi Cahyo Dedi Dimas Dwi Eko Fajar Farhan Galih Gilang Hendra Ilham Indra Irfan Joko Krisna Lukman Made Nanda Panji Rangga Reza Rizky Satria Surya Teguh Wahyu Wayan Yoga Yusuf'.split(' '),
   f: 'Aisyah Amelia Anisa Ayu Bunga Citra Desi Dewi Dian Dinda Eka Farah Fitri Gita Indah Intan Kartika Kirana Lestari Maya Mega Melati Nabila Nadia Ningsih Novita Putri Rahma Ratna Rina Sari Sekar Sinta Siska Tiara Wulan Yuni Zahra'.split(' '),
